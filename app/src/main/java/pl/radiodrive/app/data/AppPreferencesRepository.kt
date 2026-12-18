@@ -730,6 +730,18 @@ class AppPreferencesRepository(private val context: Context) {
         .map { it[listeningStatsKey].orEmpty() }
         .distinctUntilChanged()
 
+    private val listeningTopsKey = stringPreferencesKey("listening_tops_v1")
+
+    val listeningTopsFlow: Flow<String> = context.radioDriveDataStore.data
+        .map { it[listeningTopsKey].orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun recordTrackPlay(artist: String, album: String, title: String) {
+        context.radioDriveDataStore.edit { prefs ->
+            prefs[listeningTopsKey] = ListeningStats.recordPlay(prefs[listeningTopsKey].orEmpty(), artist, album, title)
+        }
+    }
+
     suspend fun addListeningTime(day: java.time.LocalDate, deltasMs: Map<String, Long>) {
         if (deltasMs.values.all { it <= 0L }) return
         context.radioDriveDataStore.edit { prefs ->

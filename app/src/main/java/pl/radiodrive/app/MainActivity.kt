@@ -275,6 +275,7 @@ class MainActivity : ComponentActivity() {
             val userPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
             var pendingPlaylistExportId by rememberSaveable { mutableStateOf<String?>(null) }
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
+            var showListeningStats by rememberSaveable { mutableStateOf(false) }
             val playlistExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
             ) { uri ->
@@ -359,6 +360,10 @@ class MainActivity : ComponentActivity() {
                 LocalPlaylistActions provides playlistActions,
                 LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks }
             ) {
+            if (showListeningStats) {
+                val statsDetails by viewModel.listeningStatsDetails.collectAsStateWithLifecycle()
+                pl.radiodrive.app.ui.screens.StatsSheet(details = statsDetails, onDismiss = { showListeningStats = false })
+            }
             playlistPickerTracks?.let { pickTracks ->
                 AddToPlaylistDialog(
                     tracks = pickTracks,
@@ -664,6 +669,7 @@ class MainActivity : ComponentActivity() {
                                 backupExportLauncher.launch("3DAC-Player-kopia-$stamp.json")
                             },
                             listeningStatsLabel = listeningStatsLabel,
+                            onOpenListeningStats = { showListeningStats = true },
                             onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,

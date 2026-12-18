@@ -108,6 +108,24 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     val liveSpectrum: StateFlow<FloatArray> = PlaybackEngineBridge.liveSpectrum
     val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = PlaybackEngineBridge.masteringTelemetry
 
+    // lazy: declared above _audiobooks, which it reads
+    val listeningStatsDetails: StateFlow<pl.radiodrive.app.ui.screens.ListeningStatsDetails> by lazy { combine(
+        prefs.listeningStatsFlow,
+        prefs.listeningTopsFlow,
+        _audiobooks
+    ) { daily, tops, books ->
+        val today = java.time.LocalDate.now()
+        pl.radiodrive.app.ui.screens.ListeningStatsDetails(
+            days = pl.radiodrive.app.data.ListeningStats.dailySeries(daily, today, 30),
+            streakDays = pl.radiodrive.app.data.ListeningStats.streakDays(daily, today),
+            topArtists = pl.radiodrive.app.data.ListeningStats.top(tops, "a"),
+            topAlbums = pl.radiodrive.app.data.ListeningStats.top(tops, "l"),
+            topTracks = pl.radiodrive.app.data.ListeningStats.top(tops, "t"),
+            completedBooks = books.count { it.isCompleted },
+            booksInProgress = books.count { it.isStarted && !it.isCompleted }
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.ui.screens.ListeningStatsDetails()) }
+
     val listeningStatsLabel: StateFlow<String> = prefs.listeningStatsFlow
         .map { pl.radiodrive.app.data.ListeningStats.summaryPl(it, java.time.LocalDate.now()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")

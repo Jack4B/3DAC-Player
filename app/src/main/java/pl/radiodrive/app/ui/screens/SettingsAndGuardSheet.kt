@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -177,6 +178,7 @@ fun SettingsScreen(
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     listeningStatsLabel: String = "",
+    onOpenListeningStats: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit = {},
@@ -905,6 +907,7 @@ fun SettingsScreen(
                             if (listeningStatsLabel.isNotBlank()) {
                                 SettingsGroupCard("Statystyki słuchania") {
                                     Text(listeningStatsLabel, style = MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick = onOpenListeningStats) { Text("Wykres, seria i najczęściej słuchane") }
                                 }
                             }
                         }

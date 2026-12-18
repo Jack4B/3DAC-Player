@@ -27,3 +27,34 @@ class ListeningStatsTest {
         assertEquals("", ListeningStats.summaryPl("", today))
     }
 }
+
+class ListeningStatsDetailsTest {
+    private val today = LocalDate.of(2026, 12, 18)
+
+    @Test
+    fun streakCountsConsecutiveDaysAndToleratesEmptyToday() {
+        var json = ""
+        for (back in 1..4) json = ListeningStats.merge(json, today.minusDays(back.toLong()), mapOf("m" to 10 * 60_000L))
+        json = ListeningStats.merge(json, today.minusDays(6), mapOf("r" to 10 * 60_000L))
+        assertEquals(4, ListeningStats.streakDays(json, today))
+        json = ListeningStats.merge(json, today, mapOf("b" to 5 * 60_000L))
+        assertEquals(5, ListeningStats.streakDays(json, today))
+        val series = ListeningStats.dailySeries(json, today, 7)
+        assertEquals(7, series.size)
+        assertEquals(today, series.last().date)
+        assertEquals(5 * 60_000L, series.last().booksMs)
+    }
+
+    @Test
+    fun topListsRankByPlays() {
+        var json = ""
+        repeat(3) { json = ListeningStats.recordPlay(json, "Dżem", "Detox", "Wehikuł czasu") }
+        json = ListeningStats.recordPlay(json, "Perfect", "Perfect", "Autobiografia")
+        val artists = ListeningStats.top(json, "a")
+        assertEquals(listOf("Dżem", "Perfect"), artists.map { it.title })
+        assertEquals(3, artists.first().plays)
+        val tracks = ListeningStats.top(json, "t", 1)
+        assertEquals("Wehikuł czasu", tracks.single().title)
+        assertEquals("Dżem", tracks.single().subtitle)
+    }
+}
