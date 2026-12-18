@@ -92,7 +92,8 @@ class MainActivity : ComponentActivity() {
             }
 
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
-            var selectedAlbumDetail by remember { mutableStateOf<OfflineGroup?>(null) }
+            var albumDetailStack by remember { mutableStateOf<List<OfflineGroup>>(emptyList()) }
+            val selectedAlbumDetail = albumDetailStack.lastOrNull()
             var selectedAudiobookDetailId by rememberSaveable { mutableStateOf<String?>(null) }
             var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
             var showEqualizerSheet by rememberSaveable { mutableStateOf(false) }
@@ -116,11 +117,20 @@ class MainActivity : ComponentActivity() {
             }
             val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
                 selectedAudiobookDetailId = null
-                selectedAlbumDetail = group
+                albumDetailStack = listOf(group)
                 viewModel.loadAlbumRichInfo(group)
             }
+            val pushAlbumSubGroup: (OfflineGroup) -> Unit = { sub ->
+                albumDetailStack = albumDetailStack + sub
+                viewModel.loadAlbumRichInfo(sub)
+            }
+            val popAlbumDetail: () -> Unit = {
+                val popped = albumDetailStack.dropLast(1)
+                albumDetailStack = popped
+                popped.lastOrNull()?.let { viewModel.loadAlbumRichInfo(it) }
+            }
             val openAudiobookDetail: (pl.radiodrive.app.model.Audiobook) -> Unit = { book ->
-                selectedAlbumDetail = null
+                albumDetailStack = emptyList()
                 selectedAudiobookDetailId = book.id
                 viewModel.loadBookRichInfo(book)
             }
@@ -146,12 +156,12 @@ class MainActivity : ComponentActivity() {
                 PlaybackSource.AUDIOBOOK -> null
             }
 
-            // Handle system Back gesture gracefully across Car Mode, Unified Player, Album & Book Detail
-            BackHandler(enabled = state.isCarMode || isPlayerExpanded || selectedAlbumDetail != null || selectedAudiobookDetailId != null) {
+            // Handle system Back gesture gracefully across Car Mode, Unified Player, Album/Collection stack & Book Detail
+            BackHandler(enabled = state.isCarMode || isPlayerExpanded || albumDetailStack.isNotEmpty() || selectedAudiobookDetailId != null) {
                 when {
                     state.isCarMode -> viewModel.setCarMode(false)
                     isPlayerExpanded -> isPlayerExpanded = false
-                    selectedAlbumDetail != null -> selectedAlbumDetail = null
+                    albumDetailStack.isNotEmpty() -> popAlbumDetail()
                     selectedAudiobookDetailId != null -> selectedAudiobookDetailId = null
                 }
             }
@@ -330,18 +340,34 @@ class MainActivity : ComponentActivity() {
                             val liveTracks = remember(openedGroup.tracks, allLiveTracksByUri) {
                                 openedGroup.tracks.mapNotNull { allLiveTracksByUri[it.uriString] }
                             }
-                            val liveArtwork = remember(liveTracks) {
-                                liveTracks.firstOrNull { it.artworkPath.isNotBlank() }?.artworkPath ?: ""
+                            val liveSubGroups = remember(openedGroup.subGroups, allLiveTracksByUri) {
+                                openedGroup.subGroups.mapNotNull { sub ->
+                                    val subLiveTracks = sub.tracks.mapNotNull { allLiveTracksByUri[it.uriString] }
+                                    if (subLiveTracks.isEmpty()) null
+                                    else sub.copy(
+                                        tracks = subLiveTracks,
+                                        artworkPath = subLiveTracks.firstOrNull { it.artworkPath.isNotBlank() }?.artworkPath ?: ""
+                                    )
+                                }
                             }
-                            val liveGroup = remember(openedGroup, liveTracks, liveArtwork) {
-                                openedGroup.copy(tracks = liveTracks, artworkPath = liveArtwork)
+                            val liveArtwork = remember(liveTracks, liveSubGroups) {
+                                liveTracks.firstOrNull { it.artworkPath.isNotBlank() }?.artworkPath
+                                    ?: liveSubGroups.firstOrNull { it.artworkPath.isNotBlank() }?.artworkPath
+                                    ?: ""
+                            }
+                            val liveGroup = remember(openedGroup, liveTracks, liveSubGroups, liveArtwork) {
+                                openedGroup.copy(
+                                    tracks = liveTracks,
+                                    artworkPath = liveArtwork,
+                                    subGroups = liveSubGroups
+                                )
                             }
                             AlbumDetailScreen(
                                 group = liveGroup,
                                 albumInfo = albumDetailState.second,
                                 isLoadingInfo = albumDetailState.first,
                                 state = state,
-                                onBack = { selectedAlbumDetail = null },
+                                onBack = popAlbumDetail,
                                 onPlayTrack = { idx ->
                                     if (liveGroup.tracks.isNotEmpty()) {
                                         viewModel.playOfflineQueue(liveGroup.title, liveGroup.tracks, idx.coerceIn(0, liveGroup.tracks.lastIndex))
@@ -355,6 +381,12 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
                                 onOpenTrackLyrics = { track -> viewModel.openLyricsForTrack(track) },
+                                onOpenSubGroup = pushAlbumSubGroup,
+                                onPlaySubGroup = { sub ->
+                                    if (sub.tracks.isNotEmpty()) {
+                                        viewModel.playOfflineQueue("${liveGroup.title} · ${sub.title}", sub.tracks, 0)
+                                    }
+                                },
                                 onOpenAlbumOptions = { grp -> optionsAlbumGroup = grp },
                                 onDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
                                 onDeleteGroup = { grp -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(grp) },
@@ -602,7 +634,7 @@ class MainActivity : ComponentActivity() {
                         onConfirm = { scope ->
                             viewModel.deleteLibraryTarget(target, scope)
                             if (target is LibraryDeleteTarget.AlbumOrGroup && selectedAlbumDetail?.id == target.group.id) {
-                                selectedAlbumDetail = null
+                                popAlbumDetail()
                             }
                             if (target is LibraryDeleteTarget.AudiobookItem && selectedAudiobookDetailId == target.book.id) {
                                 selectedAudiobookDetailId = null

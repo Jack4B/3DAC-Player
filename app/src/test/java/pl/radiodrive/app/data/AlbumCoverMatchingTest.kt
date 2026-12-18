@@ -1,8 +1,11 @@
 package pl.radiodrive.app.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.radiodrive.app.model.OfflineSortOrder
+import pl.radiodrive.app.model.OfflineTrack
 
 class AlbumCoverMatchingTest {
 
@@ -49,5 +52,77 @@ class AlbumCoverMatchingTest {
         assertFalse("Yearly compilation subfolder must NOT inherit parent folder cover",
             ArtworkCacheManager.isMultiDiscSubFolder("1982"))
         assertFalse(ArtworkCacheManager.isMultiDiscSubFolder("Michael Buble"))
+    }
+
+    @Test
+    fun wikiBioGuardRejectsMaxSkladanowskyAndAcceptsGenuineMusicArticles() {
+        val badExtract = "Max Skladanowsky – niemiecki wynalazca, pionier kinematografii. Razem z bratem Emilem wynalazł bioskop, rodzaj wczesnego projektora dla filmów, pierwszy raz zaprezentowany 1 listopada 1895 roku."
+        assertFalse(
+            "Must NEVER accept Max Skladanowsky biography for 25lp trójki!",
+            AlbumInfoRepository.isRelevantMusicWikiArticle(
+                expectedTitle = "25 lat Listy Przebojów Trójki",
+                pageTitle = "Max Skladanowsky",
+                descriptionAndExtract = badExtract,
+                isArtistView = false
+            )
+        )
+        assertFalse(
+            AlbumInfoRepository.isRelevantMusicWikiArticle(
+                expectedTitle = "1985",
+                pageTitle = "Max Skladanowsky",
+                descriptionAndExtract = badExtract,
+                isArtistView = false
+            )
+        )
+
+        val goodExtract = "The Dark Side of the Moon – ósmy album studyjny brytyjskiego zespołu rockowego Pink Floyd, wydany w 1973 roku."
+        assertTrue(
+            AlbumInfoRepository.isRelevantMusicWikiArticle(
+                expectedTitle = "The Dark Side of the Moon",
+                pageTitle = "The Dark Side of the Moon",
+                descriptionAndExtract = goodExtract,
+                isArtistView = false
+            )
+        )
+    }
+
+    @Test
+    fun collapsesMultiYearBoxsetIntoSingleCollectionWithChronologicalYears() {
+        fun mkTrack(uri: String, title: String, artist: String, album: String, folder: String, subFolder: String) =
+            OfflineTrack(
+                uriString = uri,
+                title = title,
+                artist = artist,
+                album = album,
+                folderUriString = "content://root/$folder",
+                folderName = folder,
+                subFolderName = subFolder,
+                durationMs = 240_000L
+            )
+
+        val tracks = listOf(
+            // 3 yearly subfolders inside "25 lat Listy Przebojów Trójki"
+            mkTrack("u1", "Autobiografia", "Perfect", "1982", "Muzyka", "25 lat Listy Przebojów Trójki / 1982"),
+            mkTrack("u2", "51", "TSA", "1982", "Muzyka", "25 lat Listy Przebojów Trójki / 1982"),
+            mkTrack("u3", "Nie płacz Ewka", "Perfect", "1985", "Muzyka", "25 lat Listy Przebojów Trójki / 1985"),
+            mkTrack("u4", "Arahja", "Kult", "1985", "Muzyka", "25 lat Listy Przebojów Trójki / 1985"),
+            mkTrack("u5", "Kocham Cię jak Irlandię", "Kobranocka", "1983", "Muzyka", "25 lat Listy Przebojów Trójki / 1983"),
+            mkTrack("u6", "Szklana pogoda", "Lombard", "1983", "Muzyka", "25 lat Listy Przebojów Trójki / 1983"),
+            // Regular standalone album in same generic "Muzyka" folder
+            mkTrack("p1", "Time", "Pink Floyd", "The Dark Side of the Moon", "Muzyka", "Pink Floyd"),
+            mkTrack("p2", "Money", "Pink Floyd", "The Dark Side of the Moon", "Muzyka", "Pink Floyd")
+        )
+
+        val groups = OfflineLibraryOrganizer.groupByAlbums(tracks, OfflineSortOrder.NAME_ASC)
+        assertEquals("Should produce 1 collapsed boxset + 1 standalone album = 2 tiles", 2, groups.size)
+
+        val boxset = groups.first { it.title == "25 lat Listy Przebojów Trójki" }
+        assertTrue(boxset.isCollection)
+        assertEquals(6, boxset.trackCount)
+        assertEquals(listOf("1982", "1983", "1985"), boxset.subGroups.map { it.title })
+
+        val pinkFloyd = groups.first { it.title == "The Dark Side of the Moon" }
+        assertFalse(pinkFloyd.isCollection)
+        assertEquals(2, pinkFloyd.trackCount)
     }
 }

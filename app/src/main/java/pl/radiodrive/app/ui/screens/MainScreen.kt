@@ -818,9 +818,11 @@ fun MainScreen(
                                         ) {
                                             for (group in rowItems) {
                                                 val totalDurMs = group.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
-                                                val badge = if (totalDurMs > 0L) {
-                                                    "${group.trackCount} · ${TimeFormatters.formatCompactRemaining(totalDurMs)}"
-                                                } else "${group.trackCount} utw."
+                                                val badge = when {
+                                                    group.isCollection -> "${group.subGroups.size} płyt"
+                                                    totalDurMs > 0L -> "${group.trackCount} · ${TimeFormatters.formatCompactRemaining(totalDurMs)}"
+                                                    else -> "${group.trackCount} utw."
+                                                }
                                                 MediaCoverTileCard(
                                                     title = group.title,
                                                     subtitle = group.subtitle,

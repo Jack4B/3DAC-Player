@@ -42,7 +42,8 @@ class AlbumInfoRepository(context: Context) {
         val artistLabel = when {
             artists.isEmpty() -> "Nieznany wykonawca"
             artists.size == 1 -> artists.first()
-            else -> artists.take(2).joinToString(", ") + if (artists.size > 2) " i inni" else ""
+            artists.size == 2 -> artists.joinToString(", ")
+            else -> "Różni wykonawcy (${artists.size})"
         }
         val formats = group.tracks
             .mapNotNull { t ->
@@ -66,7 +67,9 @@ class AlbumInfoRepository(context: Context) {
     suspend fun fetchEnrichedInfo(group: OfflineGroup): AlbumRichInfo = withContext(Dispatchers.IO) {
         val local = buildLocalInfo(group)
         val isArtistView = group.id.startsWith("artist:")
-        val key = cacheKey(local.artist, local.title)
+        val isCompilation = local.artist.startsWith("Różni wykonawcy") ||
+            group.tracks.map { it.artist.trim().lowercase() }.filter { it.isNotBlank() }.distinct().size >= 3
+        val key = cacheKey(if (isCompilation) "various" else local.artist, local.title)
 
         synchronized(memoryCache) {
             memoryCache[key]?.let { cached ->
@@ -78,7 +81,7 @@ class AlbumInfoRepository(context: Context) {
             }
         }
 
-        val cacheFile = File(cacheDir, "$key.json")
+        val cacheFile = File(cacheDir, "v2_$key.json")
         if (cacheFile.exists()) {
             parseCache(cacheFile, local)?.let { cached ->
                 synchronized(memoryCache) { memoryCache[key] = cached }
@@ -90,8 +93,8 @@ class AlbumInfoRepository(context: Context) {
         var genre = ""
         var copyright = ""
 
-        if (!isArtistView) {
-            val itunes = fetchItunesAlbumMeta(local.artist, local.title)
+        if (!isArtistView && !ArtworkCacheManager.isGenericOrBareYearAlbumName(local.title)) {
+            val itunes = fetchItunesAlbumMeta(if (isCompilation) "" else local.artist, local.title)
             if (itunes != null) {
                 year = itunes.first
                 genre = itunes.second
@@ -99,11 +102,15 @@ class AlbumInfoRepository(context: Context) {
             }
         }
 
-        val wikiPair = fetchWikipediaSummary(
-            primaryQuery = if (isArtistView) local.title else "${local.title} ${local.artist}",
-            fallbackQuery = local.title,
-            artistFallback = local.artist
-        )
+        val wikiPair = if (ArtworkCacheManager.isGenericOrBareYearAlbumName(local.title)) {
+            null
+        } else {
+            fetchWikipediaSummary(
+                expectedTitle = local.title,
+                expectedArtist = if (isCompilation) "" else local.artist,
+                isArtistView = isArtistView
+            )
+        }
 
         val enriched = local.copy(
             releaseYear = year,
@@ -121,20 +128,19 @@ class AlbumInfoRepository(context: Context) {
     }
 
     private fun fetchItunesAlbumMeta(artist: String, album: String): Triple<String, String, String>? = runCatching {
-        val term = if (artist.equals("Nieznany wykonawca", ignoreCase = true) || artist.contains("Różni")) {
+        val term = if (artist.isBlank() || artist.equals("Nieznany wykonawca", ignoreCase = true) || artist.contains("Różni")) {
             album
         } else "$artist $album"
-        val url = "https://itunes.apple.com/search?term=${encode(term)}&entity=album&limit=5"
+        val url = "https://itunes.apple.com/search?term=${encode(term)}&entity=album&limit=6"
         val body = httpGet(url) ?: return null
         val results = JSONObject(body).optJSONArray("results") ?: return null
         if (results.length() == 0) return null
 
-        val targetLower = album.lowercase()
-        var bestObj = results.optJSONObject(0)
+        var bestObj: JSONObject? = null
         for (i in 0 until results.length()) {
             val obj = results.optJSONObject(i) ?: continue
-            val colName = obj.optString("collectionName", "").lowercase()
-            if (colName == targetLower || colName.contains(targetLower)) {
+            val colName = obj.optString("collectionName", "")
+            if (ArtworkCacheManager.isRelevantAlbumMatch(album, colName)) {
                 bestObj = obj
                 break
             }
@@ -147,19 +153,27 @@ class AlbumInfoRepository(context: Context) {
     }.getOrNull()
 
     private fun fetchWikipediaSummary(
-        primaryQuery: String,
-        fallbackQuery: String,
-        artistFallback: String
+        expectedTitle: String,
+        expectedArtist: String,
+        isArtistView: Boolean
     ): Pair<String, String>? {
         val langs = listOf("pl" to "Wikipedia PL", "en" to "Wikipedia EN")
-        val queries = listOf(primaryQuery, fallbackQuery, artistFallback)
-            .map { it.trim() }
-            .filter { it.length >= 2 && !it.equals("Nieznany wykonawca", ignoreCase = true) }
-            .distinct()
+        val cleanArtist = expectedArtist
+            .takeIf { it.isNotBlank() && !it.equals("Nieznany wykonawca", ignoreCase = true) && !it.startsWith("Różni wykonawcy") }
+            .orEmpty()
+        val queries = buildList {
+            if (isArtistView) {
+                add(expectedTitle)
+            } else {
+                if (cleanArtist.isNotBlank()) add("$expectedTitle $cleanArtist")
+                add("$expectedTitle album")
+                add(expectedTitle)
+            }
+        }.map { it.trim() }.filter { it.length >= 3 }.distinct()
 
         for ((lang, label) in langs) {
             for (q in queries) {
-                val extract = queryWikiSearchAndSummary(lang, q)
+                val extract = queryWikiSearchAndSummary(lang, q, expectedTitle, isArtistView)
                 if (!extract.isNullOrBlank() && extract.length >= 60) {
                     return extract to label
                 }
@@ -168,22 +182,72 @@ class AlbumInfoRepository(context: Context) {
         return null
     }
 
-    private fun queryWikiSearchAndSummary(lang: String, query: String): String? = runCatching {
-        val searchUrl = "https://$lang.wikipedia.org/w/api.php?action=opensearch&search=${encode(query)}&limit=3&namespace=0&format=json"
+    private fun queryWikiSearchAndSummary(
+        lang: String,
+        query: String,
+        expectedTitle: String,
+        isArtistView: Boolean
+    ): String? = runCatching {
+        val searchUrl = "https://$lang.wikipedia.org/w/api.php?action=opensearch&search=${encode(query)}&limit=5&namespace=0&format=json"
         val searchBody = httpGet(searchUrl) ?: return null
         val arr = org.json.JSONArray(searchBody)
         val titles = arr.optJSONArray(1) ?: return null
         if (titles.length() == 0) return null
-        val pageTitle = titles.optString(0, "").trim()
-        if (pageTitle.isBlank()) return null
 
-        val encodedTitle = URLEncoder.encode(pageTitle.replace(' ', '_'), "UTF-8").replace("+", "%20")
-        val summaryUrl = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$encodedTitle"
-        val summaryBody = httpGet(summaryUrl) ?: return null
-        val obj = JSONObject(summaryBody)
-        if (obj.optString("type") == "disambiguation") return null
-        obj.optString("extract", "").trim().takeIf { it.isNotBlank() }
+        for (i in 0 until titles.length()) {
+            val pageTitle = titles.optString(i, "").trim()
+            if (pageTitle.isBlank()) continue
+            if (!isRelevantWikiTitle(expectedTitle, pageTitle)) continue
+
+            val encodedTitle = URLEncoder.encode(pageTitle.replace(' ', '_'), "UTF-8").replace("+", "%20")
+            val summaryUrl = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$encodedTitle"
+            val summaryBody = httpGet(summaryUrl) ?: continue
+            val obj = JSONObject(summaryBody)
+            if (obj.optString("type") == "disambiguation") continue
+            val extract = obj.optString("extract", "").trim()
+            val description = obj.optString("description", "").trim()
+            if (extract.length >= 60 && isRelevantMusicWikiArticle(expectedTitle, pageTitle, "$description $extract", isArtistView)) {
+                return extract
+            }
+        }
+        null
     }.getOrNull()
+
+    companion object {
+        private val MUSIC_TOPIC_KEYWORDS = listOf(
+            "album", "płyt", "plyt", "muzy", "zespół", "zespol", "piosenk", "utwor",
+            "składank", "skladank", "przeboj", "lista przeboj", "trójk", "trojk",
+            "wykonawc", "wokal", "piosenkar", "kompozyt", "gitar", "singiel", "single",
+            "wytwórn", "wytworn", "dyskografi", "koncert", "band", "singer", "musician",
+            "rock", "pop", "jazz", "metal", "hip-hop", "rap", "blues", "folk", "electronic",
+            "record", "compilation", "soundtrack", "discography", "studio", "track", "song",
+            "radio", "audycj"
+        )
+
+        internal fun isRelevantWikiTitle(expectedTitle: String, pageTitle: String): Boolean {
+            return ArtworkCacheManager.isRelevantAlbumMatch(expectedTitle, pageTitle)
+        }
+
+        /**
+         * Strict guard ensuring Wikipedia editorial summaries are genuinely about the requested
+         * music album / compilation / artist (never unrelated historical biographies like Max Skladanowsky!).
+         */
+        internal fun isRelevantMusicWikiArticle(
+            expectedTitle: String,
+            pageTitle: String,
+            descriptionAndExtract: String,
+            isArtistView: Boolean
+        ): Boolean {
+            if (!isRelevantWikiTitle(expectedTitle, pageTitle)) return false
+            val lowerText = descriptionAndExtract.lowercase()
+            val hasMusicTopic = MUSIC_TOPIC_KEYWORDS.any { lowerText.contains(it) }
+            if (!hasMusicTopic) return false
+            if (!isArtistView && lowerText.contains("wynalazc") && !lowerText.contains("album") && !lowerText.contains("muzy")) {
+                return false
+            }
+            return true
+        }
+    }
 
     private fun writeCache(file: File, info: AlbumRichInfo) {
         runCatching {

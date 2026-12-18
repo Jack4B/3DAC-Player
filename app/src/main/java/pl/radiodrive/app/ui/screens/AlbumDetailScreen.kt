@@ -80,6 +80,7 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.MediaCoverTileCard
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 
@@ -101,6 +102,8 @@ fun AlbumDetailScreen(
     onShufflePlay: () -> Unit,
     onToggleFavoriteTrack: (String) -> Unit,
     onOpenTrackLyrics: (OfflineTrack) -> Unit,
+    onOpenSubGroup: (OfflineGroup) -> Unit = {},
+    onPlaySubGroup: (OfflineGroup) -> Unit = {},
     onOpenAlbumOptions: (OfflineGroup) -> Unit = {},
     onDeleteTrack: (OfflineTrack) -> Unit = {},
     onDeleteGroup: (OfflineGroup) -> Unit = {},
@@ -296,13 +299,16 @@ fun AlbumDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            if (group.isCollection) {
+                                MetaBadge("${group.subGroups.size} płyt / roczników", highlight = true)
+                            }
                             MetaBadge("${group.trackCount} utworów")
                             if (totalDurationMs > 0L) {
                                 MetaBadge("Czas: ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
                             }
                             albumInfo?.releaseYear?.takeIf { it.isNotBlank() }?.let { MetaBadge(it) }
                             albumInfo?.genre?.takeIf { it.isNotBlank() }?.let { MetaBadge(it) }
-                            albumInfo?.formatsSummary?.takeIf { it.isNotBlank() }?.let { MetaBadge(it, highlight = true) }
+                            albumInfo?.formatsSummary?.takeIf { it.isNotBlank() }?.let { MetaBadge(it, highlight = !group.isCollection) }
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -321,7 +327,13 @@ fun AlbumDetailScreen(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Odtwórz album", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = if (group.isCollection) "Odtwórz serię" else "Odtwórz album",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             FilledTonalButton(
                                 onClick = onShufflePlay,
@@ -457,7 +469,7 @@ fun AlbumDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Lista utworów",
+                            text = if (group.isCollection) "Albumy i roczniki (${group.subGroups.size})" else "Lista utworów",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -482,7 +494,36 @@ fun AlbumDetailScreen(
                     }
                 }
 
-                // ==================== 5. NUMBERED TRACKS WITH DURATIONS & 1-TAP LYRICS ====================
+                // ==================== 5. SUB-ALBUMS GRID (FOR COLLECTIONS) OR TRACKLIST ====================
+                if (group.isCollection) {
+                    val subRows = group.subGroups.chunked(2)
+                    itemsIndexed(subRows, key = { idx, _ -> "sub_row_$idx" }) { _, rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            for (sub in rowItems) {
+                                val subDurMs = sub.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+                                val subBadge = if (subDurMs > 0L) {
+                                    "${sub.trackCount} · ${TimeFormatters.formatCompactRemaining(subDurMs)}"
+                                } else "${sub.trackCount} utw."
+                                MediaCoverTileCard(
+                                    title = sub.title,
+                                    subtitle = sub.subtitle,
+                                    artworkPath = sub.artworkPath,
+                                    isActive = state.activeSource == PlaybackSource.OFFLINE &&
+                                        state.currentTrack?.uriString?.let { cur -> sub.tracks.any { it.uriString == cur } } == true,
+                                    badgeText = subBadge,
+                                    onCardClick = { onOpenSubGroup(sub) },
+                                    onLongClick = { onOpenAlbumOptions(sub) },
+                                    onPlayClick = { onPlaySubGroup(sub) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                } else {
                 itemsIndexed(group.tracks, key = { idx, t -> "${idx}_${t.uriString}" }) { idx, track ->
                     val isCurrent = state.activeSource == PlaybackSource.OFFLINE &&
                         state.currentTrack?.uriString == track.uriString
@@ -589,6 +630,7 @@ fun AlbumDetailScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

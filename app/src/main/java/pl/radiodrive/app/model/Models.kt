@@ -271,9 +271,11 @@ data class OfflineGroup(
     val title: String,
     val subtitle: String,
     val tracks: List<OfflineTrack>,
-    val artworkPath: String = ""
+    val artworkPath: String = "",
+    val subGroups: List<OfflineGroup> = emptyList()
 ) {
     val trackCount: Int get() = tracks.size
+    val isCollection: Boolean get() = subGroups.isNotEmpty()
 }
 
 data class AudiobookChapter(

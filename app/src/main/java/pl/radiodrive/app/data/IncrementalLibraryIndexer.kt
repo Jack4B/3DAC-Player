@@ -731,11 +731,12 @@ class IncrementalLibraryIndexer(
             if (entry.isDirectory) {
                 // Only inherit a parent directory's cover into multi-disc subfolders (CD1 / Disc 2);
                 // NEVER bleed a parent folder's image into distinct album subfolders (e.g. yearly compilations)!
+                // Preserve nested parent / child folder path (e.g. "25 lat Listy Przebojów Trójki / 1982")
+                // so OfflineLibraryOrganizer can collapse boxsets & yearly collections into 1 drill-down tile!
                 val isMultiDisc = ArtworkCacheManager.isMultiDiscSubFolder(entry.displayName)
                 val nextSubFolder = when {
                     isMultiDisc && currentSubFolder.isNotBlank() -> currentSubFolder
-                    ArtworkCacheManager.isGenericOrBareYearAlbumName(entry.displayName) && currentSubFolder.isNotBlank() ->
-                        "$currentSubFolder · ${entry.displayName}"
+                    currentSubFolder.isNotBlank() -> "$currentSubFolder / ${entry.displayName}"
                     else -> entry.displayName
                 }
                 collectMusicFilesFast(
