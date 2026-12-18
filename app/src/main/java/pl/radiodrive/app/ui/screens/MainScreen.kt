@@ -120,6 +120,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -261,8 +264,9 @@ fun MainScreen(
         listState.scrollToItem(0)
     }
 
-    LaunchedEffect(feedbackMessage) {
-        if (!feedbackMessage.isNullOrBlank()) {
+    // Car Mode renders its own feedback banner on top; don't also queue a hidden snackbar underneath.
+    LaunchedEffect(feedbackMessage, state.isCarMode) {
+        if (!feedbackMessage.isNullOrBlank() && !state.isCarMode) {
             snackbarHostState.showSnackbar(feedbackMessage)
             onConsumeFeedback()
         }
@@ -354,7 +358,17 @@ fun MainScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            // Lift snackbars above the custom floating mini-player / bottom nav, which are drawn
+            // inside the content (not as Scaffold bars) and would otherwise be covered.
+            val snackbarLift = when {
+                isLandscape && showFloatingMiniPlayer -> 72.dp
+                isLandscape -> 0.dp
+                showFloatingMiniPlayer -> 140.dp
+                else -> 76.dp
+            }
+            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = snackbarLift))
+        }
     ) { _ ->
         val mainContentBody: @Composable (Modifier) -> Unit = { containerModifier ->
             Box(modifier = containerModifier) {
@@ -1841,12 +1855,15 @@ private fun RightSideNavRail(
                         MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
                     }
                     Surface(
+                        selected = isSelected,
                         onClick = { onSelectTab(tab) },
                         shape = RoundedCornerShape(14.dp),
                         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
                         else Color.Transparent,
                         border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { role = Role.Tab }
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1855,7 +1872,7 @@ private fun RightSideNavRail(
                         ) {
                             Icon(
                                 imageVector = icon,
-                                contentDescription = tab.labelPl,
+                                contentDescription = null, // the visible label below already names the tab
                                 tint = if (isSelected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
@@ -1946,11 +1963,14 @@ private fun RadioDriveBottomNavBar(
                     MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
                 }
                 Surface(
+                    selected = isSelected,
                     onClick = { onSelectTab(tab) },
                     shape = RoundedCornerShape(16.dp),
                     color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.2f else 0.12f)
                     else Color.Transparent,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { role = Role.Tab }
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1959,7 +1979,7 @@ private fun RadioDriveBottomNavBar(
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = tab.labelPl,
+                            contentDescription = null, // the visible label below already names the tab
                             tint = if (isSelected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)

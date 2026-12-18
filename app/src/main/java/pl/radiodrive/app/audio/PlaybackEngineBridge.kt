@@ -3,6 +3,7 @@ package pl.radiodrive.app.audio
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import pl.radiodrive.app.model.AdGuardStatus
 import pl.radiodrive.app.model.AudioFormatBadge
 import pl.radiodrive.app.model.Audiobook
@@ -113,8 +114,13 @@ object PlaybackEngineBridge {
         _masteringTelemetry.value = MasteringTelemetrySnapshot()
     }
 
+    /**
+     * Atomic read-modify-write: the snapshot is updated from the main thread, IO coroutines
+     * (artwork/bookmark saves) and audio callbacks, so a plain `value = transform(value)`
+     * could silently drop concurrent updates.
+     */
     fun updateSnapshot(transform: (ServicePlaybackSnapshot) -> ServicePlaybackSnapshot) {
-        _snapshot.value = transform(_snapshot.value)
+        _snapshot.update(transform)
     }
 
     fun updateCachedFolders(folders: List<OfflineFolder>) {
@@ -128,10 +134,14 @@ object PlaybackEngineBridge {
     fun recordRadioHistory(stationName: String, trackTitle: String) {
         val clean = trackTitle.trim()
         if (clean.length < 5 || clean.equals(stationName, ignoreCase = true)) return
-        val current = _radioHistory.value
-        if (current.firstOrNull()?.trackTitle.equals(clean, ignoreCase = true)) return
-        val entry = RadioHistoryEntry(stationName = stationName, trackTitle = clean, timestampMs = System.currentTimeMillis())
-        _radioHistory.value = (listOf(entry) + current).take(50)
+        _radioHistory.update { current ->
+            if (current.firstOrNull()?.trackTitle.equals(clean, ignoreCase = true)) {
+                current
+            } else {
+                val entry = RadioHistoryEntry(stationName = stationName, trackTitle = clean, timestampMs = System.currentTimeMillis())
+                (listOf(entry) + current).take(50)
+            }
+        }
     }
 
     fun clearRadioHistory() {

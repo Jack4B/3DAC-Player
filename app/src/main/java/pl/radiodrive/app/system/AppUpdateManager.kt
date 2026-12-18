@@ -232,7 +232,9 @@ class AppUpdateManager(private val context: Context) {
                     }
                 }
 
-                if (downloaded < 512_000L) {
+                // A dropped connection can end the stream early without an exception: verify the exact
+                // size announced by the server / GitHub asset before handing the APK to the installer.
+                if (downloaded < 512_000L || (totalBytes > 0L && downloaded != totalBytes)) {
                     tempFile.delete()
                     return@runCatching AppUpdateUiState.Error("Pobrany plik APK jest niekompletny.")
                 }

@@ -805,7 +805,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             )
                         }
                         applyEffectiveDspForActiveSource()
-                updateGpsRoadNoiseTracker()
+                        updateGpsRoadNoiseTracker()
+                        localPlayer.shuffleModeEnabled = settings.shuffleOffline
+                        localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
                         localPlayer.setMediaItems(queue.map { trackToMediaItem(it) }, safeIdx, safePos)
                         localPlayer.prepare()
                         if (settings.autoPlayOnStartup) {
@@ -845,7 +847,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             )
                         }
                         applyEffectiveDspForActiveSource()
-                updateGpsRoadNoiseTracker()
+                        updateGpsRoadNoiseTracker()
                         localPlayer.shuffleModeEnabled = false
                         localPlayer.repeatMode = Player.REPEAT_MODE_OFF
                         localPlayer.skipSilenceEnabled = currentSkipSilence
@@ -909,7 +911,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val key = "${state.source}:${state.stationId}:${state.trackUri}:${state.audiobookId}:${state.chapterIndex}:${state.positionMs / 2000L}"
         if (!force && key == lastPersistedSessionKey) return
         lastPersistedSessionKey = key
-        serviceScope.launch(Dispatchers.IO) {
+        // App-wide scope: onDestroy() cancels serviceScope right after the final save.
+        app.applicationScope.launch {
             app.preferencesRepository.saveLastSession(state)
         }
     }
@@ -1036,7 +1039,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         val volFrac = readSystemMusicVolumeFraction()
                         if (kotlin.math.abs(volFrac - lastSystemVolumeFraction) > 0.02) {
                             applyEffectiveDspForActiveSource()
-                updateGpsRoadNoiseTracker()
                         }
                     }
 
@@ -1105,7 +1107,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         PlaybackEngineBridge.updateCachedAudiobooks(list)
         PlaybackEngineBridge.updateSnapshot { it.copy(currentAudiobook = updatedBook) }
 
-        serviceScope.launch(Dispatchers.IO) {
+        app.applicationScope.launch {
             app.libraryDatabase.updateAudiobookProgress(
                 audiobookId = updatedBook.id,
                 chapterIndex = chapterIdx,
@@ -1248,7 +1250,16 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             if (src == PlaybackSource.AUDIOBOOK && playbackState == Player.STATE_ENDED) {
                 val book = currentAudiobook ?: return
-                serviceScope.launch(Dispatchers.IO) {
+                persistCurrentAudiobookProgress(force = true)
+                // Reflect completion in UI caches immediately (previously only SQLite was updated,
+                // so the book kept showing as "in progress" until the next full library reload).
+                val completed = (currentAudiobook ?: book).copy(isCompleted = true)
+                currentAudiobook = completed
+                PlaybackEngineBridge.updateCachedAudiobooks(
+                    PlaybackEngineBridge.cachedAudiobooks.value.map { if (it.id == completed.id) completed else it }
+                )
+                PlaybackEngineBridge.updateSnapshot { it.copy(currentAudiobook = completed) }
+                app.applicationScope.launch {
                     app.libraryDatabase.setAudiobookCompleted(book.id, true)
                 }
             }
@@ -1824,8 +1835,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 if (radioPlayer.mediaItemCount == 0) {
                     val defaultStation = currentStation
                         ?: resolvedStations.firstOrNull { it.id == currentSettings.defaultStationId }
-                        ?: resolvedStations.first()
-                    playStation(defaultStation)
+                        ?: resolvedStations.firstOrNull()
+                    if (defaultStation != null) playStation(defaultStation)
                 } else {
                     if (radioPlayer.playbackState == Player.STATE_IDLE) radioPlayer.prepare()
                     radioPlayer.play()
@@ -1842,7 +1853,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             if (localPlayer.hasNextMediaItem()) localPlayer.seekToNextMediaItem()
             else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) localPlayer.seekTo(0, 0L)
-        } else {
+        } else if (resolvedStations.isNotEmpty()) {
             val idx = resolvedStations.indexOfFirst { it.id == currentStation?.id }.coerceAtLeast(0)
             playStation(resolvedStations[(idx + 1) % resolvedStations.size])
         }
@@ -1856,7 +1867,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) {
                 localPlayer.seekTo(localPlayer.mediaItemCount - 1, 0L)
             }
-        } else {
+        } else if (resolvedStations.isNotEmpty()) {
             val idx = resolvedStations.indexOfFirst { it.id == currentStation?.id }.coerceAtLeast(0)
             playStation(resolvedStations[(idx - 1 + resolvedStations.size) % resolvedStations.size])
         }
@@ -1883,7 +1894,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     private fun startMidRollAdOverride(reason: String, durationSeconds: Int, manual: Boolean) {
-        val originStation = currentStation ?: resolvedStations.first()
+        val originStation = currentStation ?: resolvedStations.firstOrNull() ?: return
         isAdOverrideActive = true
         isManualAdOverride = manual
         radioPlayer.volume = 0f
@@ -2155,16 +2166,41 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     }
                     first.mediaId.startsWith("offline:") -> {
                         val uriStr = first.mediaId.removePrefix("offline:")
-                        val allTracks = OfflineLibraryOrganizer.allTracks(PlaybackEngineBridge.cachedFolders.value)
-                        val idx = allTracks.indexOfFirst { it.uriString == uriStr }.coerceAtLeast(0)
-                        if (allTracks.isNotEmpty()) {
-                            mainHandler.post { playOfflineQueue("Biblioteka", allTracks, idx) }
+                        val folders = PlaybackEngineBridge.cachedFolders.value
+                        val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+                        val target = allTracks.firstOrNull { it.uriString == uriStr }
+                        if (target != null) {
+                            // Queue the track's own folder (album context) instead of the whole library
+                            val folderTracks = folders.firstOrNull { it.uriString == target.folderUriString }?.tracks.orEmpty()
+                            val queue = folderTracks.ifEmpty { allTracks }
+                            val idx = queue.indexOfFirst { it.uriString == uriStr }.coerceAtLeast(0)
+                            val title = target.album.ifBlank { target.folderName.ifBlank { "Biblioteka" } }
+                            mainHandler.post { playOfflineQueue(title, queue, idx) }
                         }
                     }
                 }
             }
-            return Futures.immediateFuture(mediaItems)
+            // Media3 strips MediaItem.localConfiguration from items sent by controllers (Android Auto,
+            // Bluetooth/Assistant). Returning them unresolved hands URI-less items to ExoPlayer, which
+            // throws. Playback itself is driven by the posted commands above, so here we only return
+            // items that carry a playable URI and drop anything we cannot resolve.
+            val resolved = mediaItems.mapNotNull { resolvePlayableMediaItem(it) }
+            return Futures.immediateFuture(resolved.toMutableList())
         }
+    }
+
+    private fun resolvePlayableMediaItem(item: MediaItem): MediaItem? {
+        if (item.localConfiguration != null) return item
+        val id = item.mediaId
+        val uri: String? = when {
+            id.startsWith("radio:") -> resolvedStations.firstOrNull { it.id == id.removePrefix("radio:") }?.streamUrl
+            id.startsWith("offline:") -> id.removePrefix("offline:")
+            id.startsWith("audiobook:") -> PlaybackEngineBridge.cachedAudiobooks.value
+                .firstOrNull { it.id == id.removePrefix("audiobook:") }
+                ?.let { book -> book.chapters.getOrNull(book.currentChapterIndex)?.uriString ?: book.chapters.firstOrNull()?.uriString }
+            else -> null
+        }
+        return uri?.takeIf { it.isNotBlank() }?.let { item.buildUpon().setUri(it).build() }
     }
 
     private fun trackToMediaItem(track: OfflineTrack): MediaItem =
