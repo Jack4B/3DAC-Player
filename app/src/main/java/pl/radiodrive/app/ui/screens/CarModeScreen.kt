@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -123,6 +124,7 @@ fun CarModeScreen(
     onTriggerManualAdSkip: () -> Unit,
     onCancelAdSkip: () -> Unit
 ) {
+    val livePositionMs = LocalPlaybackPositionMs.current.value
     val isAdBusy = state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
     val isRadio = state.activeSource == PlaybackSource.RADIO
@@ -373,9 +375,9 @@ fun CarModeScreen(
                                 PlaybackSource.AUDIOBOOK -> {
                                     val rem = state.currentAudiobook?.let { b ->
                                         val before = b.chapters.take(state.currentChapterIndex).sumOf { it.durationMs.coerceAtLeast(0L) }
-                                        (b.totalDurationMs - (before + state.positionMs)).coerceAtLeast(0L)
+                                        (b.totalDurationMs - (before + livePositionMs)).coerceAtLeast(0L)
                                     } ?: 0L
-                                    "ROZDZ. ${state.currentChapterIndex + 1} · ${TimeFormatters.formatTimestamp(state.positionMs)} · -${TimeFormatters.formatRemainingHms(rem, state.playbackSpeed)}"
+                                    "ROZDZ. ${state.currentChapterIndex + 1} · ${TimeFormatters.formatTimestamp(livePositionMs)} · -${TimeFormatters.formatRemainingHms(rem, state.playbackSpeed)}"
                                 }
                                 PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { state.currentFolder?.displayName ?: "OFFLINE" }.uppercase()
                             }
@@ -581,7 +583,7 @@ fun CarModeScreen(
                             ) {
                                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("ZAPISZ ZNACZNIK (${formatMs(state.positionMs)})", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Text("ZAPISZ ZNACZNIK (${formatMs(livePositionMs)})", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             }
                         } else {
                             Row(

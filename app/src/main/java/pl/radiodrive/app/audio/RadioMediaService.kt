@@ -288,7 +288,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         )
 
         hlsHttpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Android) 3DACPlayer/2.2")
+            .setUserAgent(pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
 
         val radioRenderersFactory = object : DefaultRenderersFactory(this) {

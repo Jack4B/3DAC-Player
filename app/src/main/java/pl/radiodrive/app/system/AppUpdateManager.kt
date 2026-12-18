@@ -141,7 +141,7 @@ class AppUpdateManager(private val context: Context) {
                 connectTimeout = 9_000
                 readTimeout = 12_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "3DACPlayer/$currentVersionName")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             }
             try {
                 val code = conn.responseCode
@@ -200,7 +200,7 @@ class AppUpdateManager(private val context: Context) {
                 instanceFollowRedirects = true
                 connectTimeout = 12_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "3DACPlayer/$currentVersionName")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             }
             try {
                 val code = conn.responseCode

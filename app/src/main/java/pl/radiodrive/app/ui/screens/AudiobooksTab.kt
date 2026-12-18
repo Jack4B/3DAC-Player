@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -286,6 +287,7 @@ fun AudiobookDetailSheet(
     onAddBookmark: (note: String) -> Unit,
     onDeleteBookmark: (Long) -> Unit
 ) {
+    val livePositionMs = LocalPlaybackPositionMs.current.value
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isThisBookPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
         state.currentAudiobook?.id == book.id
@@ -460,7 +462,7 @@ fun AudiobookDetailSheet(
                                     )
                                     if (isCurrent) {
                                         Text(
-                                            text = "Aktualny rozdział · ${formatMs(if (isThisBookPlaying) state.positionMs else book.currentPositionMs)}",
+                                            text = "Aktualny rozdział · ${formatMs(if (isThisBookPlaying) livePositionMs else book.currentPositionMs)}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )

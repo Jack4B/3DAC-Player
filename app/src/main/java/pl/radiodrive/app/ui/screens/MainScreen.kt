@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
@@ -103,6 +104,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -227,15 +229,16 @@ fun MainScreen(
         }
     }
 
-    var selectedTab by remember { mutableStateOf(resolvedStartupTab) }
-    var userManuallySwitchedTab by remember { mutableStateOf(false) }
-    var offlineCategory by remember { mutableStateOf(state.settings.defaultMusicCategory) }
-    var sortOrder by remember { mutableStateOf(OfflineSortOrder.NAME_ASC) }
-    var searchQuery by remember { mutableStateOf("") }
-    var bookSearchQuery by remember { mutableStateOf("") }
-    var bookFilter by remember { mutableStateOf(state.settings.defaultAudiobookFilter) }
-    var bookSortOrder by remember { mutableStateOf(AudiobookSortOrder.RECENT) }
-    var radioFilterMode by remember { mutableStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
+    // rememberSaveable: tab, filters and queries survive process death / activity recreation
+    var selectedTab by rememberSaveable { mutableStateOf(resolvedStartupTab) }
+    var userManuallySwitchedTab by rememberSaveable { mutableStateOf(false) }
+    var offlineCategory by rememberSaveable { mutableStateOf(state.settings.defaultMusicCategory) }
+    var sortOrder by rememberSaveable { mutableStateOf(OfflineSortOrder.NAME_ASC) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var bookSearchQuery by rememberSaveable { mutableStateOf("") }
+    var bookFilter by rememberSaveable { mutableStateOf(state.settings.defaultAudiobookFilter) }
+    var bookSortOrder by rememberSaveable { mutableStateOf(AudiobookSortOrder.RECENT) }
+    var radioFilterMode by rememberSaveable { mutableStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
     var selectedCommuteMin by remember { mutableStateOf<Int?>(null) }
     var expandedFolderUri by remember { mutableStateOf<String?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -245,7 +248,9 @@ fun MainScreen(
     var pendingRemoveFolder by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var pendingRemoveStation by remember { mutableStateOf<RadioStation?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val listState = rememberLazyListState()
+    // One scroll state per tab: switching tabs no longer throws the user back to the top.
+    val tabListStates = MainTab.entries.associateWith { rememberLazyListState() }
+    val listState = tabListStates.getValue(selectedTab)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
 
@@ -260,8 +265,14 @@ fun MainScreen(
     LaunchedEffect(state.settings.defaultAudiobookFilter) {
         bookFilter = state.settings.defaultAudiobookFilter
     }
-    LaunchedEffect(selectedTab) {
-        listState.scrollToItem(0)
+    val selectTab: (MainTab) -> Unit = { tab ->
+        userManuallySwitchedTab = true
+        if (tab == selectedTab) {
+            // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)
+            scope.launch { tabListStates.getValue(tab).animateScrollToItem(0) }
+        } else {
+            selectedTab = tab
+        }
     }
 
     // Car Mode renders its own feedback banner on top; don't also queue a hidden snackbar underneath.
@@ -338,7 +349,8 @@ fun MainScreen(
     }
 
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val gridCols = if (isLandscape) 4 else state.settings.gridColumns.coerceIn(2, 3)
+    // Landscape gets one extra column on top of the user's setting instead of ignoring it.
+    val gridCols = state.settings.gridColumns.coerceIn(2, 3) + if (isLandscape) 1 else 0
     val compactTiles = gridCols >= 3
 
     // On Start tab, the big Universal Hero Card is at item 0, so mini-player glides in only when scrolled down.
@@ -1586,10 +1598,7 @@ fun MainScreen(
                         tabOrder = tabOrder,
                         selectedTab = selectedTab,
                         hazeState = hazeState,
-                        onSelectTab = { tab ->
-                            userManuallySwitchedTab = true
-                            selectedTab = tab
-                        }
+                        onSelectTab = selectTab
                     )
                 }
             }
@@ -1608,10 +1617,7 @@ fun MainScreen(
                     selectedTab = selectedTab,
                     isBatteryUnrestricted = state.isBatteryUnrestricted,
                     hazeState = hazeState,
-                    onSelectTab = { tab ->
-                        userManuallySwitchedTab = true
-                        selectedTab = tab
-                    },
+                    onSelectTab = selectTab,
                     onEnterCarMode = onEnterCarMode,
                     onOpenSettings = onOpenSettings
                 )
@@ -2013,6 +2019,7 @@ private fun FloatingGlassMiniPlayer(
     onSwipePrevious: () -> Unit,
     onSecondaryAction: () -> Unit
 ) {
+    val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
     val isAdBusy = state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd
@@ -2027,7 +2034,7 @@ private fun FloatingGlassMiniPlayer(
     val shiftY = remember { Animatable(0f) }
 
     val progress: Float? = if (!isRadio && state.durationMs > 0L) {
-        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+        (livePositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else null
 
     val hasArt = state.liveArtworkPath.isNotBlank() && (
@@ -2169,7 +2176,7 @@ private fun FloatingGlassMiniPlayer(
                             state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową..."
                             state.adGuard.isSkippingAd -> "Reklama pominięta · ${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)}"
                             state.isBuffering -> "Buforowanie..."
-                            isBook && state.durationMs > 0L -> "${TimeFormatters.formatTimestamp(state.positionMs)} / ${TimeFormatters.formatTimestamp(state.durationMs)} · ${state.liveSubtitle}"
+                            isBook && state.durationMs > 0L -> "${TimeFormatters.formatTimestamp(livePositionMs)} / ${TimeFormatters.formatTimestamp(state.durationMs)} · ${state.liveSubtitle}"
                             else -> state.liveSubtitle
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -2186,7 +2193,11 @@ private fun FloatingGlassMiniPlayer(
                             PlaybackSource.AUDIOBOOK -> Icons.Rounded.Forward30
                             PlaybackSource.OFFLINE -> Icons.Rounded.SkipNext
                         },
-                        contentDescription = null,
+                        contentDescription = when (state.activeSource) {
+                            PlaybackSource.RADIO -> if (state.adGuard.isSkippingAd) "Wróć do stacji" else "Pomiń reklamę"
+                            PlaybackSource.AUDIOBOOK -> "Do przodu 30 sekund"
+                            PlaybackSource.OFFLINE -> "Następny utwór"
+                        },
                         tint = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
                         else MaterialTheme.colorScheme.onSurface
                     )
@@ -2939,7 +2950,7 @@ private fun FolderRowCard(
                 }
 
                 IconButton(onClick = onToggleExpand) {
-                    Icon(imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                    Icon(imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = if (isExpanded) "Zwiń folder" else "Rozwiń folder")
                 }
 
                 IconButton(onClick = onRemoveFolder) {

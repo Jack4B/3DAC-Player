@@ -589,7 +589,12 @@ fun SettingsScreen(
                                     Text("Tryb powtarzania: ${state.settings.repeatMode.labelPl}")
                                 }
 
-                                Text("Płynne przenikanie utworów (Crossfade)", style = MaterialTheme.typography.labelLarge)
+                                Text("Płynne wyciszanie między utworami (fade)", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    "Końcówka utworu łagodnie cichnie, a następny wchodzi płynnie. Wyłączone w trybie Bit-Perfect.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(0 to "Wył.", 2 to "2 s", 4 to "4 s", 6 to "6 s", 8 to "8 s").forEach { (sec, label) ->
                                         FilterChip(

@@ -23,6 +23,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.ui.RadioDriveViewModel
 import pl.radiodrive.app.ui.components.LibraryDeleteConfirmDialog
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.NeonIntroOverlay
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
 import pl.radiodrive.app.ui.screens.AlbumOptionsSheet
@@ -81,6 +83,9 @@ class MainActivity : ComponentActivity() {
             val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
             val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
             val masteringTelemetry by viewModel.masteringTelemetry.collectAsStateWithLifecycle()
+            // Collected as a State object (not `by`) so this scope never reads it; only leaf
+            // composables reading LocalPlaybackPositionMs.current.value recompose on each tick.
+            val playbackPositionState = viewModel.playbackPositionMs.collectAsStateWithLifecycle()
 
             val activeRadioLibraryMatch = remember(state.activeSource, state.liveSubtitle, state.offlineFolders) {
                 if (state.activeSource == PlaybackSource.RADIO && state.liveSubtitle.isNotBlank()) {
@@ -269,6 +274,7 @@ class MainActivity : ComponentActivity() {
                 state.audiobooks.firstOrNull { it.id == id }
             }
 
+            CompositionLocalProvider(LocalPlaybackPositionMs provides playbackPositionState) {
             RadioDriveTheme(
                 themeMode = state.settings.themeMode,
                 palette = state.settings.colorPalette,
@@ -754,13 +760,13 @@ class MainActivity : ComponentActivity() {
                 if (lyricsState.isOpen) {
                     LyricsSheet(
                         lyricsState = lyricsState,
-                        currentPositionMs = state.positionMs,
                         onDismiss = viewModel::closeLyrics,
                         onRetrySearch = viewModel::retryLyricsSearch,
                         onSeekToMs = viewModel::seekTo,
                         onCopiedNotice = viewModel::showFeedback
                     )
                 }
+            }
             }
         }
     }

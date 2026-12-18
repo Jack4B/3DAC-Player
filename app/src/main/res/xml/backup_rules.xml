@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6–11 auto backup: keep settings, stations & favourites (DataStore) only.
+     The SQLite library index and artwork cache reference SAF document URIs that are not valid
+     on a restored/new device, so they are rebuilt by a rescan instead of being restored. -->
+<full-backup-content>
+    <include domain="file" path="datastore/" />
+</full-backup-content>

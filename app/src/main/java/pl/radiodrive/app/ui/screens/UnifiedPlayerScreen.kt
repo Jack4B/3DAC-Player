@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -188,6 +189,7 @@ fun UnifiedPlayerScreen(
     onOpenBookOptions: (Audiobook) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
     val isMusic = state.activeSource == PlaybackSource.OFFLINE
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
@@ -216,11 +218,11 @@ fun UnifiedPlayerScreen(
     } else 0
     val activeChapter = book?.chapters?.getOrNull(activeChapterIdx)
 
-    val liveRemainingBookMs = remember(book, activeChapterIdx, state.positionMs) {
+    val liveRemainingBookMs = remember(book, activeChapterIdx, livePositionMs) {
         if (book == null) 0L
         else {
             val before = book.chapters.take(activeChapterIdx).sumOf { it.durationMs.coerceAtLeast(0L) }
-            (book.totalDurationMs - (before + state.positionMs)).coerceAtLeast(0L)
+            (book.totalDurationMs - (before + livePositionMs)).coerceAtLeast(0L)
         }
     }
 
@@ -233,9 +235,9 @@ fun UnifiedPlayerScreen(
         brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
         defaultPrimary = MaterialTheme.colorScheme.primary
     )
-    val inlineLyricIdx = remember(inlineSyncedLyrics, state.positionMs, isMusic) {
+    val inlineLyricIdx = remember(inlineSyncedLyrics, livePositionMs, isMusic) {
         if (isMusic && inlineSyncedLyrics.isNotEmpty()) {
-            LrcParser.activeLineIndex(inlineSyncedLyrics, state.positionMs)
+            LrcParser.activeLineIndex(inlineSyncedLyrics, livePositionMs)
         } else -1
     }
 
@@ -898,7 +900,7 @@ fun UnifiedPlayerScreen(
                         val effectiveDur = if (state.durationMs > 0L) state.durationMs
                         else activeChapter?.durationMs ?: state.currentTrack?.durationMs ?: 0L
                         PrecisionSeekBar(
-                            positionMs = state.positionMs,
+                            positionMs = livePositionMs,
                             durationMs = effectiveDur,
                             centerLabel = if (isBook && book != null) "${(book.progressFraction * 100).toInt()}% całości" else null,
                             showFineNudgeButtons = isBook,
@@ -1120,7 +1122,7 @@ fun UnifiedPlayerScreen(
         UnifiedChaptersSheet(
             book = book,
             activeChapterIdx = activeChapterIdx,
-            currentPositionMs = state.positionMs,
+            currentPositionMs = livePositionMs,
             onSelectChapter = { idx ->
                 onPlayAudiobookChapter(book, idx, 0L)
                 showChaptersSheet = false

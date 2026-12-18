@@ -198,7 +198,7 @@ class LyricsRepository(context: Context) {
             connectTimeout = 6_000
             readTimeout = 7_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "RadioDrive357/1.0 (https://github.com/radiodrive)")
+            setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         return try {

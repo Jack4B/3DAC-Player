@@ -234,7 +234,7 @@ class AdStrippingIcyDataSource(
                 connectTimeout = 10_000
                 readTimeout = 12_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) RadioDrive357/1.1")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
                 setRequestProperty("Icy-MetaData", "1")
                 setRequestProperty("Accept", "*/*")
             }

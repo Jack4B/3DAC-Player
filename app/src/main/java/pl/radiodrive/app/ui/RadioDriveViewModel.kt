@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -336,10 +338,16 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val savedRadioTracks: List<SavedRadioTrack>
     )
 
+    /** Live position, published separately so position ticks don't rebuild [uiState]. */
+    val playbackPositionMs: StateFlow<Long> = PlaybackEngineBridge.snapshot
+        .map { it.positionMs }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     val uiState: StateFlow<PlayerUiState> = combine(
         resolvedStationsFlow,
         libraryBundleFlow,
-        PlaybackEngineBridge.snapshot,
+        PlaybackEngineBridge.snapshot.map { it.copy(positionMs = 0L) }.distinctUntilChanged(),
         prefs.settingsFlow,
         combine(
             _isCarMode,
@@ -385,7 +393,6 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             isBuffering = snap.isBuffering,
             musicSync = lib.musicSync,
             audiobookSync = lib.audiobookSync,
-            positionMs = snap.positionMs,
             durationMs = snap.durationMs,
             abLoopStartMs = snap.abLoopStartMs,
             abLoopEndMs = snap.abLoopEndMs,
