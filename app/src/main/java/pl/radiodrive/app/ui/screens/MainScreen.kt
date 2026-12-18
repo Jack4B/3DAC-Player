@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,13 +32,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -329,11 +334,7 @@ fun MainScreen(
     }
 
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val gridCols = if (isLandscape) {
-        maxOf(state.settings.gridColumns.coerceIn(2, 3) + 2, 4)
-    } else {
-        state.settings.gridColumns.coerceIn(2, 3)
-    }
+    val gridCols = if (isLandscape) 4 else state.settings.gridColumns.coerceIn(2, 3)
     val compactTiles = gridCols >= 3
 
     // On Start tab, the big Universal Hero Card is at item 0, so mini-player glides in only when scrolled down.
@@ -355,20 +356,258 @@ fun MainScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Content draws edge-to-edge behind real GPU Haze-blurred glass top & bottom bars!
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(
-                    top = 98.dp,
-                    bottom = if (showFloatingMiniPlayer) 156.dp else 94.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+        val mainContentBody: @Composable (Modifier) -> Unit = { containerModifier ->
+            Box(modifier = containerModifier) {
+                if (isLandscape && selectedTab == MainTab.HOME) {
+                    // ==================== LANDSCAPE 2-PANE HOME DASHBOARD (NO CRAMPED TOP/BOTTOM BARS!) ====================
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.46f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!state.errorMessage.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = state.errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            UniversalHeroPlayerCard(
+                                state = state,
+                                onExpandPlayer = onExpandUnifiedPlayer,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onSkipPrevious = onSkipPrevious,
+                                onSkipNext = onSkipNext,
+                                onSeekTo = onSeekTo,
+                                onSeekDelta = onSeekDelta,
+                                onTriggerManualAdSkip = onTriggerManualAdSkip,
+                                onCancelAdSkip = onCancelAdSkip,
+                                onOpenEqualizer = onOpenEqualizer,
+                                onOpenLyrics = onOpenLyrics,
+                                onOpenCurrentAlbum = onOpenCurrentAlbum,
+                                onOpenRadioHistory = { showRadioHistorySheet = true },
+                                onQuickBookmark = onQuickBookmark
+                            )
+                            if (radioLibraryMatch != null) {
+                                RadioToHiFiBridgeBanner(
+                                    match = radioLibraryMatch,
+                                    onPlayHiFi = { onPlayRadioLibraryMatch(radioLibraryMatch.track) }
+                                )
+                            }
+                            if (!state.isBatteryUnrestricted) {
+                                BatteryGuardCompactBanner(onClick = onOpenSettings)
+                            }
+                        }
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(0.54f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (featuredAudiobook != null) {
+                                item(key = "ls_home_continue_book") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        HomeSectionHeader(
+                                            title = "Kontynuuj audiobooka",
+                                            actionLabel = "Wszystkie",
+                                            onAction = {
+                                                userManuallySwitchedTab = true
+                                                selectedTab = MainTab.AUDIOBOOKS
+                                            }
+                                        )
+                                        FeaturedAudiobookResumeCard(
+                                            book = featuredAudiobook,
+                                            isCurrentlyPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
+                                                state.currentAudiobook?.id == featuredAudiobook.id && state.isPlaying,
+                                            onCardClick = { onOpenAudiobookDetail(featuredAudiobook) },
+                                            onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "ls_home_stations_rail") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    HomeSectionHeader(
+                                        title = "Twoje stacje radiowe",
+                                        actionLabel = "Wszystkie (${state.stations.size})",
+                                        onAction = {
+                                            userManuallySwitchedTab = true
+                                            selectedTab = MainTab.RADIO
+                                        }
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        items(orderedStations.take(10), key = { "ls_rail_${it.id}" }) { station ->
+                                            val isCurrent = state.activeSource == PlaybackSource.RADIO &&
+                                                state.currentStation?.id == station.id
+                                            HomeStationSquareCard(
+                                                station = station,
+                                                isActive = isCurrent,
+                                                isPlaying = isCurrent && state.isPlaying,
+                                                isFavorite = station.id in state.settings.favoriteStationIds,
+                                                onClick = { onPlayStation(station) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (albumGroups.isNotEmpty()) {
+                                item(key = "ls_home_albums_rail") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        HomeSectionHeader(
+                                            title = "Twoje płyty (FLAC / MP3)",
+                                            actionLabel = "Biblioteka",
+                                            onAction = {
+                                                userManuallySwitchedTab = true
+                                                selectedTab = MainTab.MUSIC
+                                            }
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(albumGroups.take(12), key = { "ls_home_alb_${it.id}" }) { group ->
+                                                val totalDur = group.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+                                                val isGroupActive = state.activeSource == PlaybackSource.OFFLINE &&
+                                                    (state.currentTrack?.uriString?.let { cur -> group.tracks.any { it.uriString == cur } } == true ||
+                                                        state.currentQueueTitle == group.title)
+                                                Box(modifier = Modifier.width(136.dp)) {
+                                                    MediaCoverTileCard(
+                                                        title = group.title,
+                                                        subtitle = group.subtitle,
+                                                        artworkPath = group.artworkPath,
+                                                        isActive = isGroupActive,
+                                                        isPlaying = state.isPlaying,
+                                                        compact = true,
+                                                        badgeText = if (totalDur > 0L) TimeFormatters.formatCompactRemaining(totalDur) else null,
+                                                        onCardClick = { onOpenAlbumDetail(group) },
+                                                        onPlayClick = { onPlayQueue(group.title, group.tracks, 0) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (state.audiobooks.isNotEmpty() || albumGroups.isNotEmpty()) {
+                                item(key = "ls_home_smart_commute") {
+                                    SmartCommuteCard(
+                                        selectedMinutes = selectedCommuteMin,
+                                        plan = commutePlan,
+                                        onSelectMinutes = { mins ->
+                                            selectedCommuteMin = if (selectedCommuteMin == mins) null else mins
+                                        },
+                                        onPlayBook = onPlayAudiobookQuick,
+                                        onPlayAlbum = { group -> onPlayQueue(group.title, group.tracks, 0) }
+                                    )
+                                }
+                            }
+
+                            if (state.radioHistory.isNotEmpty()) {
+                                item(key = "ls_home_radio_history") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        HomeSectionHeader(
+                                            title = "Ostatnio grane w radiu",
+                                            actionLabel = "Historia (${state.radioHistory.size})",
+                                            onAction = { showRadioHistorySheet = true }
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                state.radioHistory.take(3).forEachIndexed { idx, entry ->
+                                                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable { showRadioHistorySheet = true },
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(entry.trackTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            Text(entry.stationName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Content draws edge-to-edge behind real GPU Haze-blurred glass bars!
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                            .then(
+                                if (isLandscape) Modifier
+                                    .statusBarsPadding()
+                                    .displayCutoutPadding()
+                                    .padding(start = 14.dp, end = 10.dp)
+                                else Modifier.padding(horizontal = 16.dp)
+                            ),
+                        contentPadding = PaddingValues(
+                            top = if (isLandscape) 8.dp else 98.dp,
+                            bottom = when {
+                                isLandscape && showFloatingMiniPlayer -> 82.dp
+                                isLandscape -> 16.dp
+                                showFloatingMiniPlayer -> 156.dp
+                                else -> 94.dp
+                            }
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 14.dp)
+                    ) {
+                        if (isLandscape) {
+                            item(key = "landscape_inline_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = selectedTab.labelPl,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = topSubtitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
             if (!state.errorMessage.isNullOrBlank()) {
                 item(key = "error_banner") {
                     Surface(
@@ -677,6 +916,30 @@ fun MainScreen(
                     if (displayedStations.isEmpty()) {
                         item(key = "empty_radio_filter") {
                             EmptyFilterNotice("Brak stacji spełniających ten filtr. Kliknij serce przy ulubionych stacjach lub zmień filtr.")
+                        }
+                    } else if (isLandscape) {
+                        val stationRows = displayedStations.chunked(2)
+                        itemsIndexed(stationRows, key = { idx, _ -> "radio_ls_row_$idx" }) { _, rowStations ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                for (station in rowStations) {
+                                    val isSelected = state.activeSource == PlaybackSource.RADIO &&
+                                        state.currentStation?.id == station.id
+                                    StationRowCard(
+                                        station = station,
+                                        isSelected = isSelected,
+                                        isPlaying = isSelected && state.isPlaying,
+                                        isFavorite = station.id in state.settings.favoriteStationIds,
+                                        onClick = { onPlayStation(station) },
+                                        onToggleFavorite = { onToggleFavoriteStation(station.id) },
+                                        onDelete = { pendingRemoveStation = station },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowStations.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     } else {
                         items(displayedStations, key = { it.id }) { station ->
@@ -1219,28 +1482,19 @@ fun MainScreen(
                 }
             }
             }
+            }
 
-            // Live GPU Haze-blurred Top Header Bar
-            CleanAppTopBar(
-                title = selectedTab.labelPl,
-                subtitle = topSubtitle,
-                isBatteryUnrestricted = state.isBatteryUnrestricted,
-                hazeState = hazeState,
-                onEnterCarMode = onEnterCarMode,
-                onOpenSettings = onOpenSettings,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            // Live GPU Haze-blurred Bottom Stack (Floating Glass Mini-Player + Bottom Nav)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-            ) {
+            if (isLandscape) {
+                // In Landscape: compact floating Mini-Player docked neatly at bottom-center of content area
+                // (never overlapping the Right Side Nav Rail, and hidden on HOME where Hero Card is always visible!)
                 AnimatedVisibility(
-                    visible = showFloatingMiniPlayer,
+                    visible = showFloatingMiniPlayer && selectedTab != MainTab.HOME,
                     enter = slideInVertically { it / 2 } + fadeIn(),
-                    exit = slideOutVertically { it / 2 } + fadeOut()
+                    exit = slideOutVertically { it / 2 } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .widthIn(max = 560.dp)
                 ) {
                     FloatingGlassMiniPlayer(
                         state = state,
@@ -1266,17 +1520,90 @@ fun MainScreen(
                         }
                     )
                 }
+            } else {
+                // Live GPU Haze-blurred Top Header Bar (Portrait)
+                CleanAppTopBar(
+                    title = selectedTab.labelPl,
+                    subtitle = topSubtitle,
+                    isBatteryUnrestricted = state.isBatteryUnrestricted,
+                    hazeState = hazeState,
+                    onEnterCarMode = onEnterCarMode,
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
 
-                RadioDriveBottomNavBar(
+                // Live GPU Haze-blurred Bottom Stack (Floating Glass Mini-Player + Bottom Nav — Portrait)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                ) {
+                    AnimatedVisibility(
+                        visible = showFloatingMiniPlayer,
+                        enter = slideInVertically { it / 2 } + fadeIn(),
+                        exit = slideOutVertically { it / 2 } + fadeOut()
+                    ) {
+                        FloatingGlassMiniPlayer(
+                            state = state,
+                            hazeState = hazeState,
+                            onExpand = onExpandUnifiedPlayer,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSwipeNext = {
+                                if (state.activeSource == PlaybackSource.AUDIOBOOK) onSeekDelta(30_000L)
+                                else onSkipNext()
+                            },
+                            onSwipePrevious = {
+                                if (state.activeSource == PlaybackSource.AUDIOBOOK) onSeekDelta(-15_000L)
+                                else onSkipPrevious()
+                            },
+                            onSecondaryAction = {
+                                when (state.activeSource) {
+                                    PlaybackSource.RADIO -> {
+                                        if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
+                                    }
+                                    PlaybackSource.AUDIOBOOK -> onSeekDelta(30_000L)
+                                    PlaybackSource.OFFLINE -> onSkipNext()
+                                }
+                            }
+                        )
+                    }
+
+                    RadioDriveBottomNavBar(
+                        tabOrder = tabOrder,
+                        selectedTab = selectedTab,
+                        hazeState = hazeState,
+                        onSelectTab = { tab ->
+                            userManuallySwitchedTab = true
+                            selectedTab = tab
+                        }
+                    )
+                }
+            }
+        }
+        }
+
+        if (isLandscape) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                mainContentBody(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                RightSideNavRail(
                     tabOrder = tabOrder,
                     selectedTab = selectedTab,
+                    isBatteryUnrestricted = state.isBatteryUnrestricted,
                     hazeState = hazeState,
                     onSelectTab = { tab ->
                         userManuallySwitchedTab = true
                         selectedTab = tab
-                    }
+                    },
+                    onEnterCarMode = onEnterCarMode,
+                    onOpenSettings = onOpenSettings
                 )
             }
+        } else {
+            mainContentBody(Modifier.fillMaxSize())
         }
     }
 
@@ -1408,6 +1735,146 @@ private fun CleanAppTopBar(
                 }
             }
 
+            Box {
+                Surface(
+                    onClick = onOpenSettings,
+                    shape = CircleShape,
+                    color = if (isBatteryUnrestricted) {
+                        if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else MaterialTheme.colorScheme.tertiaryContainer,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Ustawienia",
+                            tint = if (isBatteryUnrestricted) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (!isBatteryUnrestricted) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.tertiary)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Right-edge Glass Navigation Rail for Landscape mode (thumb-friendly on wide 20:9 displays like Realme GT 7T).
+ * Replaces both the bulky Top Bar and Bottom Nav Bar in landscape so content gets 2x more vertical height!
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+private fun RightSideNavRail(
+    tabOrder: List<MainTab>,
+    selectedTab: MainTab,
+    isBatteryUnrestricted: Boolean,
+    hazeState: HazeState,
+    onSelectTab: (MainTab) -> Unit,
+    onEnterCarMode: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Surface(
+        color = Color.Transparent,
+        border = BorderStroke(
+            0.5.dp,
+            if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        ),
+        modifier = Modifier
+            .fillMaxHeight()
+            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin())
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.72f else 0.86f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .displayCutoutPadding()
+            .width(84.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Top: 1-tap Car Mode launcher
+            Surface(
+                onClick = onEnterCarMode,
+                shape = RoundedCornerShape(14.dp),
+                color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Rounded.DirectionsCar, contentDescription = "Tryb Auta", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Auto", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+
+            // Center: 4 Main Navigation Tabs (right-thumb zone!)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                tabOrder.forEach { tab ->
+                    val isSelected = selectedTab == tab
+                    val icon = when (tab) {
+                        MainTab.HOME -> Icons.Rounded.Home
+                        MainTab.RADIO -> Icons.Rounded.Radio
+                        MainTab.MUSIC -> Icons.Rounded.LibraryMusic
+                        MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
+                    }
+                    Surface(
+                        onClick = { onSelectTab(tab) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
+                        else Color.Transparent,
+                        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = tab.labelPl,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = tab.labelPl,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom: Settings button (with Battery Guard dot if needed)
             Box {
                 Surface(
                     onClick = onOpenSettings,
@@ -2305,7 +2772,8 @@ private fun StationRowCard(
     isFavorite: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onDelete: (() -> Unit)?
+    onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
@@ -2313,7 +2781,7 @@ private fun StationRowCard(
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         else MaterialTheme.colorScheme.surfaceContainer,
         border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -201,12 +202,15 @@ fun CarModeScreen(
                 )
             }
 
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .displayCutoutPadding()
+                    .padding(horizontal = if (isLandscape) 14.dp else 18.dp, vertical = if (isLandscape) 6.dp else 12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // ==================== 1. COCKPIT TOP BAR (STATUS + EDIT TILES + NIGHT DIMMER + EXIT) ====================
@@ -330,8 +334,6 @@ fun CarModeScreen(
                         )
                     }
                 }
-
-                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
                 val isTileActive: (CarTileItem) -> Boolean = { tile ->
                     when (tile.type) {

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,10 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -61,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,317 +145,310 @@ fun AudiobookDetailScreen(
                     )
             )
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // ==================== 1. GLASS TOP BAR ====================
-                item(key = "book_top_bar") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+            val bookTopBar: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = if (isDark) Color.White.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
+                        modifier = Modifier.size(40.dp)
                     ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć")
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
-                            onClick = onBack,
+                            onClick = onOpenFullPlayer,
+                            shape = RoundedCornerShape(50),
+                            color = if (isDark) Color.White.copy(alpha = 0.10f)
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.16f else 0.6f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text("Odtwarzacz", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenBookOptions,
                             shape = CircleShape,
                             color = if (isDark) Color.White.copy(alpha = 0.12f)
                             else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
-                            modifier = Modifier.size(42.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć")
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                onClick = onOpenFullPlayer,
-                                shape = RoundedCornerShape(50),
-                                color = if (isDark) Color.White.copy(alpha = 0.10f)
-                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.16f else 0.6f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text("Odtwarzacz", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-
-                            Surface(
-                                onClick = onOpenBookOptions,
-                                shape = CircleShape,
-                                color = if (isDark) Color.White.copy(alpha = 0.12f)
-                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje książki")
-                                }
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje książki")
                             }
                         }
                     }
                 }
+            }
 
-                // ==================== 2. BOOK COVER HERO + PROGRESS + CTA ====================
-                item(key = "book_hero") {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+            val bookHero: @Composable () -> Unit = {
+                val coverDp = if (isLandscape) 136.dp else 204.dp
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
+                            .size(coverDp)
+                            .clip(RoundedCornerShape(if (isLandscape) 20.dp else 26.dp))
+                            .border(
+                                1.5.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.32f else 0.9f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                RoundedCornerShape(if (isLandscape) 20.dp else 26.dp)
+                            )
+                            .clickable(onClick = onOpenBookOptions)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(204.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .border(
-                                    1.5.dp,
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (isDark) 0.32f else 0.9f),
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                            Color.White.copy(alpha = 0.08f)
-                                        )
-                                    ),
-                                    RoundedCornerShape(26.dp)
+                        CoverArtworkBox(
+                            artworkPathOrUrl = book.artworkPath,
+                            fallbackLabel = book.title,
+                            fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                            cornerRadius = if (isLandscape) 20.dp else 26.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
+
+                    Text(
+                        text = book.title,
+                        style = if (isLandscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (isLandscape) 2 else 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = authorLabel,
+                        style = if (isLandscape) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BookMetaPill("Czas: ${TimeFormatters.formatRemainingHms(book.totalDurationMs, book.playbackSpeed)}")
+                        BookMetaPill("${book.chapters.size} rozdz.")
+                        if (book.isCompleted) {
+                            BookMetaPill("✓ Przeczytana", highlight = true)
+                        } else if (pct > 0) {
+                            BookMetaPill("Postęp $pct%", highlight = true)
+                        }
+                        if (kotlin.math.abs(book.playbackSpeed - 1.0f) > 0.03f) {
+                            BookMetaPill("Tempo ${String.format(Locale.US, "%.2gx", book.playbackSpeed)}")
+                        }
+                        bookInfo?.publishYear?.takeIf { it.isNotBlank() }?.let { BookMetaPill(it) }
+                        bookInfo?.genre?.takeIf { it.isNotBlank() }?.let { BookMetaPill(it) }
+                    }
+
+                    if (!book.isCompleted && book.totalDurationMs > 0L) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { book.progressFraction.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Przesłuchano: ${TimeFormatters.formatTimestamp(book.elapsedTotalMs)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                .clickable(onClick = onOpenBookOptions)
+                                Text(
+                                    text = "Zostało: ${TimeFormatters.formatRemainingHms(book.remainingMs, book.playbackSpeed)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onPlayOrResume,
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(if (isLandscape) 44.dp else 52.dp)
                         ) {
-                            CoverArtworkBox(
-                                artworkPathOrUrl = book.artworkPath,
-                                fallbackLabel = book.title,
-                                fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                                cornerRadius = 26.dp,
-                                modifier = Modifier.fillMaxSize()
+                            Icon(
+                                imageVector = if (isThisPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = when {
+                                    isThisPlaying -> "Pauza"
+                                    book.isStarted -> "Wznów"
+                                    book.isCompleted -> "Od nowa"
+                                    else -> "Słuchaj"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = book.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = authorLabel,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        FilledTonalButton(
+                            onClick = onOpenBookOptions,
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier.height(if (isLandscape) 44.dp else 52.dp)
                         ) {
-                            BookMetaPill("Czas: ${TimeFormatters.formatRemainingHms(book.totalDurationMs, book.playbackSpeed)}")
-                            BookMetaPill("${book.chapters.size} rozdz.")
-                            if (book.isCompleted) {
-                                BookMetaPill("✓ Przeczytana", highlight = true)
-                            } else if (pct > 0) {
-                                BookMetaPill("Postęp $pct%", highlight = true)
-                            }
-                            if (kotlin.math.abs(book.playbackSpeed - 1.0f) > 0.03f) {
-                                BookMetaPill("Tempo ${String.format(Locale.US, "%.2gx", book.playbackSpeed)}")
-                            }
-                            bookInfo?.publishYear?.takeIf { it.isNotBlank() }?.let { BookMetaPill(it) }
-                            bookInfo?.genre?.takeIf { it.isNotBlank() }?.let { BookMetaPill(it) }
+                            Text(if (isLandscape) "Opcje" else "Okładka / Opcje", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                         }
+                    }
+                }
+            }
 
-                        if (!book.isCompleted && book.totalDurationMs > 0L) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                LinearProgressIndicator(
-                                    progress = { book.progressFraction.coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(6.dp)),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Przesłuchano: ${TimeFormatters.formatTimestamp(book.elapsedTotalMs)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "Zostało: ${TimeFormatters.formatRemainingHms(book.remainingMs, book.playbackSpeed)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
+            val bookDescriptionCard: @Composable () -> Unit = {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDark) Color.White.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandDescription = !expandDescription }
+                            .padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = onPlayOrResume,
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isThisPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = when {
-                                        isThisPlaying -> "Pauza"
-                                        book.isStarted -> "Wznów"
-                                        book.isCompleted -> "Od nowa"
-                                        else -> "Słuchaj"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            FilledTonalButton(
-                                onClick = onOpenBookOptions,
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp),
-                                modifier = Modifier.height(52.dp)
-                            ) {
-                                Text("Okładka / Opcje", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-
-                // ==================== 3. BOOK DESCRIPTION / SYNOPSIS GLASS CARD ====================
-                item(key = "book_description_card") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isDark) Color.White.copy(alpha = 0.12f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { expandDescription = !expandDescription }
-                                .padding(15.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text("Opis książki", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                }
-                                if (isLoadingInfo) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        imageVector = if (expandDescription) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            if (!bookInfo?.description.isNullOrBlank()) {
-                                Text(
-                                    text = bookInfo!!.description,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                                    maxLines = if (expandDescription) 24 else 4,
-                                    overflow = TextOverflow.Ellipsis
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            } else if (!isLoadingInfo) {
-                                Text(
-                                    text = "Brak opisu online dla „${book.title}”. Dotknij „Okładka / Opcje” → „Zmień tytuł / autora”, aby poprawić nazwę i pobrać opis ponownie.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Text("Opis książki", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            if (isLoadingInfo) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = if (expandDescription) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
 
-                            AnimatedVisibility(visible = expandDescription) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (book.rootFolderName.isNotBlank()) {
-                                        Text(
-                                            text = "Katalog źródłowy: ${book.rootFolderName}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (!bookInfo?.publisher.isNullOrBlank()) {
-                                        Text(
-                                            text = "Wydawnictwo: ${bookInfo!!.publisher}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (!bookInfo?.sourceLabel.isNullOrBlank()) {
-                                        Text(
-                                            text = "Źródło opisu: ${bookInfo!!.sourceLabel}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                        if (!bookInfo?.description.isNullOrBlank()) {
+                            Text(
+                                text = bookInfo!!.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                                maxLines = if (expandDescription) 24 else 4,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (!isLoadingInfo) {
+                            Text(
+                                text = "Brak opisu online dla „${book.title}”. Dotknij „Opcje” → „Zmień tytuł / autora”, aby poprawić nazwę i pobrać opis ponownie.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        AnimatedVisibility(visible = expandDescription) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (book.rootFolderName.isNotBlank()) {
+                                    Text(
+                                        text = "Katalog źródłowy: ${book.rootFolderName}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (!bookInfo?.publisher.isNullOrBlank()) {
+                                    Text(
+                                        text = "Wydawnictwo: ${bookInfo!!.publisher}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (!bookInfo?.sourceLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = "Źródło opisu: ${bookInfo!!.sourceLabel}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // ==================== 4. BOOKMARKS (IF PRESENT) ====================
+            val addBookmarksAndChapters: LazyListScope.() -> Unit = {
                 if (book.bookmarks.isNotEmpty()) {
                     item(key = "book_bookmarks_header") {
                         Text(
@@ -496,7 +496,6 @@ fun AudiobookDetailScreen(
                     }
                 }
 
-                // ==================== 5. CHAPTER LIST WITH EXACT DURATIONS ====================
                 item(key = "book_chapters_header") {
                     Row(
                         modifier = Modifier
@@ -601,6 +600,54 @@ fun AudiobookDetailScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        bookTopBar()
+                        bookHero()
+                        bookDescriptionCard()
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        addBookmarksAndChapters()
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "book_top_bar") { bookTopBar() }
+                    item(key = "book_hero") { bookHero() }
+                    item(key = "book_description_card") { bookDescriptionCard() }
+                    addBookmarksAndChapters()
                 }
             }
         }

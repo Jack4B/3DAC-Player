@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,9 +25,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
@@ -160,315 +165,306 @@ fun AlbumDetailScreen(
                     )
             )
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // ==================== 1. GLASS TOP BACK BAR ====================
-                item(key = "top_bar") {
+            val topBarContent: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = if (isDark) Color.White.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Wróć"
+                            )
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (state.liveTitle.isNotBlank()) {
+                            Surface(
+                                onClick = onExpandPlayer,
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    AnimatedAudioBars(
+                                        isPlaying = state.isPlaying,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxHeight = 12.dp
+                                    )
+                                    Text(
+                                        text = state.liveTitle.take(16),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
                         Surface(
-                            onClick = onBack,
+                            onClick = { onOpenAlbumOptions(group) },
                             shape = CircleShape,
                             color = if (isDark) Color.White.copy(alpha = 0.12f)
                             else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
-                            modifier = Modifier.size(42.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Wróć"
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Opcje albumu i okładki"
                                 )
-                            }
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (state.liveTitle.isNotBlank()) {
-                                Surface(
-                                    onClick = onExpandPlayer,
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        AnimatedAudioBars(
-                                            isPlaying = state.isPlaying,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxHeight = 12.dp
-                                        )
-                                        Text(
-                                            text = state.liveTitle.take(18),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-
-                            Surface(
-                                onClick = { onOpenAlbumOptions(group) },
-                                shape = CircleShape,
-                                color = if (isDark) Color.White.copy(alpha = 0.12f)
-                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = "Opcje albumu i okładki"
-                                    )
-                                }
                             }
                         }
                     }
                 }
+            }
 
-                // ==================== 2. ALBUM COVER HERO + METADATA CHIPS ====================
-                item(key = "album_hero") {
+            val heroContent: @Composable () -> Unit = {
+                val coverDp = if (isLandscape) 136.dp else 204.dp
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(coverDp)
+                            .clip(RoundedCornerShape(if (isLandscape) 20.dp else 26.dp))
+                            .border(
+                                1.5.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.32f else 0.9f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                RoundedCornerShape(if (isLandscape) 20.dp else 26.dp)
+                            )
+                            .clickable { onOpenAlbumOptions(group) }
+                    ) {
+                        CoverArtworkBox(
+                            artworkPathOrUrl = group.artworkPath,
+                            fallbackLabel = group.title,
+                            fallbackIcon = Icons.Rounded.Album,
+                            cornerRadius = if (isLandscape) 20.dp else 26.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
+
+                    Text(
+                        text = group.title,
+                        style = if (isLandscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = artistDisplay,
+                        style = if (isLandscape) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (group.isCollection) {
+                            val n = group.subGroups.size
+                            val plural = when {
+                                n == 1 -> "płyta"
+                                n % 10 in 2..4 && n % 100 !in 12..14 -> "płyty"
+                                else -> "płyt"
+                            }
+                            MetaBadge("$n $plural / roczników", highlight = true)
+                        }
+                        MetaBadge("${group.trackCount} utworów")
+                        if (totalDurationMs > 0L) {
+                            MetaBadge("Czas: ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
+                        }
+                        albumInfo?.releaseYear?.takeIf { it.isNotBlank() }?.let { MetaBadge(it) }
+                        albumInfo?.genre?.takeIf { it.isNotBlank() }?.let { MetaBadge(it) }
+                        albumInfo?.formatsSummary?.takeIf { it.isNotBlank() }?.let { MetaBadge(it, highlight = !group.isCollection) }
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onPlayTrack(0) },
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(if (isLandscape) 44.dp else 50.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (group.isCollection) "Odtwórz serię" else "Odtwórz",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onShufflePlay,
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(0.75f)
+                                .height(if (isLandscape) 44.dp else 50.dp)
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Losowo", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            val infoCardContent: @Composable () -> Unit = {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDark) Color.White.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
+                            .clickable { expandFullBio = !expandFullBio }
+                            .padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(204.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .border(
-                                    1.5.dp,
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (isDark) 0.32f else 0.9f),
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                            Color.White.copy(alpha = 0.08f)
-                                        )
-                                    ),
-                                    RoundedCornerShape(26.dp)
-                                )
-                                .clickable { onOpenAlbumOptions(group) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CoverArtworkBox(
-                                artworkPathOrUrl = group.artworkPath,
-                                fallbackLabel = group.title,
-                                fallbackIcon = Icons.Rounded.Album,
-                                cornerRadius = 26.dp,
-                                modifier = Modifier.fillMaxSize()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("Informacje o płycie", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            if (isLoadingInfo) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = if (expandFullBio) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (!albumInfo?.summary.isNullOrBlank()) {
+                            Text(
+                                text = albumInfo!!.summary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (expandFullBio) 14 else 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (!isLoadingInfo) {
+                            Text(
+                                text = buildString {
+                                    append("${group.trackCount} utworów")
+                                    if (totalDurationMs > 0L) {
+                                        append(" · łączny czas ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
+                                    }
+                                    if (avgDurationMs > 0L) {
+                                        append(" (śr. ${TimeFormatters.formatTimestamp(avgDurationMs)} / utwór)")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = group.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = artistDisplay,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (group.isCollection) {
-                                val n = group.subGroups.size
-                                val plural = when {
-                                    n == 1 -> "płyta"
-                                    n % 10 in 2..4 && n % 100 !in 12..14 -> "płyty"
-                                    else -> "płyt"
-                                }
-                                MetaBadge("$n $plural / roczników", highlight = true)
-                            }
-                            MetaBadge("${group.trackCount} utworów")
-                            if (totalDurationMs > 0L) {
-                                MetaBadge("Czas: ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
-                            }
-                            albumInfo?.releaseYear?.takeIf { it.isNotBlank() }?.let { MetaBadge(it) }
-                            albumInfo?.genre?.takeIf { it.isNotBlank() }?.let { MetaBadge(it) }
-                            albumInfo?.formatsSummary?.takeIf { it.isNotBlank() }?.let { MetaBadge(it, highlight = !group.isCollection) }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { onPlayTrack(0) },
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp)
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (group.isCollection) "Odtwórz serię" else "Odtwórz album",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = onShufflePlay,
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                                modifier = Modifier
-                                    .weight(0.75f)
-                                    .height(50.dp)
-                            ) {
-                                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Losowo", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-
-                // ==================== 3. ALBUM INFO & EDITORIAL BIO GLASS CARD ====================
-                item(key = "album_info_card") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isDark) Color.White.copy(alpha = 0.12f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { expandFullBio = !expandFullBio }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text("Informacje o płycie", style = MaterialTheme.typography.titleMedium)
-                                }
-                                if (isLoadingInfo) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        imageVector = if (expandFullBio) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        AnimatedVisibility(visible = expandFullBio) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (avgDurationMs > 0L) {
+                                    Text(
+                                        text = "Średnia długość utworu: ${TimeFormatters.formatTimestamp(avgDurationMs)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            }
-
-                            if (!albumInfo?.summary.isNullOrBlank()) {
-                                Text(
-                                    text = albumInfo!!.summary,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (expandFullBio) 14 else 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            } else if (!isLoadingInfo) {
-                                Text(
-                                    text = buildString {
-                                        append("${group.trackCount} utworów")
-                                        if (totalDurationMs > 0L) {
-                                            append(" · łączny czas ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
-                                        }
-                                        if (avgDurationMs > 0L) {
-                                            append(" (śr. ${TimeFormatters.formatTimestamp(avgDurationMs)} / utwór)")
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            AnimatedVisibility(visible = expandFullBio) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (avgDurationMs > 0L) {
-                                        Text(
-                                            text = "Średnia długość utworu: ${TimeFormatters.formatTimestamp(avgDurationMs)}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    albumInfo?.folderSummary?.takeIf { it.isNotBlank() }?.let {
-                                        Text(
-                                            text = "Katalog: $it",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    albumInfo?.labelOrCopyright?.takeIf { it.isNotBlank() }?.let {
-                                        Text(
-                                            text = "Wydanie: $it",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    albumInfo?.wikiSourceLabel?.takeIf { it.isNotBlank() }?.let {
-                                        Text(
-                                            text = "Źródło opisu: $it",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                albumInfo?.folderSummary?.takeIf { it.isNotBlank() }?.let {
+                                    Text(
+                                        text = "Katalog: $it",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                albumInfo?.labelOrCopyright?.takeIf { it.isNotBlank() }?.let {
+                                    Text(
+                                        text = "Wydanie: $it",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                albumInfo?.wikiSourceLabel?.takeIf { it.isNotBlank() }?.let {
+                                    Text(
+                                        text = "Źródło opisu: $it",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // ==================== 4. TRACKLIST HEADER ====================
+            val addListContent: LazyListScope.(Int) -> Unit = { subCols ->
                 item(key = "tracks_header") {
                     Row(
                         modifier = Modifier
@@ -503,14 +499,12 @@ fun AlbumDetailScreen(
                     }
                 }
 
-                // ==================== 5. SUB-ALBUMS GRID (FOR COLLECTIONS) OR TRACKLIST ====================
                 if (group.isCollection) {
-                    val subCols = if (isLandscape) 4 else 2
                     val subRows = group.subGroups.chunked(subCols)
                     itemsIndexed(subRows, key = { idx, _ -> "sub_row_${subCols}_$idx" }) { _, rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (subCols >= 3) 10.dp else 12.dp)
                         ) {
                             for (sub in rowItems) {
                                 val subDurMs = sub.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
@@ -525,7 +519,7 @@ fun AlbumDetailScreen(
                                     artworkPath = sub.artworkPath,
                                     isActive = isSubActive,
                                     isPlaying = state.isPlaying,
-                                    compact = isLandscape,
+                                    compact = subCols >= 3,
                                     badgeText = subBadge,
                                     onCardClick = { onOpenSubGroup(sub) },
                                     onLongClick = { onOpenAlbumOptions(sub) },
@@ -537,113 +531,162 @@ fun AlbumDetailScreen(
                         }
                     }
                 } else {
-                itemsIndexed(group.tracks, key = { idx, t -> "${idx}_${t.uriString}" }) { idx, track ->
-                    val isCurrent = state.activeSource == PlaybackSource.OFFLINE &&
-                        state.currentTrack?.uriString == track.uriString
+                    itemsIndexed(group.tracks, key = { idx, t -> "${idx}_${t.uriString}" }) { idx, track ->
+                        val isCurrent = state.activeSource == PlaybackSource.OFFLINE &&
+                            state.currentTrack?.uriString == track.uriString
 
-                    Surface(
-                        onClick = { onPlayTrack(idx) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Surface(
+                            onClick = { onPlayTrack(idx) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier.width(28.dp),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (isCurrent) {
-                                    AnimatedAudioBars(
-                                        isPlaying = state.isPlaying,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxHeight = 14.dp
-                                    )
-                                } else {
+                                Box(
+                                    modifier = Modifier.width(28.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isCurrent) {
+                                        AnimatedAudioBars(
+                                            isPlaying = state.isPlaying,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxHeight = 14.dp
+                                        )
+                                    } else {
+                                        Text(
+                                            text = (if (track.trackNumber > 0) track.trackNumber else idx + 1).toString(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = (if (track.trackNumber > 0) track.trackNumber else idx + 1).toString(),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = listOf(
+                                            track.artist,
+                                            track.fileName.substringAfterLast('.', "").uppercase()
+                                                .takeIf { it.length in 2..5 }.orEmpty()
+                                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (track.durationMs > 0L) {
+                                    Text(
+                                        text = TimeFormatters.formatTimestamp(track.durationMs),
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            }
 
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = listOf(
-                                        track.artist,
-                                        track.fileName.substringAfterLast('.', "").uppercase()
-                                            .takeIf { it.length in 2..5 }.orEmpty()
-                                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                                val isFav = track.uriString in state.settings.favoriteTrackUris
+                                IconButton(
+                                    onClick = { onToggleFavoriteTrack(track.uriString) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = "Ulubiony",
+                                        tint = if (isFav) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
 
-                            if (track.durationMs > 0L) {
-                                Text(
-                                    text = TimeFormatters.formatTimestamp(track.durationMs),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                                IconButton(
+                                    onClick = { onOpenTrackLyrics(track) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lyrics,
+                                        contentDescription = "Tekst utworu",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
 
-                            val isFav = track.uriString in state.settings.favoriteTrackUris
-                            IconButton(
-                                onClick = { onToggleFavoriteTrack(track.uriString) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = "Ulubiony",
-                                    tint = if (isFav) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { onOpenTrackLyrics(track) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lyrics,
-                                    contentDescription = "Tekst utworu",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { onDeleteTrack(track) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Usuń utwór",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                IconButton(
+                                    onClick = { onDeleteTrack(track) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Usuń utwór",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        topBarContent()
+                        heroContent()
+                        infoCardContent()
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        addListContent(3)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "top_bar") { topBarContent() }
+                    item(key = "album_hero") { heroContent() }
+                    item(key = "album_info_card") { infoCardContent() }
+                    addListContent(2)
                 }
             }
         }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -331,7 +332,8 @@ fun UnifiedPlayerScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .displayCutoutPadding()
+                    .padding(horizontal = if (isLandscape) 16.dp else 20.dp, vertical = if (isLandscape) 2.dp else 6.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // ==================== 1. SWIPE-DOWN HANDLE + UNIFIED TOP TOOLBAR ====================
@@ -339,14 +341,16 @@ fun UnifiedPlayerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 2.dp, bottom = 4.dp)
-                            .width(40.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
-                    )
+                    if (!isLandscape) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 2.dp, bottom = 4.dp)
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
+                        )
+                    }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1077,21 +1081,21 @@ fun UnifiedPlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         coverStage(
                             Modifier
-                                .weight(0.42f)
+                                .weight(0.38f)
                                 .fillMaxHeight()
                         )
                         Column(
                             modifier = Modifier
-                                .weight(0.58f)
+                                .weight(0.62f)
                                 .fillMaxHeight()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.SpaceEvenly,
+                            verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             controlsStage()
