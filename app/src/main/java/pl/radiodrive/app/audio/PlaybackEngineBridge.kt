@@ -66,6 +66,8 @@ interface ServiceCommandReceiver {
     fun setSleepTimerMinutes(minutes: Int)
     fun seekByDelta(deltaMs: Long)
     fun togglePlayPause()
+    /** Voice/Assistant search ("play X"): plays the best library match, or resumes on no match. */
+    fun playFromSearch(query: String)
     fun skipNext()
     fun skipPrevious()
     fun seekTo(positionMs: Long)

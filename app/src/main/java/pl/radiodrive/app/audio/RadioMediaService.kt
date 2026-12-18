@@ -1883,6 +1883,45 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    /** Starts playback of a browse-tree media id (radio:/audiobook:/offline:) on the main thread. */
+    private fun startPlaybackForMediaId(mediaId: String) {
+        when {
+            mediaId.startsWith("radio:") -> {
+                val stId = mediaId.removePrefix("radio:")
+                resolvedStations.firstOrNull { it.id == stId }?.let { st ->
+                    mainHandler.post { playStation(st) }
+                }
+            }
+            mediaId.startsWith("audiobook:") -> {
+                val bookId = mediaId.removePrefix("audiobook:")
+                PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId }?.let { book ->
+                    mainHandler.post { playAudiobook(book) }
+                }
+            }
+            mediaId.startsWith("offline:") -> {
+                val uriStr = mediaId.removePrefix("offline:")
+                val folders = PlaybackEngineBridge.cachedFolders.value
+                val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+                val target = allTracks.firstOrNull { it.uriString == uriStr } ?: return
+                // Queue the track's own folder (album context) instead of the whole library
+                val folderTracks = folders.firstOrNull { it.uriString == target.folderUriString }?.tracks.orEmpty()
+                val queue = folderTracks.ifEmpty { allTracks }
+                val idx = queue.indexOfFirst { it.uriString == uriStr }.coerceAtLeast(0)
+                val title = target.album.ifBlank { target.folderName.ifBlank { "Biblioteka" } }
+                mainHandler.post { playOfflineQueue(title, queue, idx) }
+            }
+        }
+    }
+
+    override fun playFromSearch(query: String) {
+        val best = searchLibraryItems(query).firstOrNull { it.mediaMetadata.isPlayable == true }
+        if (best == null) {
+            if (!radioPlayer.isPlaying && !localPlayer.isPlaying) togglePlayPause()
+            return
+        }
+        startPlaybackForMediaId(best.mediaId)
+    }
+
     override fun togglePlayPause() {
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
@@ -2272,36 +2311,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
                 return onAddMediaItems(mediaSession, controller, mutableListOf(best))
             }
-            if (first != null) {
-                when {
-                    first.mediaId.startsWith("radio:") -> {
-                        val stId = first.mediaId.removePrefix("radio:")
-                        resolvedStations.firstOrNull { it.id == stId }?.let { st ->
-                            mainHandler.post { playStation(st) }
-                        }
-                    }
-                    first.mediaId.startsWith("audiobook:") -> {
-                        val bookId = first.mediaId.removePrefix("audiobook:")
-                        PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId }?.let { book ->
-                            mainHandler.post { playAudiobook(book) }
-                        }
-                    }
-                    first.mediaId.startsWith("offline:") -> {
-                        val uriStr = first.mediaId.removePrefix("offline:")
-                        val folders = PlaybackEngineBridge.cachedFolders.value
-                        val allTracks = OfflineLibraryOrganizer.allTracks(folders)
-                        val target = allTracks.firstOrNull { it.uriString == uriStr }
-                        if (target != null) {
-                            // Queue the track's own folder (album context) instead of the whole library
-                            val folderTracks = folders.firstOrNull { it.uriString == target.folderUriString }?.tracks.orEmpty()
-                            val queue = folderTracks.ifEmpty { allTracks }
-                            val idx = queue.indexOfFirst { it.uriString == uriStr }.coerceAtLeast(0)
-                            val title = target.album.ifBlank { target.folderName.ifBlank { "Biblioteka" } }
-                            mainHandler.post { playOfflineQueue(title, queue, idx) }
-                        }
-                    }
-                }
-            }
+            if (first != null) startPlaybackForMediaId(first.mediaId)
             // Media3 strips MediaItem.localConfiguration from items sent by controllers (Android Auto,
             // Bluetooth/Assistant). Returning them unresolved hands URI-less items to ExoPlayer, which
             // throws. Playback itself is driven by the posted commands above, so here we only return

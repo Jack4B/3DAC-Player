@@ -1242,6 +1242,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         appUpdateManager.openReleasesPageInBrowser()
     }
 
+    /** Handles MEDIA_PLAY_FROM_SEARCH ("Ok Google, zagraj X w 3DAC Player") on the phone. */
+    fun playFromSearch(query: String) {
+        ensureServiceCommand { it.playFromSearch(query) }
+    }
+
     private fun ensureServiceCommand(block: (pl.radiodrive.app.audio.ServiceCommandReceiver) -> Unit) {
         val receiver = PlaybackEngineBridge.commandReceiver
         if (receiver != null) {
