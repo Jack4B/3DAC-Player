@@ -22,5 +22,7 @@ Thumbs.db
 *.jks
 *.keystore
 
-# Unrelated local folders outside this project
+# Unrelated local folders outside this project & user screenshots
 osint-pulpit/
+Screenshot_*.jpg
+Screenshot_*.png

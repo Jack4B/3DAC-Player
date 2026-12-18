@@ -189,4 +189,40 @@ class AlbumCoverMatchingTest {
         assertTrue(wall.isCollection)
         assertEquals(listOf("CD 1/2", "CD 2/2"), wall.subGroups.map { it.title })
     }
+
+    @Test
+    fun unifiesMixedCdYearAndCdOnlyTagsInsideSameBoxsetFolderInExactDiscOrder() {
+        fun mkTrack(uri: String, title: String, artist: String, albumTag: String, subFolder: String) =
+            OfflineTrack(
+                uriString = uri,
+                title = title,
+                artist = artist,
+                album = albumTag,
+                folderUriString = "content://root/music",
+                folderName = "Muzyka",
+                subFolderName = subFolder,
+                durationMs = 230_000L
+            )
+
+        // Exact scenario from user screenshots:
+        // Odd discs tagged "Skladanka 25 lat listy przebojow Trojki CD1 1982", "CD03 1984"
+        // Even discs tagged "25 lat Listy Przebojów Trójki (25CDs) CD2", "CD4" inside same parent folder!
+        val tracks = listOf(
+            mkTrack("t1", "Song 1", "A1", "Skladanka 25 lat listy przebojow Trojki CD1 1982", "25 lat Listy Przebojów Trójki (25CDs) / CD1"),
+            mkTrack("t2", "Song 2", "A2", "Skladanka 25 lat listy przebojow Trojki CD1 1982", "25 lat Listy Przebojów Trójki (25CDs) / CD1"),
+            mkTrack("t3", "Song 3", "A3", "25 lat Listy Przebojów Trójki (25CDs) CD2", "25 lat Listy Przebojów Trójki (25CDs) / CD2"),
+            mkTrack("t4", "Song 4", "A4", "25 lat Listy Przebojów Trójki (25CDs) CD2", "25 lat Listy Przebojów Trójki (25CDs) / CD2"),
+            mkTrack("t5", "Song 5", "A5", "Skladanka 25 lat listy przebojow Trojki CD03 1984", "25 lat Listy Przebojów Trójki (25CDs) / CD03"),
+            mkTrack("t6", "Song 6", "A6", "Skladanka 25 lat listy przebojow Trojki CD03 1984", "25 lat Listy Przebojów Trójki (25CDs) / CD03"),
+            mkTrack("t7", "Song 7", "A7", "25 lat Listy Przebojów Trójki (25CDs) CD4", "25 lat Listy Przebojów Trójki (25CDs) / CD4"),
+            mkTrack("t8", "Song 8", "A8", "25 lat Listy Przebojów Trójki (25CDs) CD4", "25 lat Listy Przebojów Trójki (25CDs) / CD4")
+        )
+
+        val groups = OfflineLibraryOrganizer.groupByAlbums(tracks, OfflineSortOrder.NAME_ASC)
+        assertEquals("ALL discs MUST merge into ONE single collection, never split into 2!", 1, groups.size)
+
+        val collection = groups.single()
+        assertEquals("25 lat Listy Przebojów Trójki", collection.title)
+        assertEquals(listOf("1982 · CD1", "CD2", "1984 · CD03", "CD4"), collection.subGroups.map { it.title })
+    }
 }

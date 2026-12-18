@@ -133,6 +133,14 @@ object OfflineLibraryOrganizer {
         """^(.*?)\s*(?:[-–—·/:|,]\s*|\(\s*|\[\s*|\s+)((?:19|20)\d{2}(?:\s*[-–]\s*(?:19|20)?\d{2})?|cd\s*\d+(?:\s*/\s*\d+)?|disc\s*\d+(?:\s*/\s*\d+)?|disk\s*\d+|p[łl]yta\s*\d+|vol\.?\s*\d+|cz\.?\s*\d+|part\s*\d+|tom\s*\d+|#\d+)\s*[\)\]]?$""",
         RegexOption.IGNORE_CASE
     )
+    private val BOXSET_COUNT_SUFFIX_REGEX = Regex(
+        """\s*[\(\[]\s*\d+\s*(?:cds?|discs?|p[łl]yt[ay]?|mp3|flac)\s*[\)\]]\s*$|\s*\(\s*box\s*set\s*\)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val DISC_NUMBER_EXTRACT_REGEX = Regex(
+        """(?:cd|disc|disk|p[łl]yta|vol\.?|cz\.?|part|tom)\s*0*(\d+)""",
+        RegexOption.IGNORE_CASE
+    )
     private val YEAR_TOKEN_REGEX = Regex("""^(19|20)\d{2}(\s*[-–]\s*(19|20)?\d{2})?$""")
     private val GENERIC_ROOT_FOLDERS = setOf(
         "music", "muzyka", "audio", "flac", "mp3", "songs", "piosenki", "albums", "albumy",
@@ -141,13 +149,25 @@ object OfflineLibraryOrganizer {
     private val NATURAL_TOKEN_REGEX = Regex("""(\d+|\D+)""")
 
     /**
+     * Strips pack-count decorations like "(25CDs)", "[3CD]", "(Box Set)" from boxset folder names
+     * so folders and ID3 tags normalize cleanly to the same series key and match Wikipedia cleanly!
+     */
+    internal fun cleanBoxsetSeriesName(raw: String): String {
+        var s = raw.trim()
+        repeat(2) {
+            s = BOXSET_COUNT_SUFFIX_REGEX.replace(s, "").trim()
+        }
+        return s.ifBlank { raw.trim() }
+    }
+
+    /**
      * Peels one or more trailing edition/disc/year/volume markers from an ID3 album tag, e.g.:
      *  - "Skladanka 25 lat listy przebojow Trojki CD1 1982" -> series "Skladanka 25 lat listy przebojow Trojki", edition "1982 · CD1"
      *  - "The Wall (CD 2/2)" -> series "The Wall", edition "CD 2/2"
      *  - "Męskie Granie 2022 Vol. 1" -> series "Męskie Granie", edition "2022 · Vol. 1"
      */
     internal fun peelEditionSuffixesFromTitle(rawTitle: String): Pair<String, String>? {
-        var base = rawTitle.trim()
+        var base = cleanBoxsetSeriesName(rawTitle)
         val peeled = mutableListOf<String>()
         repeat(3) {
             val m = TRAILING_EDITION_TOKEN_REGEX.matchEntire(base) ?: return@repeat
@@ -158,7 +178,7 @@ object OfflineLibraryOrganizer {
             base = nextBase
         }
         if (peeled.isEmpty()) return null
-        // Put year first (e.g. "1982 · CD1") so chronological sorting & display are crystal clear
+        // Put year first (e.g. "1982 · CD1") so display is crystal clear
         val ordered = peeled.reversed()
         val years = ordered.filter { YEAR_TOKEN_REGEX.matches(it) }
         val others = ordered.filterNot { YEAR_TOKEN_REGEX.matches(it) }
@@ -167,17 +187,17 @@ object OfflineLibraryOrganizer {
     }
 
     private fun normalizeSeriesKey(raw: String): String =
-        java.text.Normalizer.normalize(raw.trim().lowercase(), java.text.Normalizer.Form.NFD)
+        java.text.Normalizer.normalize(cleanBoxsetSeriesName(raw).lowercase(), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
             .replace('ł', 'l')
+            .replace(Regex("""^(skladanka|various\s+artists)\s+"""), "")
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
 
     /**
      * Automatically collapses multi-year boxsets and anthology series (e.g. "25 lat Listy Przebojów Trójki"
-     * with yearly folders or ID3 tags "CD1 1982".."CD25 2006", or multi-disc albums "CD1"/"CD2")
-     * into ONE clean collection tile in Albums. Tapping the collection tile reveals all its
-     * sub-albums (years/discs/volumes) in natural chronological order.
+     * with yearly folders or mixed ID3 tags "CD1 1982" / "CD2") into ONE clean collection tile in Albums.
+     * Tapping the collection tile reveals all its sub-albums in exact disc/chronological order.
      */
     internal fun collapseIntoSeriesCollections(albums: List<OfflineGroup>): List<OfflineGroup> {
         if (albums.size < 2) return albums
@@ -208,14 +228,32 @@ object OfflineLibraryOrganizer {
                 result.add(entries.first().first)
                 continue
             }
-            // Prefer display title with proper Polish diacritics if some CDs have diacritics and others ASCII
+            // Prefer clean Polish-diacritic display title without "(25CDs)" or "Skladanka " noise
             val seriesDisplayName = entries
-                .map { it.second.seriesTitle.trim() }
-                .maxByOrNull { name -> name.count { it > '\u007F' } * 10 + name.length }
-                ?: entries.first().second.seriesTitle.trim()
+                .map { cleanBoxsetSeriesName(it.second.seriesTitle) }
+                .maxByOrNull { name ->
+                    val diacritics = name.count { it > '\u007F' } * 15
+                    val prefixPenalty = if (name.startsWith("skladanka ", ignoreCase = true) || name.startsWith("składanka ", ignoreCase = true)) -25 else 0
+                    diacritics + prefixPenalty + name.length
+                }
+                ?: cleanBoxsetSeriesName(entries.first().second.seriesTitle)
+
+            // If most children carry a disc/CD number (e.g. "1982 · CD1", "CD2", "1984 · CD03", "CD4"),
+            // sort numerically by disc number (1, 2, 3, 4 ... 25) so mixed year+CD labels never clump apart!
+            val discNumbers = entries.map { (_, m) -> extractDiscNumber(m.childLabel) }
+            val useDiscOrder = discNumbers.count { it != null } >= (entries.size * 2) / 3
 
             val sortedChildren = entries
-                .sortedWith { a, b -> naturalCompare(a.second.childLabel, b.second.childLabel) }
+                .sortedWith { a, b ->
+                    if (useDiscOrder) {
+                        val da = extractDiscNumber(a.second.childLabel) ?: Int.MAX_VALUE
+                        val db = extractDiscNumber(b.second.childLabel) ?: Int.MAX_VALUE
+                        if (da != db) da.compareTo(db)
+                        else naturalCompare(a.second.childLabel, b.second.childLabel)
+                    } else {
+                        naturalCompare(a.second.childLabel, b.second.childLabel)
+                    }
+                }
                 .map { (album, match) ->
                     album.copy(title = match.childLabel.ifBlank { album.title })
                 }
@@ -235,11 +273,38 @@ object OfflineLibraryOrganizer {
         return result
     }
 
+    private fun extractDiscNumber(label: String): Int? =
+        DISC_NUMBER_EXTRACT_REGEX.find(label)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
     private fun detectSeriesMatch(album: OfflineGroup): SeriesMatch? {
         val sample = album.tracks.firstOrNull() ?: return null
 
-        // 1. ID3 Album Title multi-suffix peeling (handles "Skladanka 25 lat listy przebojow Trojki CD1 1982",
-        //    "The Wall CD1", "Męskie Granie 2021 Vol. 2", etc. directly from MP3/FLAC metadata!)
+        // 1. Nested subfolder path FIRST: if all discs physically live inside one parent boxset folder
+        //    (e.g. "25 lat Listy Przebojów Trójki (25CDs) / CD2"), keep EVERY disc in that folder unified
+        //    under one clean series even when individual MP3 ID3 tags vary across discs!
+        val subPath = sample.subFolderName.trim()
+        val pathSep = when {
+            subPath.contains(" / ") -> " / "
+            subPath.contains(" · ") -> " · "
+            else -> null
+        }
+        if (pathSep != null) {
+            val rawParent = subPath.substringBeforeLast(pathSep).trim()
+            val cleanParent = cleanBoxsetSeriesName(rawParent)
+            val leaf = subPath.substringAfterLast(pathSep).trim()
+            if (cleanParent.length >= 3 && leaf.isNotBlank() && normalizeSeriesKey(cleanParent) !in GENERIC_ROOT_FOLDERS) {
+                val peeled = peelEditionSuffixesFromTitle(album.title)
+                val childLabel = when {
+                    peeled != null -> peeled.second
+                    ArtworkCacheManager.isGenericOrBareYearAlbumName(album.title) -> leaf
+                    else -> extractShortChildLabel(album.title, cleanParent).ifBlank { leaf }
+                }
+                return SeriesMatch(seriesTitle = cleanParent, childLabel = childLabel)
+            }
+        }
+
+        // 2. ID3 Album Title multi-suffix peeling (handles "Skladanka 25 lat listy przebojow Trojki CD1 1982",
+        //    "The Wall (CD 1/2)", "Męskie Granie 2021 Vol. 2" even when files sit flat without nested folders!)
         val peeled = peelEditionSuffixesFromTitle(album.title)
         if (peeled != null) {
             val (series, edition) = peeled
@@ -248,30 +313,11 @@ object OfflineLibraryOrganizer {
             }
         }
 
-        // 2. Nested subfolder path: e.g. subFolderName = "25 lat Listy Przebojów Trójki / 1982" or "... · 1982"
-        val subPath = sample.subFolderName.trim()
-        val pathSep = when {
-            subPath.contains(" / ") -> " / "
-            subPath.contains(" · ") -> " · "
-            else -> null
-        }
-        if (pathSep != null) {
-            val parent = subPath.substringBeforeLast(pathSep).trim()
-            val leaf = subPath.substringAfterLast(pathSep).trim()
-            if (parent.length >= 3 && leaf.isNotBlank() && normalizeSeriesKey(parent) !in GENERIC_ROOT_FOLDERS) {
-                val childLabel = if (ArtworkCacheManager.isGenericOrBareYearAlbumName(album.title)) {
-                    leaf
-                } else {
-                    extractShortChildLabel(album.title, parent).ifBlank { leaf }
-                }
-                return SeriesMatch(seriesTitle = parent, childLabel = childLabel)
-            }
-        }
-
         // 3. Dedicated non-generic root folder containing bare-year / volume albums (e.g. folder "25 lat..." -> "1982", "1983")
-        val rootFolder = sample.folderName.trim()
-        if (rootFolder.length >= 3 && normalizeSeriesKey(rootFolder) !in GENERIC_ROOT_FOLDERS) {
-            val allInSameRoot = album.tracks.all { it.folderName.equals(rootFolder, ignoreCase = true) }
+        val rawRoot = sample.folderName.trim()
+        val cleanRoot = cleanBoxsetSeriesName(rawRoot)
+        if (cleanRoot.length >= 3 && normalizeSeriesKey(cleanRoot) !in GENERIC_ROOT_FOLDERS) {
+            val allInSameRoot = album.tracks.all { it.folderName.equals(rawRoot, ignoreCase = true) }
             if (allInSameRoot && (
                     ArtworkCacheManager.isGenericOrBareYearAlbumName(album.title) ||
                         ArtworkCacheManager.isGenericOrBareYearAlbumName(subPath)
@@ -282,7 +328,7 @@ object OfflineLibraryOrganizer {
                 } else {
                     subPath.ifBlank { album.title.trim() }
                 }
-                return SeriesMatch(seriesTitle = rootFolder, childLabel = childLabel)
+                return SeriesMatch(seriesTitle = cleanRoot, childLabel = childLabel)
             }
         }
 

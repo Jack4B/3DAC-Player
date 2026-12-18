@@ -300,7 +300,13 @@ fun AlbumDetailScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (group.isCollection) {
-                                MetaBadge("${group.subGroups.size} płyt / roczników", highlight = true)
+                                val n = group.subGroups.size
+                                val plural = when {
+                                    n == 1 -> "płyta"
+                                    n % 10 in 2..4 && n % 100 !in 12..14 -> "płyty"
+                                    else -> "płyt"
+                                }
+                                MetaBadge("$n $plural / roczników", highlight = true)
                             }
                             MetaBadge("${group.trackCount} utworów")
                             if (totalDurationMs > 0L) {
