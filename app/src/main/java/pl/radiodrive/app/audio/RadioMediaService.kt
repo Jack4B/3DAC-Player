@@ -1023,6 +1023,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             var tickCount = 0
             while (isActive) {
                 val src = PlaybackEngineBridge.snapshot.value.activeSource
+                val audible = if (src == PlaybackSource.RADIO) radioPlayer.isPlaying else localPlayer.isPlaying
+                if (audible) {
+                    val k = pl.radiodrive.app.data.ListeningStats.sourceKey(src)
+                    pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + 250L
+                }
+                if (tickCount % 120 == 0) flushListeningStats() // every ~30 s
                 if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
                     val pos = localPlayer.currentPosition.coerceAtLeast(0L)
                     val dur = localPlayer.duration.takeIf { it > 0L } ?: 0L
@@ -1078,6 +1084,18 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 tickCount++
                 delay(250L)
             }
+        }
+    }
+
+    /** Listening time accumulated since the last flush, keyed by ListeningStats.sourceKey(). */
+    private val pendingListeningMs = mutableMapOf<String, Long>()
+
+    private fun flushListeningStats() {
+        if (pendingListeningMs.isEmpty()) return
+        val deltas = pendingListeningMs.toMap()
+        pendingListeningMs.clear()
+        app.applicationScope.launch {
+            app.preferencesRepository.addListeningTime(java.time.LocalDate.now(), deltas)
         }
     }
 
@@ -2395,6 +2413,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             persistCurrentAudiobookProgress(force = true)
         }
         persistLastSessionSnapshot(force = true)
+        flushListeningStats()
         audiophileProcessor.dspCore.onSpectrumFrame = null
         audiophileProcessor.dspCore.onMasteringTelemetry = null
         radioAudiophileProcessor.dspCore.onSpectrumFrame = null

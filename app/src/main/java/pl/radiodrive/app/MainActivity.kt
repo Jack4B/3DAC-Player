@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
             val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
             val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
             val hiddenLibraryCount by viewModel.hiddenLibraryCount.collectAsStateWithLifecycle()
+            val listeningStatsLabel by viewModel.listeningStatsLabel.collectAsStateWithLifecycle()
             val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
             val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
             val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
@@ -577,6 +578,7 @@ class MainActivity : ComponentActivity() {
                                 val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                                 backupExportLauncher.launch("3DAC-Player-kopia-$stamp.json")
                             },
+                            listeningStatsLabel = listeningStatsLabel,
                             onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,

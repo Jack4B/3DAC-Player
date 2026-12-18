@@ -108,6 +108,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     val liveSpectrum: StateFlow<FloatArray> = PlaybackEngineBridge.liveSpectrum
     val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = PlaybackEngineBridge.masteringTelemetry
 
+    val listeningStatsLabel: StateFlow<String> = prefs.listeningStatsFlow
+        .map { pl.radiodrive.app.data.ListeningStats.summaryPl(it, java.time.LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
     private val _hiddenLibraryCount = MutableStateFlow(0)
     val hiddenLibraryCount: StateFlow<Int> = _hiddenLibraryCount.asStateFlow()
 

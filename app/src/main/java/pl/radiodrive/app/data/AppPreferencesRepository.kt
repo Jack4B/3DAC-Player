@@ -691,6 +691,21 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    // ==================== LISTENING STATS ====================
+
+    private val listeningStatsKey = stringPreferencesKey("listening_stats_v1")
+
+    val listeningStatsFlow: Flow<String> = context.radioDriveDataStore.data
+        .map { it[listeningStatsKey].orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun addListeningTime(day: java.time.LocalDate, deltasMs: Map<String, Long>) {
+        if (deltasMs.values.all { it <= 0L }) return
+        context.radioDriveDataStore.edit { prefs ->
+            prefs[listeningStatsKey] = ListeningStats.merge(prefs[listeningStatsKey].orEmpty(), day, deltasMs)
+        }
+    }
+
     // ==================== USER BACKUP (export / import JSON) ====================
 
     /** Snapshot of every stored preference keyed by name (values keep their DataStore type). */
