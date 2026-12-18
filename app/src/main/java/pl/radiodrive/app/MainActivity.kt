@@ -37,6 +37,7 @@ import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.ui.RadioDriveViewModel
+import pl.radiodrive.app.ui.components.NeonIntroOverlay
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
 import pl.radiodrive.app.ui.screens.AudiobookDetailScreen
 import pl.radiodrive.app.ui.screens.AudiobookOptionsSheet
@@ -73,7 +74,9 @@ class MainActivity : ComponentActivity() {
             val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
             val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
             val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+            val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
             val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
+            val masteringTelemetry by viewModel.masteringTelemetry.collectAsStateWithLifecycle()
 
             val activeRadioLibraryMatch = remember(state.activeSource, state.liveSubtitle, state.offlineFolders) {
                 if (state.activeSource == PlaybackSource.RADIO && state.liveSubtitle.isNotBlank()) {
@@ -91,6 +94,8 @@ class MainActivity : ComponentActivity() {
             var showEqualizerSheet by rememberSaveable { mutableStateOf(false) }
             var optionsAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
             var coverEditAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
+            var introCompleted by rememberSaveable { mutableStateOf(false) }
+            var forceReplayIntro by remember { mutableStateOf(false) }
 
             val selectedAudiobookDetail = selectedAudiobookDetailId?.let { id ->
                 state.audiobooks.firstOrNull { it.id == id }
@@ -195,6 +200,34 @@ class MainActivity : ComponentActivity() {
             val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { }
+
+            val locationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    viewModel.refreshGpsRoadNoiseTracker()
+                    viewModel.showFeedback("GPS Akustyka Jazdy aktywna — kompensacja szumu drogi działa w 64-bit DSP.")
+                } else {
+                    viewModel.showFeedback("Brak uprawnień GPS — możesz nadal testować Akustykę Jazdy suwakiem symulatora w Studio DSP.")
+                }
+            }
+
+            val toggleRoadNoiseDspWithPermission: (Boolean) -> Unit = { enabled ->
+                if (enabled) {
+                    val hasFine = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val hasCoarse = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!hasFine && !hasCoarse) {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    }
+                }
+                viewModel.setRoadNoiseDspEnabled(enabled)
+            }
 
             val optionsAudiobook = optionsAudiobookId?.let { id ->
                 state.audiobooks.firstOrNull { it.id == id }
@@ -377,8 +410,20 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             cacheSizeBytes = cachedSizeBytes,
                             shizukuStatus = shizukuStatus,
+                            appUpdateState = appUpdateState,
                             onClose = { showSettingsScreen = false },
                             onOpenEqualizer = { showEqualizerSheet = true },
+                            onShowStartupIntroChange = viewModel::setShowStartupIntro,
+                            onReplayIntroNow = {
+                                showSettingsScreen = false
+                                forceReplayIntro = true
+                            },
+                            onRoadNoiseDspChange = toggleRoadNoiseDspWithPermission,
+                            onCarCabinProfileChange = viewModel::setCarCabinProfile,
+                            onCheckForUpdates = viewModel::checkForAppUpdates,
+                            onDownloadUpdate = viewModel::downloadAppUpdate,
+                            onInstallUpdate = viewModel::installDownloadedUpdate,
+                            onOpenGitHubReleases = viewModel::openGitHubReleasesPage,
                             onAutoSourceEqChange = viewModel::setAutoSourceEqEnabled,
                             onBitPerfectDirectChange = viewModel::setBitPerfectDirect,
                             onPsychoacousticContourChange = viewModel::setPsychoacousticContourEnabled,
@@ -470,6 +515,16 @@ class MainActivity : ComponentActivity() {
                             onCancelAdSkip = viewModel::cancelAdSkipAndReturn
                         )
                     }
+
+                    // Layer 6: Flagship 3-Segment Neon Play Intro Animation (non-blocking, tappable to skip)
+                    if (forceReplayIntro || (!introCompleted && state.settings.showStartupIntro)) {
+                        NeonIntroOverlay(
+                            onFinished = {
+                                introCompleted = true
+                                forceReplayIntro = false
+                            }
+                        )
+                    }
                 }
 
                 // Shared modal sheets available from both MainScreen and UnifiedPlayerScreen
@@ -519,6 +574,10 @@ class MainActivity : ComponentActivity() {
                     EqualizerSheet(
                         settings = state.settings,
                         audioFormat = state.audioFormat,
+                        masteringTelemetry = masteringTelemetry,
+                        activeVehicleSpeedKmh = state.activeVehicleSpeedKmh,
+                        roadSubBassBoostDb = state.roadSubBassBoostDb,
+                        roadVocalBoostDb = state.roadVocalBoostDb,
                         outputRoute = shizukuStatus.outputRoute,
                         activeDeviceProfileLabel = state.activeDeviceProfileLabel,
                         onDismiss = { showEqualizerSheet = false },
@@ -529,6 +588,9 @@ class MainActivity : ComponentActivity() {
                         onChangeBassBoost = viewModel::setBassBoostStrength,
                         onToggleAutoHeadroom = viewModel::setAutoHeadroomEnabled,
                         onTogglePsychoacousticContour = viewModel::setPsychoacousticContourEnabled,
+                        onToggleRoadNoiseDsp = toggleRoadNoiseDspWithPermission,
+                        onSelectCarCabinProfile = viewModel::setCarCabinProfile,
+                        onChangeSimulatedSpeedKmh = viewModel::setSimulatedSpeedKmh,
                         onChangeStereoWidth = viewModel::setStereoWidthPercent,
                         onToggleCrossfeed = viewModel::setCrossfeedEnabled,
                         onChangeTubeWarmth = viewModel::setTubeWarmthPercent,

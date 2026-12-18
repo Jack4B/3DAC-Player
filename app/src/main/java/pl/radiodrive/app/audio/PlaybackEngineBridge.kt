@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import pl.radiodrive.app.model.AdGuardStatus
 import pl.radiodrive.app.model.AudioFormatBadge
 import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.PlaybackSource
@@ -37,6 +38,9 @@ data class ServicePlaybackSnapshot(
     val abLoopStartMs: Long? = null,
     val abLoopEndMs: Long? = null,
     val activeDeviceProfileLabel: String = "",
+    val activeVehicleSpeedKmh: Float = 0f,
+    val roadSubBassBoostDb: Float = 0f,
+    val roadVocalBoostDb: Float = 0f,
     val sleepTimerRemainingSec: Int = 0,
     val errorMessage: String? = null,
     val adGuard: AdGuardStatus = AdGuardStatus()
@@ -67,6 +71,7 @@ interface ServiceCommandReceiver {
     fun setShuffle(enabled: Boolean)
     fun cycleAbLoop()
     fun clearAbLoop()
+    fun refreshGpsRoadNoiseTracker()
 }
 
 object PlaybackEngineBridge {
@@ -85,6 +90,9 @@ object PlaybackEngineBridge {
     private val _liveSpectrum = MutableStateFlow(FloatArray(16))
     val liveSpectrum: StateFlow<FloatArray> = _liveSpectrum.asStateFlow()
 
+    private val _masteringTelemetry = MutableStateFlow(MasteringTelemetrySnapshot())
+    val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = _masteringTelemetry.asStateFlow()
+
     @Volatile
     var commandReceiver: ServiceCommandReceiver? = null
 
@@ -94,6 +102,14 @@ object PlaybackEngineBridge {
 
     fun clearLiveSpectrum() {
         _liveSpectrum.value = FloatArray(16)
+    }
+
+    fun updateMasteringTelemetry(snapshot: MasteringTelemetrySnapshot) {
+        _masteringTelemetry.value = snapshot
+    }
+
+    fun clearMasteringTelemetry() {
+        _masteringTelemetry.value = MasteringTelemetrySnapshot()
     }
 
     fun updateSnapshot(transform: (ServicePlaybackSnapshot) -> ServicePlaybackSnapshot) {

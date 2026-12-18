@@ -18,6 +18,7 @@ import pl.radiodrive.app.model.AppColorPalette
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.model.AppThemeMode
 import pl.radiodrive.app.model.AudiobookFilter
+import pl.radiodrive.app.model.CarCabinProfile
 import pl.radiodrive.app.model.CarTileItem
 import pl.radiodrive.app.model.DeviceAudioProfile
 import pl.radiodrive.app.model.EqPreset
@@ -47,6 +48,7 @@ class AppPreferencesRepository(private val context: Context) {
         val FALLBACK_FOLDER_URI = stringPreferencesKey("fallback_folder_uri")
 
         // Personalization & Appearance
+        val SHOW_STARTUP_INTRO = booleanPreferencesKey("show_startup_intro")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val COLOR_PALETTE = stringPreferencesKey("color_palette")
         val AMOLED_PURE_BLACK = booleanPreferencesKey("amoled_pure_black")
@@ -63,6 +65,9 @@ class AppPreferencesRepository(private val context: Context) {
         val AUTO_HEADROOM_ENABLED = booleanPreferencesKey("auto_headroom_enabled")
         val PSYCHOACOUSTIC_CONTOUR = booleanPreferencesKey("psychoacoustic_contour_enabled")
         val PER_DEVICE_PROFILES = booleanPreferencesKey("per_device_audio_profiles_enabled")
+        val ROAD_NOISE_DSP_ENABLED = booleanPreferencesKey("road_noise_dsp_enabled")
+        val CAR_CABIN_PROFILE = stringPreferencesKey("car_cabin_profile")
+        val SIMULATED_SPEED_KMH = intPreferencesKey("simulated_speed_kmh")
         val DEVICE_PROFILES_JSON = stringPreferencesKey("device_audio_profiles_json")
         val STEREO_WIDTH_PERCENT = intPreferencesKey("stereo_width_percent")
         val CROSSFEED_ENABLED = booleanPreferencesKey("crossfeed_enabled")
@@ -120,6 +125,7 @@ class AppPreferencesRepository(private val context: Context) {
             adKeywords = prefs[Keys.AD_KEYWORDS]
                 ?: "ad,reklama,reklamy,blok reklamowy,autopromocja,ogloszenie,sponsor,spot,komunikat,promocja",
             fallbackFolderUri = prefs[Keys.FALLBACK_FOLDER_URI] ?: "",
+            showStartupIntro = prefs[Keys.SHOW_STARTUP_INTRO] ?: true,
             themeMode = prefs[Keys.THEME_MODE]
                 ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
                 ?: AppThemeMode.SYSTEM,
@@ -144,6 +150,11 @@ class AppPreferencesRepository(private val context: Context) {
             autoHeadroomEnabled = prefs[Keys.AUTO_HEADROOM_ENABLED] ?: true,
             psychoacousticContourEnabled = prefs[Keys.PSYCHOACOUSTIC_CONTOUR] ?: false,
             perDeviceAudioProfilesEnabled = prefs[Keys.PER_DEVICE_PROFILES] ?: true,
+            roadNoiseDspEnabled = prefs[Keys.ROAD_NOISE_DSP_ENABLED] ?: false,
+            carCabinProfile = prefs[Keys.CAR_CABIN_PROFILE]
+                ?.let { runCatching { CarCabinProfile.valueOf(it) }.getOrNull() }
+                ?: CarCabinProfile.STANDARD_SEDAN,
+            simulatedSpeedKmh = (prefs[Keys.SIMULATED_SPEED_KMH] ?: 0).coerceIn(0, 160),
             stereoWidthPercent = (prefs[Keys.STEREO_WIDTH_PERCENT] ?: 100).coerceIn(60, 160),
             crossfeedEnabled = prefs[Keys.CROSSFEED_ENABLED] ?: false,
             tubeWarmthPercent = (prefs[Keys.TUBE_WARMTH_PERCENT] ?: 0).coerceIn(0, 100),
@@ -193,6 +204,22 @@ class AppPreferencesRepository(private val context: Context) {
             raw.mapNotNull { deserializeSavedRadioTrack(it) }.sortedByDescending { it.savedAtMs }
         }
         .distinctUntilChanged()
+
+    suspend fun setShowStartupIntro(enabled: Boolean) {
+        context.radioDriveDataStore.edit { it[Keys.SHOW_STARTUP_INTRO] = enabled }
+    }
+
+    suspend fun setRoadNoiseDspEnabled(enabled: Boolean) {
+        context.radioDriveDataStore.edit { it[Keys.ROAD_NOISE_DSP_ENABLED] = enabled }
+    }
+
+    suspend fun setCarCabinProfile(profile: CarCabinProfile) {
+        context.radioDriveDataStore.edit { it[Keys.CAR_CABIN_PROFILE] = profile.name }
+    }
+
+    suspend fun setSimulatedSpeedKmh(speedKmh: Int) {
+        context.radioDriveDataStore.edit { it[Keys.SIMULATED_SPEED_KMH] = speedKmh.coerceIn(0, 160) }
+    }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.radioDriveDataStore.edit { it[Keys.THEME_MODE] = mode.name }

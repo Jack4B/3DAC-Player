@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -40,20 +41,25 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -75,19 +81,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import pl.radiodrive.app.BuildConfig
 import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppColorPalette
 import pl.radiodrive.app.model.AppThemeMode
 import pl.radiodrive.app.model.AudiobookFilter
+import pl.radiodrive.app.model.CarCabinProfile
 import pl.radiodrive.app.model.EqPreset
 import pl.radiodrive.app.model.MainTab
 import pl.radiodrive.app.model.OfflineCategory
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.model.StartupTabChoice
+import pl.radiodrive.app.system.AppUpdateUiState
 import pl.radiodrive.app.system.BatteryGuardHelper
+import pl.radiodrive.app.system.GitHubReleaseInfo
 import pl.radiodrive.app.system.ShizukuConnectionState
 import pl.radiodrive.app.system.ShizukuStatusSnapshot
 import pl.radiodrive.app.util.TimeFormatters
+import java.io.File
 import java.util.Locale
 
 enum class SettingsSection(val titlePl: String) {
@@ -95,7 +106,8 @@ enum class SettingsSection(val titlePl: String) {
     AUDIO("Dźwięk i Studio DSP"),
     RADIO("Radio i blokada reklam"),
     LIBRARY("Biblioteka, okładki i pamięć"),
-    CAR_BATTERY("Samochód, OEM i Shizuku")
+    CAR_BATTERY("Samochód, OEM i Shizuku"),
+    UPDATES("Aktualizacja aplikacji (GitHub)")
 }
 
 /**
@@ -108,8 +120,17 @@ fun SettingsScreen(
     state: PlayerUiState,
     cacheSizeBytes: Long,
     shizukuStatus: ShizukuStatusSnapshot = ShizukuStatusSnapshot(),
+    appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     onClose: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onShowStartupIntroChange: (Boolean) -> Unit = {},
+    onReplayIntroNow: () -> Unit = {},
+    onRoadNoiseDspChange: (Boolean) -> Unit = {},
+    onCarCabinProfileChange: (CarCabinProfile) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: (GitHubReleaseInfo) -> Unit = {},
+    onInstallUpdate: (File) -> Unit = {},
+    onOpenGitHubReleases: () -> Unit = {},
     onAutoSourceEqChange: (Boolean) -> Unit,
     onBitPerfectDirectChange: (Boolean) -> Unit = {},
     onPsychoacousticContourChange: (Boolean) -> Unit = {},
@@ -288,6 +309,24 @@ fun SettingsScreen(
                                 alertBadge = !state.isBatteryUnrestricted,
                                 onClick = { activeSection = SettingsSection.CAR_BATTERY }
                             )
+
+                            val hasNewUpdate = appUpdateState is AppUpdateUiState.UpdateAvailable ||
+                                appUpdateState is AppUpdateUiState.ReadyToInstall
+                            SettingsHubCategoryCard(
+                                icon = Icons.Rounded.SystemUpdate,
+                                title = SettingsSection.UPDATES.titlePl,
+                                subtitle = when (appUpdateState) {
+                                    is AppUpdateUiState.UpdateAvailable -> "Dostępna nowa wersja ${appUpdateState.release.tagName}!"
+                                    is AppUpdateUiState.ReadyToInstall -> "Pobrano ${appUpdateState.release.tagName} · Gotowe do instalacji"
+                                    is AppUpdateUiState.Downloading -> "Pobieranie aktualizacji (${(appUpdateState.progress * 100).toInt()}%)..."
+                                    is AppUpdateUiState.UpToDate -> "Aktualna wersja v${BuildConfig.VERSION_NAME} (GitHub OK)"
+                                    is AppUpdateUiState.Checking -> "Sprawdzanie wydań na GitHub..."
+                                    else -> "Zainstalowana wersja v${BuildConfig.VERSION_NAME} · Sprawdź wydania GitHub"
+                                },
+                                accentColor = if (hasNewUpdate) Color(0xFF00C2D1) else Color(0xFF06B6D4),
+                                alertBadge = hasNewUpdate,
+                                onClick = { activeSection = SettingsSection.UPDATES }
+                            )
                         }
 
                         // ==================== 1. APPEARANCE & INTERFACE ====================
@@ -334,6 +373,25 @@ fun SettingsScreen(
                                     checked = state.settings.amoledPureBlack,
                                     onCheckedChange = onAmoledPureBlackChange
                                 )
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                                SettingsSwitchRow(
+                                    title = "Neonowe intro przy uruchomieniu",
+                                    subtitle = "Animacja 3-segmentowego znaku Play przy starcie aplikacji (dotknięcie natychmiast pomija).",
+                                    checked = state.settings.showStartupIntro,
+                                    onCheckedChange = onShowStartupIntroChange
+                                )
+
+                                OutlinedButton(
+                                    onClick = onReplayIntroNow,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Odtwórz animowane intro teraz")
+                                }
                             }
 
                             SettingsGroupCard("Dolny pasek nawigacji (kolejność)") {
@@ -803,6 +861,39 @@ fun SettingsScreen(
                                     checked = state.settings.autoParkingBookmarkEnabled,
                                     onCheckedChange = onAutoParkingBookmarkChange
                                 )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                SettingsSwitchRow(
+                                    title = "Akustyka Jazdy GPS (Road-Noise 64-bit DSP)",
+                                    subtitle = "Powyżej 35 km/h automatycznie kompensuje w 64-bit szum opon (62 Hz) i wiatru (2.8 kHz) bez zmiany presetu EQ.",
+                                    checked = state.settings.roadNoiseDspEnabled,
+                                    onCheckedChange = onRoadNoiseDspChange
+                                )
+                                if (state.settings.roadNoiseDspEnabled) {
+                                    Text("Profil akustyczny kabiny auta", style = MaterialTheme.typography.labelLarge)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CarCabinProfile.entries.forEach { profile ->
+                                            FilterChip(
+                                                selected = state.settings.carCabinProfile == profile,
+                                                onClick = { onCarCabinProfileChange(profile) },
+                                                label = { Text(profile.labelPl, maxLines = 1, softWrap = false) }
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "Aktywne: %d km/h · Bas %+.1f dB · Wokal %+.1f dB (symulator w Studio DSP)",
+                                            state.activeVehicleSpeedKmh.toInt(),
+                                            state.roadSubBassBoostDb,
+                                            state.roadVocalBoostDb
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
 
                             SettingsGroupCard("Shizuku Pro Bridge (Opcjonalny tryb ekspercki)") {
@@ -977,6 +1068,200 @@ fun SettingsScreen(
                                         shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier.weight(1f)
                                     ) { Text("3. Bateria OEM", maxLines = 1) }
+                                }
+                            }
+                        }
+
+                        // ==================== 6. IN-APP GITHUB RELEASES UPDATER ====================
+                        SettingsSection.UPDATES -> {
+                            SettingsGroupCard("Aktualizacje 3DAC Player (GitHub Releases)") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "3DAC Player v${BuildConfig.VERSION_NAME}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Kanał: github.com/Jack4B/3DAC-Player",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "build ${BuildConfig.VERSION_CODE}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                                when (val upd = appUpdateState) {
+                                    is AppUpdateUiState.Idle -> {
+                                        Text(
+                                            text = "Sprawdź, czy na GitHub Releases pojawiła się nowsza wersja aplikacji i zainstaluj ją bezpośrednio stąd.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Button(
+                                            onClick = onCheckForUpdates,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Sprawdź aktualizacje teraz")
+                                        }
+                                    }
+                                    is AppUpdateUiState.Checking -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                            Text("Łączenie z GitHub Releases...", style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                    is AppUpdateUiState.UpToDate -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+                                            Text(
+                                                text = "Aplikacja jest aktualna (najnowsze wydanie: ${upd.latestTag}).",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xFF10B981),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        FilledTonalButton(
+                                            onClick = onCheckForUpdates,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Sprawdź ponownie")
+                                        }
+                                    }
+                                    is AppUpdateUiState.UpdateAvailable -> {
+                                        val rel = upd.release
+                                        Text(
+                                            text = "Nowa wersja dostępna: ${rel.releaseTitle} (${rel.tagName})",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF00C2D1)
+                                        )
+                                        if (rel.apkSizeBytes > 0L) {
+                                            Text(
+                                                text = "Plik: ${rel.apkName} · ${formatCacheSize(rel.apkSizeBytes)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (rel.changelog.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = rel.changelog.take(650),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(12.dp)
+                                                )
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { onDownloadUpdate(rel) },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Pobierz i zainstaluj ${rel.tagName}")
+                                        }
+                                    }
+                                    is AppUpdateUiState.Downloading -> {
+                                        Text(
+                                            text = "Pobieranie ${upd.release.tagName} (${(upd.progress * 100).toInt()}%)...",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { upd.progress.coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50))
+                                        )
+                                        Text(
+                                            text = "${formatCacheSize(upd.downloadedBytes)} / ${formatCacheSize(upd.totalBytes)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    is AppUpdateUiState.ReadyToInstall -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+                                            Text(
+                                                text = "Pobrano ${upd.release.tagName} (${formatCacheSize(upd.apkFile.length())}) — gotowe do instalacji!",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xFF10B981),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { onInstallUpdate(upd.apkFile) },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Zainstaluj aktualizację teraz")
+                                        }
+                                    }
+                                    is AppUpdateUiState.Error -> {
+                                        Text(
+                                            text = upd.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        FilledTonalButton(
+                                            onClick = onCheckForUpdates,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Spróbuj ponownie")
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = onOpenGitHubReleases,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Otwórz wydania na GitHub w przeglądarce")
                                 }
                             }
                         }

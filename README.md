@@ -23,6 +23,8 @@
 - **Ocieplenie lampowe Klasy A** (subtelna 2. harmoniczna + DC-Blocker 10 Hz), **Scena 3D Mid/Side z Bass Mono-Lock (120 Hz)**, **BS2B Crossfeed (700 Hz)** na słuchawki oraz **Kontur cichego odsłuchu ISO-226 (Fletcher-Munson)**.
 - **Auto-Profile DSP per urządzenie** (`AudioDeviceCallback`) — osobne zapamiętane ustawienia dla Bluetooth w aucie, słuchawek, USB DAC i głośnika telefonu.
 - **Prawdziwy 16-pasmowy analizator widma 64-bit FFT** liczony na żywo z próbek PCM.
+- **Studio Mastering HUD & Audytor Prawdziwego FLAC** — liczone w locie w 64-bit: **Dynamic Range (DR1–DR20)**, **głośność LUFS**, **True Peak (dBFS)**, **korelacja fazy stereo L↔R (`-1.0 .. +1.0`)** oraz **spektralny wykrywacz Fake-FLAC** (wykrywa transkody MP3 128k/320k ukryte w kontenerze FLAC — działa nawet w trybie Bit-Perfect Pure Direct!).
+- **Akustyka Jazdy GPS (Road-Noise Psychoacoustic Car DSP)** — powyżej 35 km/h płynnie kompensuje w 64-bit szum opon (90 Hz), wokal/mowę (2.8 kHz) i szum wiatru (10 kHz) bez zmiany zapisanego presetu EQ, z 3 profilami kabiny (`EV / Sedan / Autostrada`) i wbudowanym symulatorem prędkości `0–150 km/h`.
 
 ### 2. Polskie Radio z 3-warstwową blokadą reklam (Ad-Guard)
 - Domyślne polskie stacje (m.in. Radio 357 z `?preroll=0` + failover RedCDN/Revma, Radio Nowy Świat, Antyradio, TOK FM i inne) + dodawanie stacji z otwartego **Radio Browser API** i własnych URL.
@@ -39,6 +41,7 @@
 - **Tryb Auta** z edytowalnymi kafelkami szybkiego dostępu, nocnym trybem AMOLED Dimmer, obsługą **Android Auto** oraz **Smart Commute „Dojazd”** (dopasowanie rozdziałów/płyt do 15–90 min jazdy).
 - **Intuicyjne gesty:** przesunięcie w dół zwija pełnoekranowy odtwarzacz, mini-player obsługuje gesty w górę / lewo / prawo, a okładka dwuklik (`-10/-15 s`, Play/Pauza, `+10/+30 s`).
 - **Opcjonalny Shizuku Pro Bridge:** 1-klikowa ochrona przed ubijaniem tła na Realme / Xiaomi / OPPO (`deviceidle` + `appops`) oraz podgląd aktywnego kodeka Bluetooth (`LDAC / aptX HD / AAC`) i AudioFlingera.
+- **Neonowa ikona 3-segmentowego Play + animowane intro** (3 neonowe segmenty składające się w znak Play z falą akustyczną) oraz **wbudowany auto-updater GitHub Releases** w menu *Ustawienia → Aktualizacja aplikacji*.
 
 ---
 
@@ -53,7 +56,7 @@ Najnowszą gotową paczkę **`3DAC Player.apk`** (Android 8.0+, API 26+) pobierz
 Wymagania: **JDK 17**, **Android SDK (API 36)**.
 
 ```bash
-# Uruchomienie pełnego zestawu testów jednostkowych (75 testów)
+# Uruchomienie pełnego zestawu testów jednostkowych (84 testy)
 ./gradlew testDebugUnitTest
 
 # Zbudowanie paczki debug APK -> app/build/outputs/apk/debug/3DAC Player.apk

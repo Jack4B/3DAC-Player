@@ -10,6 +10,8 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+import pl.radiodrive.app.model.LosslessAuditVerdict
+import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -37,6 +39,9 @@ data class AudiophileDspConfig(
     val tubeWarmth: Double = 0.0,          // 0.0 .. 1.0 (Class-A 2nd-order harmonic warmth)
     val psychoacousticContourEnabled: Boolean = false, // ISO-226 Fletcher-Munson low-volume contour
     val systemVolumeFraction: Double = 1.0,            // 0.0 .. 1.0 (STREAM_MUSIC ratio)
+    val roadSubBassBoostDb: Double = 0.0,              // GPS Speed-Adaptive 62 Hz road-noise recovery
+    val roadVocalPresenceBoostDb: Double = 0.0,        // GPS Speed-Adaptive 2.8 kHz vocal clarity
+    val roadAirDetailBoostDb: Double = 0.0,            // GPS Speed-Adaptive 10 kHz wind-hiss detail recovery
     val truePeakLimiterEnabled: Boolean = true
 ) {
     fun hasAnyActiveProcessing(): Boolean {
@@ -44,6 +49,7 @@ data class AudiophileDspConfig(
         if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
         if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
         if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
+        if (roadSubBassBoostDb >= 0.05 || roadVocalPresenceBoostDb >= 0.05 || roadAirDetailBoostDb >= 0.05) return true
         if (abs(stereoWidth - 1.0) >= 0.02) return true
         if (crossfeedEnabled) return true
         if (tubeWarmth >= 0.01) return true
@@ -63,6 +69,9 @@ data class AudiophileDspConfig(
             tubeWarmth == other.tubeWarmth &&
             psychoacousticContourEnabled == other.psychoacousticContourEnabled &&
             abs(systemVolumeFraction - other.systemVolumeFraction) < 0.01 &&
+            abs(roadSubBassBoostDb - other.roadSubBassBoostDb) < 0.05 &&
+            abs(roadVocalPresenceBoostDb - other.roadVocalPresenceBoostDb) < 0.05 &&
+            abs(roadAirDetailBoostDb - other.roadAirDetailBoostDb) < 0.05 &&
             truePeakLimiterEnabled == other.truePeakLimiterEnabled
     }
 
@@ -77,6 +86,9 @@ data class AudiophileDspConfig(
         r = 31 * r + tubeWarmth.hashCode()
         r = 31 * r + psychoacousticContourEnabled.hashCode()
         r = 31 * r + (systemVolumeFraction * 100).toInt()
+        r = 31 * r + (roadSubBassBoostDb * 20).toInt()
+        r = 31 * r + (roadVocalPresenceBoostDb * 20).toInt()
+        r = 31 * r + (roadAirDetailBoostDb * 20).toInt()
         r = 31 * r + truePeakLimiterEnabled.hashCode()
         return r
     }
@@ -233,11 +245,38 @@ class SonoraAudiophileDspCore {
     private val subBassFilter = StereoBiquad64()
     private val isoLowShelf = StereoBiquad64()
     private val isoHighShelf = StereoBiquad64()
+    // GPS Speed-Adaptive Road-Noise Psychoacoustic Filters
+    private val roadSubShelf = StereoBiquad64()
+    private val roadPresencePeak = StereoBiquad64()
+    private val roadAirShelf = StereoBiquad64()
     private var preAmpGainLinear: Double = 1.0
 
     // Zero-allocation 256-pt Radix-2 FFT state for real-time 16-band Live Audio Spectrum
     @Volatile
     var onSpectrumFrame: ((FloatArray) -> Unit)? = null
+    @Volatile
+    var onMasteringTelemetry: ((MasteringTelemetrySnapshot) -> Unit)? = null
+    @Volatile
+    var currentStreamIsLosslessCodec: Boolean = false
+
+    // Live Mastering Telemetry & Fake-FLAC Spectral Audit accumulators (zero-allocation)
+    private var meterSumSqL = 0.0
+    private var meterSumSqR = 0.0
+    private var meterSumLR = 0.0
+    private var meterPeak = 0.0
+    private var meterSampleCount = 0
+    private var meterWindowSize = 9600 // ~200 ms at 48 kHz
+    private var smoothedLufs = -60.0
+    private var smoothedTruePeak = -60.0
+    private var smoothedCrestDb = 0.0
+    private var smoothedPhase = 1.0
+    private var hasTelemetryWindow = false
+    private var auditFrames = 0
+    private var auditMidBandAccum = 0.0
+    private var auditBand16to18Accum = 0.0
+    private var auditBand18to20Accum = 0.0
+    private var auditBand20PlusAccum = 0.0
+    private var detectedCutoffKhzSmooth = 0.0
     private val fftWindow = DoubleArray(FFT_SIZE) { i -> 0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1))) }
     private val fftRing = DoubleArray(FFT_SIZE)
     private var fftRingPos = 0
@@ -274,6 +313,7 @@ class SonoraAudiophileDspCore {
         sampleRateHz = sampleRate.coerceAtLeast(8_000).toDouble()
         antiPopSamplesTotal = ((sampleRateHz * 0.008).toInt()).coerceIn(64, 1536)
         fftHopSize = ((sampleRateHz * 0.032).toInt()).coerceIn(512, 6144) // ~31 fps live spectrum
+        meterWindowSize = ((sampleRateHz * 0.22).toInt()).coerceIn(2048, 42240) // ~220 ms mastering window
         sideLowLpAlpha = 1.0 - exp(-2.0 * PI * 120.0 / sampleRateHz)
         crossfeedLpAlpha = 1.0 - exp(-2.0 * PI * 700.0 / sampleRateHz)
         dcCoeff = exp(-2.0 * PI * 10.0 / sampleRateHz)
@@ -295,6 +335,9 @@ class SonoraAudiophileDspCore {
         subBassFilter.resetState()
         isoLowShelf.resetState()
         isoHighShelf.resetState()
+        roadSubShelf.resetState()
+        roadPresencePeak.resetState()
+        roadAirShelf.resetState()
         sideLowState = 0.0
         cfStateL = 0.0
         cfStateR = 0.0
@@ -304,7 +347,27 @@ class SonoraAudiophileDspCore {
         smoothedSpectrum.fill(0f)
         fftRingPos = 0
         fftHopCounter = 0
+        resetMasteringTelemetry()
         antiPopSamplesRemaining = if (config.bitPerfectDirect) 0 else antiPopSamplesTotal
+    }
+
+    fun resetMasteringTelemetry() {
+        meterSumSqL = 0.0
+        meterSumSqR = 0.0
+        meterSumLR = 0.0
+        meterPeak = 0.0
+        meterSampleCount = 0
+        smoothedLufs = -60.0
+        smoothedTruePeak = -60.0
+        smoothedCrestDb = 0.0
+        smoothedPhase = 1.0
+        hasTelemetryWindow = false
+        auditFrames = 0
+        auditMidBandAccum = 0.0
+        auditBand16to18Accum = 0.0
+        auditBand18to20Accum = 0.0
+        auditBand20PlusAccum = 0.0
+        detectedCutoffKhzSmooth = 0.0
     }
 
     private fun rebuildCoefficientsIfNeeded() {
@@ -317,6 +380,9 @@ class SonoraAudiophileDspCore {
             subBassFilter.configureLowShelf(sampleRateHz, 55.0, 0.85, 0.0)
             isoLowShelf.configureLowShelf(sampleRateHz, 65.0, 0.75, 0.0)
             isoHighShelf.configureHighShelf(sampleRateHz, 12000.0, 0.75, 0.0)
+            roadSubShelf.configureLowShelf(sampleRateHz, 90.0, 0.75, 0.0)
+            roadPresencePeak.configurePeaking(sampleRateHz, 2800.0, 1.1, 0.0)
+            roadAirShelf.configureHighShelf(sampleRateHz, 10000.0, 0.75, 0.0)
             activeHeadroomDb = 0.0
             preAmpGainLinear = 1.0
             return
@@ -349,6 +415,11 @@ class SonoraAudiophileDspCore {
             isoHighShelf.configureHighShelf(sampleRateHz, 12000.0, 0.72, 0.0)
         }
 
+        // GPS Speed-Adaptive Road-Noise Psychoacoustic Car DSP
+        roadSubShelf.configureLowShelf(sampleRateHz, 90.0, 0.75, cfg.roadSubBassBoostDb.coerceIn(0.0, 5.5))
+        roadPresencePeak.configurePeaking(sampleRateHz, 2800.0, 1.1, cfg.roadVocalPresenceBoostDb.coerceIn(0.0, 4.2))
+        roadAirShelf.configureHighShelf(sampleRateHz, 10000.0, 0.75, cfg.roadAirDetailBoostDb.coerceIn(0.0, 2.5))
+
         val headroom = computeAutoHeadroomDb(cfg)
         activeHeadroomDb = headroom
         preAmpGainLinear = 10.0.pow(headroom / 20.0)
@@ -357,12 +428,15 @@ class SonoraAudiophileDspCore {
     fun processStereoFrames(interleaved: DoubleArray, frameCount: Int) {
         val cfg = config
         val spectrumListener = onSpectrumFrame
+        val telemetryListener = onMasteringTelemetry
         if (cfg.bitPerfectDirect) {
-            // Even in Bit-Perfect Direct, tap read-only mono average for the live spectrum without touching a single output bit!
-            if (spectrumListener != null) {
+            // Even in Bit-Perfect Direct, tap read-only mono/stereo analysis without touching a single output bit!
+            if (spectrumListener != null || telemetryListener != null) {
                 var idx = 0
                 for (f in 0 until frameCount) {
-                    feedSpectrumSample(0.5 * (interleaved[idx] + interleaved[idx + 1]), spectrumListener)
+                    val l = interleaved[idx]
+                    val r = interleaved[idx + 1]
+                    feedAnalysisSample(l, r, spectrumListener, telemetryListener)
                     idx += 2
                 }
             }
@@ -373,6 +447,7 @@ class SonoraAudiophileDspCore {
 
         val applyEq = cfg.eqEnabled && (cfg.tenBandGainsDb.any { abs(it) >= 0.05 } || abs(cfg.subBassShelfDb) >= 0.05)
         val applyIso = cfg.psychoacousticContourEnabled && (!isoLowShelf.isBypassed || !isoHighShelf.isBypassed)
+        val applyRoad = !roadSubShelf.isBypassed || !roadPresencePeak.isBypassed || !roadAirShelf.isBypassed
         val applyWidth = abs(cfg.stereoWidth - 1.0) >= 0.02
         val width = cfg.stereoWidth.coerceIn(0.6, 1.6)
         val applyCrossfeed = cfg.crossfeedEnabled
@@ -410,6 +485,15 @@ class SonoraAudiophileDspCore {
                 r = isoLowShelf.processRight(r)
                 l = isoHighShelf.processLeft(l)
                 r = isoHighShelf.processRight(r)
+            }
+
+            if (applyRoad) {
+                l = roadSubShelf.processLeft(l)
+                r = roadSubShelf.processRight(r)
+                l = roadPresencePeak.processLeft(l)
+                r = roadPresencePeak.processRight(r)
+                l = roadAirShelf.processLeft(l)
+                r = roadAirShelf.processRight(r)
             }
 
             if (applyWidth) {
@@ -469,8 +553,8 @@ class SonoraAudiophileDspCore {
 
             interleaved[idx] = l
             interleaved[idx + 1] = r
-            if (spectrumListener != null) {
-                feedSpectrumSample(0.5 * (l + r), spectrumListener)
+            if (spectrumListener != null || telemetryListener != null) {
+                feedAnalysisSample(l, r, spectrumListener, telemetryListener)
             }
             idx += 2
         }
@@ -479,15 +563,20 @@ class SonoraAudiophileDspCore {
     fun processMonoFrames(samples: DoubleArray, frameCount: Int) {
         val cfg = config
         val spectrumListener = onSpectrumFrame
+        val telemetryListener = onMasteringTelemetry
         if (cfg.bitPerfectDirect) {
-            if (spectrumListener != null) {
-                for (i in 0 until frameCount) feedSpectrumSample(samples[i], spectrumListener)
+            if (spectrumListener != null || telemetryListener != null) {
+                for (i in 0 until frameCount) {
+                    val s = samples[i]
+                    feedAnalysisSample(s, s, spectrumListener, telemetryListener)
+                }
             }
             return
         }
 
         rebuildCoefficientsIfNeeded()
         val applyEq = cfg.eqEnabled && (cfg.tenBandGainsDb.any { abs(it) >= 0.05 } || abs(cfg.subBassShelfDb) >= 0.05)
+        val applyRoad = !roadSubShelf.isBypassed || !roadPresencePeak.isBypassed || !roadAirShelf.isBypassed
         val applyLimiter = cfg.truePeakLimiterEnabled
         val preGain = preAmpGainLinear
 
@@ -500,6 +589,11 @@ class SonoraAudiophileDspCore {
                 }
                 if (!subBassFilter.isBypassed) x = subBassFilter.processLeft(x)
             }
+            if (applyRoad) {
+                x = roadSubShelf.processLeft(x)
+                x = roadPresencePeak.processLeft(x)
+                x = roadAirShelf.processLeft(x)
+            }
             if (antiPopSamplesRemaining > 0) {
                 val progress = 1.0 - (antiPopSamplesRemaining.toDouble() / antiPopSamplesTotal.toDouble())
                 x *= (0.5 - 0.5 * cos(PI * progress))
@@ -507,26 +601,99 @@ class SonoraAudiophileDspCore {
             }
             val out = if (applyLimiter) softPeakLimit(x) else x.coerceIn(-1.0, 1.0)
             samples[i] = out
-            if (spectrumListener != null) feedSpectrumSample(out, spectrumListener)
+            if (spectrumListener != null || telemetryListener != null) {
+                feedAnalysisSample(out, out, spectrumListener, telemetryListener)
+            }
         }
     }
 
-    private fun feedSpectrumSample(sample: Double, listener: (FloatArray) -> Unit) {
-        fftRing[fftRingPos] = sample
+    private fun feedAnalysisSample(
+        l: Double,
+        r: Double,
+        spectrumListener: ((FloatArray) -> Unit)?,
+        telemetryListener: ((MasteringTelemetrySnapshot) -> Unit)?
+    ) {
+        val mono = 0.5 * (l + r)
+        fftRing[fftRingPos] = mono
         fftRingPos = (fftRingPos + 1) and (FFT_SIZE - 1)
         fftHopCounter++
         if (fftHopCounter >= fftHopSize) {
             fftHopCounter = 0
-            computeLive16BandSpectrum()
-            listener(smoothedSpectrum)
+            computeLive16BandSpectrumAndAudit()
+            spectrumListener?.invoke(smoothedSpectrum)
         }
+
+        if (telemetryListener != null) {
+            meterSumSqL += l * l
+            meterSumSqR += r * r
+            meterSumLR += l * r
+            val pk = maxOf(abs(l), abs(r))
+            if (pk > meterPeak) meterPeak = pk
+            meterSampleCount++
+            if (meterSampleCount >= meterWindowSize) {
+                emitMasteringTelemetry(telemetryListener)
+            }
+        }
+    }
+
+    private fun emitMasteringTelemetry(listener: (MasteringTelemetrySnapshot) -> Unit) {
+        val n = meterSampleCount.coerceAtLeast(1).toDouble()
+        val meanSq = ((meterSumSqL + meterSumSqR) * 0.5 / n).coerceAtLeast(1e-12)
+        val rms = sqrt(meanSq)
+        val rawLufs = (-0.691 + 10.0 * log10(meanSq)).coerceIn(-65.0, 0.0)
+        val rawPeakDb = (20.0 * log10(meterPeak.coerceAtLeast(1e-6))).coerceIn(-65.0, 0.0)
+        val rawCrestDb = if (rms > 1e-4) (rawPeakDb - 20.0 * log10(rms)).coerceIn(0.0, 28.0) else 0.0
+
+        val denom = sqrt(meterSumSqL * meterSumSqR)
+        val rawPhase = if (denom > 1e-10) (meterSumLR / denom).coerceIn(-1.0, 1.0) else 1.0
+
+        smoothedLufs = if (!hasTelemetryWindow) rawLufs else smoothedLufs * 0.65 + rawLufs * 0.35
+        smoothedTruePeak = if (!hasTelemetryWindow || rawPeakDb > smoothedTruePeak) rawPeakDb else smoothedTruePeak * 0.82 + rawPeakDb * 0.18
+        if (rawCrestDb > 0.5) {
+            smoothedCrestDb = if (!hasTelemetryWindow || smoothedCrestDb <= 0.1) rawCrestDb else smoothedCrestDb * 0.85 + rawCrestDb * 0.15
+        }
+        smoothedPhase = if (!hasTelemetryWindow) rawPhase else smoothedPhase * 0.65 + rawPhase * 0.35
+        hasTelemetryWindow = true
+
+        val drScore = computeDynamicRangeScore(smoothedCrestDb)
+        val verdict = classifyLosslessSpectrum(
+            isLosslessCodec = currentStreamIsLosslessCodec,
+            sampleRateHz = sampleRateHz.toInt(),
+            analyzedFrames = auditFrames,
+            midEnergy = auditMidBandAccum,
+            band16to18Energy = auditBand16to18Accum,
+            band18to20Energy = auditBand18to20Accum,
+            band20PlusEnergy = auditBand20PlusAccum
+        )
+
+        listener(
+            MasteringTelemetrySnapshot(
+                momentaryLufs = smoothedLufs.toFloat(),
+                truePeakDbfs = smoothedTruePeak.toFloat(),
+                crestFactorDb = smoothedCrestDb.toFloat(),
+                dynamicRangeDr = drScore,
+                phaseCorrelation = smoothedPhase.toFloat(),
+                detectedCutoffKhz = detectedCutoffKhzSmooth.toFloat(),
+                auditVerdict = verdict,
+                analyzedFrames = auditFrames,
+                sampleRateHz = sampleRateHz.toInt(),
+                isClippingRisk = rawPeakDb > -0.3
+            )
+        )
+
+        meterSumSqL = 0.0
+        meterSumSqR = 0.0
+        meterSumLR = 0.0
+        meterPeak = 0.0
+        meterSampleCount = 0
     }
 
     /**
      * Zero-allocation in-place 256-pt Radix-2 Cooley-Tukey FFT mapped logarithmically
-     * into 16 musical frequency bands (0.0 .. 1.0) with smooth attack/decay ballistics.
+     * into 16 musical frequency bands (0.0 .. 1.0) + high-frequency spectral shelf audit
+     * for Live Fake-FLAC / Transcode detection.
      */
-    private fun computeLive16BandSpectrum() {
+    private fun computeLive16BandSpectrumAndAudit() {
         for (i in 0 until FFT_SIZE) {
             val srcIdx = (fftRingPos + i) and (FFT_SIZE - 1)
             fftRe[i] = fftRing[srcIdx] * fftWindow[i]
@@ -595,6 +762,45 @@ class SonoraAudiophileDspCore {
                 prev + (target - prev) * 0.68f
             } else {
                 prev * 0.80f + target * 0.20f
+            }
+        }
+
+        // Real-time High-Frequency Spectral Shelf Analysis (for Live Fake-FLAC Auditor)
+        if (sampleRateHz >= 44_100.0) {
+            val binHz = sampleRateHz / FFT_SIZE.toDouble()
+            var midE = 0.0; var midCnt = 0
+            var b16E = 0.0; var b16Cnt = 0
+            var b18E = 0.0; var b18Cnt = 0
+            var b20E = 0.0; var b20Cnt = 0
+            var highestActiveBin = 0
+
+            for (k in 1..maxBin) {
+                val re = fftRe[k]
+                val im = fftIm[k]
+                val mag = sqrt(re * re + im * im) / (FFT_SIZE / 2.0)
+                val freq = k * binHz
+                when {
+                    freq in 1000.0..8000.0 -> { midE += mag; midCnt++ }
+                    freq in 16000.0..18000.0 -> { b16E += mag; b16Cnt++ }
+                    freq in 18000.0..20000.0 -> { b18E += mag; b18Cnt++ }
+                    freq > 20000.0 -> { b20E += mag; b20Cnt++ }
+                }
+                if (mag > 0.00018) highestActiveBin = k
+            }
+            val midAvg = if (midCnt > 0) midE / midCnt else 0.0
+            // Only accumulate active musical frames (ignore silence/fade-ins)
+            if (midAvg > 0.0035) {
+                auditFrames++
+                auditMidBandAccum += midAvg
+                if (b16Cnt > 0) auditBand16to18Accum += (b16E / b16Cnt)
+                if (b18Cnt > 0) auditBand18to20Accum += (b18E / b18Cnt)
+                if (b20Cnt > 0) auditBand20PlusAccum += (b20E / b20Cnt)
+                val frameCutoffKhz = ((highestActiveBin * binHz) / 1000.0).coerceAtMost(sampleRateHz / 2000.0)
+                detectedCutoffKhzSmooth = if (detectedCutoffKhzSmooth <= 0.1) {
+                    frameCutoffKhz
+                } else {
+                    maxOf(detectedCutoffKhzSmooth * 0.96 + frameCutoffKhz * 0.04, frameCutoffKhz * 0.25 + detectedCutoffKhzSmooth * 0.75)
+                }
             }
         }
     }
@@ -666,9 +872,52 @@ class SonoraAudiophileDspCore {
             val isoContribution = if (cfg.psychoacousticContourEnabled) {
                 computeIso226ContourDb(cfg.systemVolumeFraction).first * 0.55
             } else 0.0
-            val totalBoost = maxBand + subContribution + isoContribution
+            val roadContribution = maxOf(
+                cfg.roadSubBassBoostDb.coerceAtLeast(0.0) * 0.55,
+                cfg.roadVocalPresenceBoostDb.coerceAtLeast(0.0) * 0.55
+            )
+            val totalBoost = maxBand + subContribution + isoContribution + roadContribution
             if (totalBoost < 0.1) return 0.0
             return -totalBoost.coerceAtMost(12.0)
+        }
+
+        /**
+         * Maps smoothed Crest Factor (Peak - RMS in dB) to an intuitive Studio DR score (DR1..DR20).
+         */
+        fun computeDynamicRangeScore(crestFactorDb: Double): Int {
+            if (crestFactorDb <= 0.5) return 0
+            return (crestFactorDb * 0.85).roundToInt().coerceIn(1, 20)
+        }
+
+        /**
+         * Forensic Lossless Spectral Auditor:
+         * Inspects accumulated high-frequency spectral energy relative to mid-band (1-8 kHz)
+         * to verify whether a FLAC/ALAC stream has real full-bandwidth lossless content
+         * or shows a tell-tale MP3/AAC brickwall low-pass shelf (16 kHz / 19-20 kHz).
+         */
+        fun classifyLosslessSpectrum(
+            isLosslessCodec: Boolean,
+            sampleRateHz: Int,
+            analyzedFrames: Int,
+            midEnergy: Double,
+            band16to18Energy: Double,
+            band18to20Energy: Double,
+            band20PlusEnergy: Double
+        ): LosslessAuditVerdict {
+            if (!isLosslessCodec) return LosslessAuditVerdict.LOSSY_SOURCE
+            if (sampleRateHz < 44_100 || analyzedFrames < 28 || midEnergy <= 1e-6) {
+                return LosslessAuditVerdict.ANALYZING
+            }
+            val r16 = band16to18Energy / midEnergy
+            val r18 = band18to20Energy / midEnergy
+            val r20 = band20PlusEnergy / midEnergy
+
+            return when {
+                r20 >= 0.008 || (r18 >= 0.015 && r20 >= 0.004) -> LosslessAuditVerdict.VERIFIED_LOSSLESS
+                r16 < 0.0035 && r18 < 0.002 -> LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K
+                r16 >= 0.006 && r20 < 0.0025 -> LosslessAuditVerdict.POSSIBLE_TRANSCODE_320K
+                else -> LosslessAuditVerdict.VERIFIED_LOSSLESS
+            }
         }
 
         /**
@@ -803,6 +1052,21 @@ class SonoraAudiophileProcessor : BaseAudioProcessor() {
             val slice = inputBuffer.slice().order(ByteOrder.nativeOrder())
             slice.limit(outBytes)
             outBuf.put(slice)
+
+            // Read-only tap for Live Spectrum & Mastering/Fake-FLAC Auditor without altering a single output bit!
+            if (dspCore.onSpectrumFrame != null || dspCore.onMasteringTelemetry != null) {
+                val tap = inputBuffer.slice().order(ByteOrder.nativeOrder())
+                tap.limit(outBytes)
+                if (workArray.size < sampleCount) workArray = DoubleArray(sampleCount)
+                when (inEnc) {
+                    C.ENCODING_PCM_16BIT -> for (i in 0 until sampleCount) workArray[i] = tap.short.toDouble() / 32768.0
+                    C.ENCODING_PCM_FLOAT -> for (i in 0 until sampleCount) workArray[i] = tap.float.toDouble()
+                    else -> {}
+                }
+                if (channels == 2) dspCore.processStereoFrames(workArray, frameCount)
+                else dspCore.processMonoFrames(workArray, frameCount)
+            }
+
             inputBuffer.position(inputBuffer.position() + outBytes)
             outBuf.flip()
             return

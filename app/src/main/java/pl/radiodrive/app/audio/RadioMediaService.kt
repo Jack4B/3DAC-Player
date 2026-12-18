@@ -1,5 +1,7 @@
 package pl.radiodrive.app.audio
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothProfile
@@ -7,15 +9,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -181,6 +189,25 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var isApplyingDeviceProfile = false
     private var lastSystemVolumeFraction: Double = 1.0
     private var audioManager: AudioManager? = null
+    private var locationManager: LocationManager? = null
+    private var isGpsListening: Boolean = false
+    private var smoothedGpsSpeedKmh: Double = 0.0
+
+    private val gpsSpeedListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            val rawKmh = if (location.hasSpeed()) (location.speed * 3.6).toDouble() else 0.0
+            smoothedGpsSpeedKmh = RoadNoiseAcousticEngine.smoothSpeedKmh(smoothedGpsSpeedKmh, rawKmh)
+            applyEffectiveDspForActiveSource()
+        }
+
+        @Deprecated("Deprecated in API 29")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {
+            smoothedGpsSpeedKmh = 0.0
+            applyEffectiveDspForActiveSource()
+        }
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -260,7 +287,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         )
 
         hlsHttpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Android) 3DACPlayer/2.1")
+            .setUserAgent("Mozilla/5.0 (Android) 3DACPlayer/2.2")
             .setAllowCrossProtocolRedirects(true)
 
         val radioRenderersFactory = object : DefaultRenderersFactory(this) {
@@ -343,8 +370,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         audiophileProcessor.dspCore.onSpectrumFrame = { bands ->
             PlaybackEngineBridge.updateLiveSpectrum(bands)
         }
+        audiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
+            PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
+        }
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val (initKey, initLabel) = detectActiveAudioDeviceIdentity()
         activeDeviceKey = initKey
         activeDeviceLabel = initLabel
@@ -474,6 +505,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
 
                 applyEffectiveDspForActiveSource()
+                updateGpsRoadNoiseTracker()
 
                 // Auto-save DSP profile for the active output device when user tweaks DSP settings
                 if (settings.perDeviceAudioProfilesEnabled && !isApplyingDeviceProfile && hasDspSettingsChanged(prevSettings, settings)) {
@@ -596,6 +628,43 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         return curVol.toDouble() / maxVol.toDouble()
     }
 
+    override fun refreshGpsRoadNoiseTracker() {
+        updateGpsRoadNoiseTracker()
+        applyEffectiveDspForActiveSource()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun updateGpsRoadNoiseTracker() {
+        val lm = locationManager ?: return
+        val shouldListen = currentSettings.roadNoiseDspEnabled && !currentSettings.bitPerfectDirect
+        val hasPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+        if (shouldListen && hasPerm) {
+            if (!isGpsListening) {
+                runCatching {
+                    val provider = when {
+                        lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                        lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                        else -> null
+                    }
+                    if (provider != null) {
+                        lm.requestLocationUpdates(provider, 1500L, 5f, gpsSpeedListener, Looper.getMainLooper())
+                        isGpsListening = true
+                    }
+                }
+            }
+        } else {
+            if (isGpsListening) {
+                runCatching { lm.removeUpdates(gpsSpeedListener) }
+                isGpsListening = false
+            }
+            if (!shouldListen && smoothedGpsSpeedKmh > 0.0) {
+                smoothedGpsSpeedKmh = 0.0
+            }
+        }
+    }
+
     /**
      * Restores the exact last listening state (Radio station, Offline FLAC/MP3 track + position,
      * or Audiobook chapter + position) on cold app launch so the user picks up right where they left off.
@@ -675,6 +744,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             )
                         }
                         applyEffectiveDspForActiveSource()
+                updateGpsRoadNoiseTracker()
                         localPlayer.setMediaItems(queue.map { trackToMediaItem(it) }, safeIdx, safePos)
                         localPlayer.prepare()
                         if (settings.autoPlayOnStartup) {
@@ -714,6 +784,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             )
                         }
                         applyEffectiveDspForActiveSource()
+                updateGpsRoadNoiseTracker()
                         localPlayer.shuffleModeEnabled = false
                         localPlayer.repeatMode = Player.REPEAT_MODE_OFF
                         localPlayer.skipSilenceEnabled = currentSkipSilence
@@ -814,6 +885,25 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         } else {
             (localProfile.bassBoostStrength / 1000.0) * 5.0
         }
+        val effectiveSpeedKmh = if (currentSettings.roadNoiseDspEnabled && !pureDirect) {
+            maxOf(smoothedGpsSpeedKmh, currentSettings.simulatedSpeedKmh.toDouble())
+        } else 0.0
+        val roadComp = if (currentSettings.roadNoiseDspEnabled && !pureDirect) {
+            RoadNoiseAcousticEngine.computeCompensation(
+                speedKmh = effectiveSpeedKmh,
+                profile = currentSettings.carCabinProfile,
+                isSpeechSource = isAudiobook || (activeSrc == PlaybackSource.RADIO && currentStation?.isTalkHeavy == true)
+            )
+        } else RoadNoiseCompensation()
+
+        PlaybackEngineBridge.updateSnapshot { snap ->
+            snap.copy(
+                activeVehicleSpeedKmh = roadComp.speedKmh,
+                roadSubBassBoostDb = roadComp.subBassBoostDb.toFloat(),
+                roadVocalBoostDb = roadComp.vocalPresenceBoostDb.toFloat()
+            )
+        }
+
         lastSystemVolumeFraction = readSystemMusicVolumeFraction()
         audiophileProcessor.updateConfig(
             AudiophileDspConfig(
@@ -827,6 +917,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 tubeWarmth = if (isAudiobook) 0.0 else currentSettings.tubeWarmthPercent / 100.0,
                 psychoacousticContourEnabled = !isAudiobook && currentSettings.psychoacousticContourEnabled,
                 systemVolumeFraction = lastSystemVolumeFraction,
+                roadSubBassBoostDb = roadComp.subBassBoostDb,
+                roadVocalPresenceBoostDb = roadComp.vocalPresenceBoostDb,
+                roadAirDetailBoostDb = roadComp.airDetailBoostDb,
                 truePeakLimiterEnabled = currentSettings.limiterEnabled
             )
         )
@@ -863,6 +956,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         val volFrac = readSystemMusicVolumeFraction()
                         if (kotlin.math.abs(volFrac - lastSystemVolumeFraction) > 0.02) {
                             applyEffectiveDspForActiveSource()
+                updateGpsRoadNoiseTracker()
                         }
                     }
 
@@ -1084,12 +1178,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
             val badge = extractAudioFormatBadge(tracks)
             if (badge.codec.isNotBlank()) {
+                audiophileProcessor.dspCore.currentStreamIsLosslessCodec = badge.isLossless
                 PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
             }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             clearAbLoop()
+            audiophileProcessor.dspCore.resetMasteringTelemetry()
+            PlaybackEngineBridge.clearMasteringTelemetry()
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src == PlaybackSource.OFFLINE) {
                 val idx = localPlayer.currentMediaItemIndex
@@ -2027,7 +2124,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         persistLastSessionSnapshot(force = true)
         audiophileProcessor.dspCore.onSpectrumFrame = null
+        audiophileProcessor.dspCore.onMasteringTelemetry = null
         PlaybackEngineBridge.clearLiveSpectrum()
+        PlaybackEngineBridge.clearMasteringTelemetry()
+        if (isGpsListening) {
+            runCatching { locationManager?.removeUpdates(gpsSpeedListener) }
+            isGpsListening = false
+        }
         runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
         PlaybackEngineBridge.commandReceiver = null
         updateWifiLock(false)

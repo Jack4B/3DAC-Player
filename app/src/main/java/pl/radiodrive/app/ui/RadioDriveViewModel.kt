@@ -38,11 +38,13 @@ import pl.radiodrive.app.model.AppColorPalette
 import pl.radiodrive.app.model.AppThemeMode
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.AudiobookFilter
+import pl.radiodrive.app.model.CarCabinProfile
 import pl.radiodrive.app.model.CarTileItem
 import pl.radiodrive.app.model.CoverImageCandidate
 import pl.radiodrive.app.model.EqPreset
 import pl.radiodrive.app.model.LibrarySyncSummary
 import pl.radiodrive.app.model.MainTab
+import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import pl.radiodrive.app.model.OfflineCategory
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineGroup
@@ -56,7 +58,10 @@ import pl.radiodrive.app.model.RemoteStationResult
 import pl.radiodrive.app.model.RepeatModeOption
 import pl.radiodrive.app.model.SavedRadioTrack
 import pl.radiodrive.app.model.StartupTabChoice
+import pl.radiodrive.app.system.AppUpdateManager
+import pl.radiodrive.app.system.AppUpdateUiState
 import pl.radiodrive.app.system.BatteryGuardHelper
+import pl.radiodrive.app.system.GitHubReleaseInfo
 import pl.radiodrive.app.system.ShizukuBridgeManager
 import pl.radiodrive.app.system.ShizukuStatusSnapshot
 import pl.radiodrive.app.ui.screens.LyricsUiState
@@ -88,9 +93,12 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private val albumInfoRepository = AlbumInfoRepository(application)
     private val bookInfoRepository = BookInfoRepository(application)
     private val shizukuBridge = ShizukuBridgeManager(application)
+    private val appUpdateManager = AppUpdateManager(application)
 
     val shizukuStatus: StateFlow<ShizukuStatusSnapshot> = shizukuBridge.snapshot
+    val appUpdateState: StateFlow<AppUpdateUiState> = appUpdateManager.state
     val liveSpectrum: StateFlow<FloatArray> = PlaybackEngineBridge.liveSpectrum
+    val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = PlaybackEngineBridge.masteringTelemetry
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
@@ -364,6 +372,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             abLoopStartMs = snap.abLoopStartMs,
             abLoopEndMs = snap.abLoopEndMs,
             activeDeviceProfileLabel = snap.activeDeviceProfileLabel,
+            activeVehicleSpeedKmh = snap.activeVehicleSpeedKmh,
+            roadSubBassBoostDb = snap.roadSubBassBoostDb,
+            roadVocalBoostDb = snap.roadVocalBoostDb,
             sleepTimerRemainingSec = snap.sleepTimerRemainingSec,
             errorMessage = snap.errorMessage,
             adGuard = snap.adGuard.copy(
@@ -974,6 +985,62 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             prefs.setShuffleOffline(shuffle)
             PlaybackEngineBridge.commandReceiver?.setShuffle(shuffle)
         }
+    }
+
+    fun setShowStartupIntro(enabled: Boolean) {
+        viewModelScope.launch { prefs.setShowStartupIntro(enabled) }
+    }
+
+    fun setRoadNoiseDspEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefs.setRoadNoiseDspEnabled(enabled) }
+    }
+
+    fun refreshGpsRoadNoiseTracker() {
+        PlaybackEngineBridge.commandReceiver?.refreshGpsRoadNoiseTracker()
+    }
+
+    fun setCarCabinProfile(profile: CarCabinProfile) {
+        viewModelScope.launch { prefs.setCarCabinProfile(profile) }
+    }
+
+    fun setSimulatedSpeedKmh(speedKmh: Int) {
+        viewModelScope.launch { prefs.setSimulatedSpeedKmh(speedKmh) }
+    }
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch {
+            val res = appUpdateManager.checkForUpdates()
+            when (res) {
+                is AppUpdateUiState.UpToDate -> _userFeedback.value = "Masz najnowszą wersję 3DAC Player (${res.currentVersion})."
+                is AppUpdateUiState.UpdateAvailable -> _userFeedback.value = "Dostępna nowa wersja ${res.release.tagName}!"
+                is AppUpdateUiState.ReadyToInstall -> _userFeedback.value = "Aktualizacja ${res.release.tagName} jest gotowa do instalacji."
+                is AppUpdateUiState.Error -> _userFeedback.value = res.message
+                else -> {}
+            }
+        }
+    }
+
+    fun downloadAppUpdate(release: GitHubReleaseInfo) {
+        viewModelScope.launch {
+            val res = appUpdateManager.downloadUpdate(release)
+            when (res) {
+                is AppUpdateUiState.ReadyToInstall -> {
+                    val msg = appUpdateManager.launchApkInstaller(res.apkFile)
+                    _userFeedback.value = msg
+                }
+                is AppUpdateUiState.Error -> _userFeedback.value = res.message
+                else -> {}
+            }
+        }
+    }
+
+    fun installDownloadedUpdate(apkFile: java.io.File) {
+        val msg = appUpdateManager.launchApkInstaller(apkFile)
+        _userFeedback.value = msg
+    }
+
+    fun openGitHubReleasesPage() {
+        appUpdateManager.openReleasesPageInBrowser()
     }
 
     private fun ensureServiceCommand(block: (pl.radiodrive.app.audio.ServiceCommandReceiver) -> Unit) {

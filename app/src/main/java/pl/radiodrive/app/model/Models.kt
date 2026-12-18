@@ -354,6 +354,40 @@ data class LibrarySyncSummary(
     val lastMessage: String = ""
 )
 
+enum class CarCabinProfile(val labelPl: String, val intensityScale: Double) {
+    QUIET_EV("Ciche auto / EV", 0.65),
+    STANDARD_SEDAN("Standard / Sedan", 1.0),
+    HIGHWAY_LOUD("Głośne / Autostrada", 1.35)
+}
+
+enum class LosslessAuditVerdict(val labelPl: String, val shortPl: String) {
+    ANALYZING("Analizuję spektrum 64-bit...", "Analiza..."),
+    VERIFIED_LOSSLESS("Zweryfikowany Prawdziwy Lossless", "Prawdziwy FLAC"),
+    POSSIBLE_TRANSCODE_320K("Możliwy transkod (~19–20 kHz, jak MP3 320k)", "Półka ~20 kHz"),
+    SUSPECT_FAKE_FLAC_128K("Podejrzenie Fake-FLAC (odcięcie ~16 kHz!)", "Podejrzany FLAC"),
+    LOSSY_SOURCE("Strumień stratny (MP3 / AAC / Radio)", "Strumień stratny")
+}
+
+data class MasteringTelemetrySnapshot(
+    val momentaryLufs: Float = -60f,
+    val truePeakDbfs: Float = -60f,
+    val crestFactorDb: Float = 0f,
+    val dynamicRangeDr: Int = 0,
+    val phaseCorrelation: Float = 1f,
+    val detectedCutoffKhz: Float = 0f,
+    val auditVerdict: LosslessAuditVerdict = LosslessAuditVerdict.ANALYZING,
+    val analyzedFrames: Int = 0,
+    val sampleRateHz: Int = 0,
+    val isClippingRisk: Boolean = false
+) {
+    fun dynamicRangeGradePl(): String = when {
+        dynamicRangeDr <= 0 -> "Cisza"
+        dynamicRangeDr >= 12 -> "DR$dynamicRangeDr · Audiofilski Master"
+        dynamicRangeDr >= 8 -> "DR$dynamicRangeDr · Dobra dynamika"
+        else -> "DR$dynamicRangeDr · Loudness War"
+    }
+}
+
 data class LastSessionState(
     val source: PlaybackSource = PlaybackSource.RADIO,
     val stationId: String = "",
@@ -390,6 +424,7 @@ data class AppSettings(
     val adKeywords: String = "ad,reklama,reklamy,blok reklamowy,autopromocja,ogloszenie,sponsor,spot,komunikat,promocja",
     val fallbackFolderUri: String = "",
     // Personalization & UI
+    val showStartupIntro: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val colorPalette: AppColorPalette = AppColorPalette.TEAL,
     val amoledPureBlack: Boolean = false,
@@ -405,6 +440,9 @@ data class AppSettings(
     val autoHeadroomEnabled: Boolean = true,
     val psychoacousticContourEnabled: Boolean = false,
     val perDeviceAudioProfilesEnabled: Boolean = true,
+    val roadNoiseDspEnabled: Boolean = false,
+    val carCabinProfile: CarCabinProfile = CarCabinProfile.STANDARD_SEDAN,
+    val simulatedSpeedKmh: Int = 0,
     val stereoWidthPercent: Int = 100,
     val crossfeedEnabled: Boolean = false,
     val tubeWarmthPercent: Int = 0,
@@ -463,6 +501,9 @@ data class PlayerUiState(
     val abLoopStartMs: Long? = null,
     val abLoopEndMs: Long? = null,
     val activeDeviceProfileLabel: String = "",
+    val activeVehicleSpeedKmh: Float = 0f,
+    val roadSubBassBoostDb: Float = 0f,
+    val roadVocalBoostDb: Float = 0f,
     val sleepTimerRemainingSec: Int = 0,
     val errorMessage: String? = null,
     val adGuard: AdGuardStatus = AdGuardStatus(),

@@ -2,7 +2,9 @@ package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +27,8 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +61,10 @@ import pl.radiodrive.app.audio.AudiophileDspConfig
 import pl.radiodrive.app.audio.SonoraAudiophileDspCore
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.model.AudioFormatBadge
+import pl.radiodrive.app.model.CarCabinProfile
 import pl.radiodrive.app.model.EqPreset
+import pl.radiodrive.app.model.LosslessAuditVerdict
+import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import pl.radiodrive.app.system.AudioOutputRouteInfo
 import java.util.Locale
 
@@ -72,6 +80,10 @@ private val BandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz"
 fun EqualizerSheet(
     settings: AppSettings,
     audioFormat: AudioFormatBadge,
+    masteringTelemetry: MasteringTelemetrySnapshot = MasteringTelemetrySnapshot(),
+    activeVehicleSpeedKmh: Float = 0f,
+    roadSubBassBoostDb: Float = 0f,
+    roadVocalBoostDb: Float = 0f,
     outputRoute: AudioOutputRouteInfo = AudioOutputRouteInfo(),
     activeDeviceProfileLabel: String = "",
     onDismiss: () -> Unit,
@@ -82,6 +94,9 @@ fun EqualizerSheet(
     onChangeBassBoost: (Int) -> Unit,
     onToggleAutoHeadroom: (Boolean) -> Unit = {},
     onTogglePsychoacousticContour: (Boolean) -> Unit = {},
+    onToggleRoadNoiseDsp: (Boolean) -> Unit = {},
+    onSelectCarCabinProfile: (CarCabinProfile) -> Unit = {},
+    onChangeSimulatedSpeedKmh: (Int) -> Unit = {},
     onChangeStereoWidth: (Int) -> Unit = {},
     onToggleCrossfeed: (Boolean) -> Unit = {},
     onChangeTubeWarmth: (Int) -> Unit = {},
@@ -100,7 +115,9 @@ fun EqualizerSheet(
             tenBandGainsDb = SonoraAudiophileDspCore.expandFiveBandsToTen(bands),
             subBassShelfDb = if (settings.eqEnabled) (settings.bassBoostStrength / 1000.0) * 5.0 else 0.0,
             autoHeadroomEnabled = settings.autoHeadroomEnabled,
-            stereoWidth = settings.stereoWidthPercent / 100.0
+            stereoWidth = settings.stereoWidthPercent / 100.0,
+            roadSubBassBoostDb = roadSubBassBoostDb.toDouble(),
+            roadVocalPresenceBoostDb = roadVocalBoostDb.toDouble()
         )
     )
 
@@ -161,6 +178,12 @@ fun EqualizerSheet(
                 outputRoute = outputRoute,
                 activeDeviceProfileLabel = activeDeviceProfileLabel,
                 onRefresh = onRefreshOutputRoute
+            )
+
+            // 1B. Live Studio Mastering HUD & Forensic Fake-FLAC Spectral Auditor (works even in Bit-Perfect!)
+            MasteringAuditHudCard(
+                telemetry = masteringTelemetry,
+                audioFormat = audioFormat
             )
 
             // 2. Bit-Perfect Pure Direct Master Switch
@@ -411,6 +434,116 @@ fun EqualizerSheet(
                     }
                 }
 
+                // 6B. Akustyka Jazdy GPS (Speed-Adaptive Road-Noise Car DSP)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (settings.roadNoiseDspEnabled && !pureDirect) {
+                        Color(0xFF00F0FF).copy(alpha = 0.08f)
+                    } else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (settings.roadNoiseDspEnabled && !pureDirect) Color(0xFF00F0FF).copy(alpha = 0.42f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = null,
+                                tint = Color(0xFF00C2D1),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Akustyka Jazdy GPS (Road-Noise DSP)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (settings.roadNoiseDspEnabled) Color(0xFF00C2D1) else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Powyżej 35 km/h płynnie kompensuje w 64-bit szum opon (62 Hz) i wiatru (2.8 kHz), nie zmieniając presetu EQ.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = settings.roadNoiseDspEnabled,
+                                enabled = !pureDirect,
+                                onCheckedChange = onToggleRoadNoiseDsp
+                            )
+                        }
+
+                        if (settings.roadNoiseDspEnabled) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CarCabinProfile.entries.forEach { profile ->
+                                    FilterChip(
+                                        selected = settings.carCabinProfile == profile,
+                                        enabled = !pureDirect,
+                                        onClick = { onSelectCarCabinProfile(profile) },
+                                        label = { Text(profile.labelPl, maxLines = 1, softWrap = false) }
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Prędkość: ${activeVehicleSpeedKmh.toInt()} km/h",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF00C2D1)
+                                    )
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "Bas %+.1f dB · Wokal %+.1f dB",
+                                            roadSubBassBoostDb,
+                                            roadVocalBoostDb
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            DspSliderControlBlock(
+                                title = "Symulator prędkości (podgląd na żywo)",
+                                subtitle = "Przetestuj krzywą kompensacji autostradowej nawet na postoju (0 = czysty GPS).",
+                                valueLabel = if (settings.simulatedSpeedKmh == 0) "GPS" else "${settings.simulatedSpeedKmh} km/h",
+                                highlighted = settings.simulatedSpeedKmh > 0,
+                                value = settings.simulatedSpeedKmh.toFloat(),
+                                valueRange = 0f..150f,
+                                enabled = !pureDirect,
+                                onValueChange = { onChangeSimulatedSpeedKmh((Math.round(it / 5f) * 5).coerceIn(0, 150)) }
+                            )
+                        }
+                    }
+                }
+
                 // 7. Dynamika, Auto-Headroom, Sub-Bass Shelf & Limiter
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -582,6 +715,7 @@ private fun SignalPathCard(
             if (settings.eqEnabled) add("10-band EQ")
             if (autoHeadroomDb < -0.05) add(String.format(Locale.US, "Headroom %.1fdB", autoHeadroomDb))
             if (settings.psychoacousticContourEnabled) add("ISO-226")
+            if (settings.roadNoiseDspEnabled) add("GPS-Road")
             if (settings.tubeWarmthPercent > 0) add("Lampa ${settings.tubeWarmthPercent}%")
             if (settings.stereoWidthPercent != 100) add("3D ${settings.stereoWidthPercent}%")
             if (settings.crossfeedEnabled) add("BS2B")
@@ -678,6 +812,193 @@ private fun SignalPathCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MasteringAuditHudCard(
+    telemetry: MasteringTelemetrySnapshot,
+    audioFormat: AudioFormatBadge
+) {
+    val verdictColor = when (telemetry.auditVerdict) {
+        LosslessAuditVerdict.VERIFIED_LOSSLESS -> Color(0xFF10B981)
+        LosslessAuditVerdict.POSSIBLE_TRANSCODE_320K -> Color(0xFFF59E0B)
+        LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K -> Color(0xFFEF4444)
+        LosslessAuditVerdict.LOSSY_SOURCE -> MaterialTheme.colorScheme.onSurfaceVariant
+        LosslessAuditVerdict.ANALYZING -> Color(0xFF00C2D1)
+    }
+
+    val drColor = when {
+        telemetry.dynamicRangeDr >= 12 -> Color(0xFF10B981)
+        telemetry.dynamicRangeDr >= 8 -> Color(0xFF00C2D1)
+        telemetry.dynamicRangeDr > 0 -> Color(0xFFF59E0B)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, verdictColor.copy(alpha = 0.38f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Verified,
+                    contentDescription = null,
+                    tint = verdictColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Studio Mastering HUD & Audytor FLAC",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = verdictColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                DspValuePill(
+                    text = if (telemetry.dynamicRangeDr > 0) "DR${telemetry.dynamicRangeDr}" else "DR--",
+                    highlighted = telemetry.dynamicRangeDr >= 10
+                )
+            }
+
+            // Live 3-metric telemetry strip: LUFS | True Peak | Cutoff
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MasteringMetricTile(
+                    label = "Głośność",
+                    value = if (telemetry.momentaryLufs <= -58f) "-- LUFS"
+                    else String.format(Locale.US, "%.1f LUFS", telemetry.momentaryLufs),
+                    accent = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                MasteringMetricTile(
+                    label = "True Peak",
+                    value = if (telemetry.truePeakDbfs <= -58f) "-- dB"
+                    else String.format(Locale.US, "%.1f dB", telemetry.truePeakDbfs),
+                    accent = if (telemetry.isClippingRisk) Color(0xFFEF4444) else Color(0xFF10B981),
+                    modifier = Modifier.weight(1f)
+                )
+                MasteringMetricTile(
+                    label = "Pasmo FFT",
+                    value = if (telemetry.detectedCutoffKhz <= 0.5f) "-- kHz"
+                    else String.format(Locale.US, "%.1f kHz", telemetry.detectedCutoffKhz),
+                    accent = verdictColor,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Live Stereo Phase Correlation Meter (-1.0 .. 0 .. +1.0)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Korelacja fazy stereo L↔R",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%+.2f", telemetry.phaseCorrelation),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (telemetry.phaseCorrelation < 0f) Color(0xFFEF4444) else Color(0xFF10B981)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
+                        val midX = size.width * 0.5f
+                        val norm = telemetry.phaseCorrelation.coerceIn(-1f, 1f)
+                        val barEnd = midX + norm * (size.width * 0.5f)
+                        val left = minOf(midX, barEnd)
+                        val width = kotlin.math.abs(barEnd - midX).coerceAtLeast(3.dp.toPx())
+                        drawRect(
+                            color = if (norm < 0f) Color(0xFFEF4444) else Color(0xFF10B981),
+                            topLeft = Offset(left, 0f),
+                            size = androidx.compose.ui.geometry.Size(width, size.height)
+                        )
+                        // Center 0.0 reference tick
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.55f),
+                            start = Offset(midX, 0f),
+                            end = Offset(midX, size.height),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    }
+                }
+            }
+
+            // Verdict & DR grade footer
+            Text(
+                text = buildString {
+                    append(telemetry.dynamicRangeGradePl())
+                    append(" · ")
+                    if (audioFormat.codec.isBlank() && telemetry.analyzedFrames == 0) {
+                        append("Odtwórz plik FLAC/MP3, aby uruchomić audyt spektrum.")
+                    } else {
+                        append(telemetry.auditVerdict.labelPl)
+                    }
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (telemetry.dynamicRangeDr > 0) drColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MasteringMetricTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
