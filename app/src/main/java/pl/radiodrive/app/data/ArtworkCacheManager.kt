@@ -561,19 +561,46 @@ class ArtworkCacheManager(private val context: Context) {
         }
 
         /**
-         * Verifies that an online cover candidate title actually matches the requested album name
-         * (prevents unrelated fuzzy hits like Michael Bublé being stamped onto Polish LP3 compilations).
+         * Strict bidirectional relevance check ensuring an online album cover or Wikipedia article
+         * genuinely matches the requested album name:
+         * - Requires at least 1 alphabetic word match (>= 3 letters) so pure numbers ("25", "1985")
+         *   NEVER match unrelated albums/tours like "25 Live" (George Michael) or "25" (Adele).
+         * - Enforces both recall (>= 60% of requested tokens) AND precision (>= 50% of candidate's
+         *   core title tokens before parentheses) so partial 1-word hits are rejected.
          */
         internal fun isRelevantAlbumMatch(requestedAlbum: String, candidateTitle: String): Boolean {
             val reqTokens = tokenizeTitle(requestedAlbum)
-            val candTokens = tokenizeTitle(candidateTitle)
+            // Strip parenthetical edition/disambiguation tags like "(album)" or "(50th Anniversary)" for precision
+            val cleanCandCore = candidateTitle.replace(Regex("""\([^)]*\)"""), " ").trim().ifBlank { candidateTitle }
+            val candTokens = tokenizeTitle(cleanCandCore)
             if (reqTokens.isEmpty() || candTokens.isEmpty()) return false
-            val matches = reqTokens.count { rt -> candTokens.any { ct -> ct == rt || (rt.length >= 4 && ct.startsWith(rt)) } }
-            val requiredMatches = when {
-                reqTokens.size <= 2 -> reqTokens.size
-                else -> kotlin.math.ceil(reqTokens.size * 0.55).toInt().coerceAtLeast(2)
+
+            val matchedReq = reqTokens.filter { rt ->
+                candTokens.any { ct -> tokensMatch(rt, ct) }
             }
-            return matches >= requiredMatches
+            val matchedAlphaCount = matchedReq.count { token -> token.any { it.isLetter() } && token.length >= 3 }
+            if (matchedAlphaCount == 0) return false
+
+            val requiredRecall = when {
+                reqTokens.size <= 2 -> reqTokens.size
+                else -> kotlin.math.ceil(reqTokens.size * 0.60).toInt().coerceAtLeast(2)
+            }
+            if (matchedReq.size < requiredRecall) return false
+
+            val matchedCandCount = candTokens.count { ct ->
+                reqTokens.any { rt -> tokensMatch(rt, ct) }
+            }
+            val precision = matchedCandCount.toDouble() / candTokens.size.toDouble()
+            return precision >= 0.50
+        }
+
+        private fun tokensMatch(a: String, b: String): Boolean {
+            if (a == b) return true
+            if (a.length >= 5 && b.length >= 5) {
+                val prefixLen = minOf(a.length, b.length)
+                if (prefixLen >= 5 && (a.startsWith(b.take(5)) && b.startsWith(a.take(5)))) return true
+            }
+            return false
         }
 
         private fun tokenizeTitle(raw: String): List<String> {
@@ -582,7 +609,7 @@ class ArtworkCacheManager(private val context: Context) {
                 .replace('ł', 'l')
             return normalized
                 .split(Regex("[^a-z0-9]+"))
-                .filter { it.length >= 2 && it !in setOf("the", "and", "vol", "cd", "lp", "ost", "remastered", "deluxe", "edition") }
+                .filter { it.length >= 2 && it !in setOf("the", "and", "vol", "cd", "ost", "remastered", "deluxe", "edition", "album") }
                 .distinct()
         }
 

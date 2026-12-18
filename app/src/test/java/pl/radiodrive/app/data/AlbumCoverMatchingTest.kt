@@ -84,6 +84,27 @@ class AlbumCoverMatchingTest {
                 isArtistView = false
             )
         )
+
+        val georgeMichael25Live = "25 Live was a concert tour by English singer-songwriter George Michael. The tour was the most commercially successful tour of 2006-2007 in Europe."
+        assertFalse(
+            "Numeric token '25' alone must NEVER match George Michael's '25 Live'!",
+            AlbumInfoRepository.isRelevantMusicWikiArticle(
+                expectedTitle = "25 lat lista przebojow programu 3",
+                pageTitle = "25 Live",
+                descriptionAndExtract = georgeMichael25Live,
+                isArtistView = false
+            )
+        )
+        assertFalse(
+            AlbumInfoRepository.isRelevantMusicWikiArticle(
+                expectedTitle = "25 lp",
+                pageTitle = "25 Live",
+                descriptionAndExtract = georgeMichael25Live,
+                isArtistView = false
+            )
+        )
+        assertTrue(AlbumInfoRepository.looksLikePolishTitle("25 lat lista przebojow programu 3"))
+        assertFalse(AlbumInfoRepository.looksLikePolishTitle("The Dark Side of the Moon"))
     }
 
     @Test

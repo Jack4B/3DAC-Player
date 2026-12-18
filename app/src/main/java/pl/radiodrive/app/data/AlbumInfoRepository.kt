@@ -81,7 +81,7 @@ class AlbumInfoRepository(context: Context) {
             }
         }
 
-        val cacheFile = File(cacheDir, "v2_$key.json")
+        val cacheFile = File(cacheDir, "v3_$key.json")
         if (cacheFile.exists()) {
             parseCache(cacheFile, local)?.let { cached ->
                 synchronized(memoryCache) { memoryCache[key] = cached }
@@ -157,7 +157,13 @@ class AlbumInfoRepository(context: Context) {
         expectedArtist: String,
         isArtistView: Boolean
     ): Pair<String, String>? {
-        val langs = listOf("pl" to "Wikipedia PL", "en" to "Wikipedia EN")
+        val langs = if (looksLikePolishTitle(expectedTitle)) {
+            // Never fall back to English Wikipedia for Polish compilation/album titles
+            // (avoids English hallucinated matches like George Michael's "25 Live"!)
+            listOf("pl" to "Wikipedia PL")
+        } else {
+            listOf("pl" to "Wikipedia PL", "en" to "Wikipedia EN")
+        }
         val cleanArtist = expectedArtist
             .takeIf { it.isNotBlank() && !it.equals("Nieznany wykonawca", ignoreCase = true) && !it.startsWith("Różni wykonawcy") }
             .orEmpty()
@@ -214,6 +220,18 @@ class AlbumInfoRepository(context: Context) {
     }.getOrNull()
 
     companion object {
+        private val POLISH_TITLE_HINTS = setOf(
+            "lat", "lata", "lista", "listy", "przebojow", "przeboje", "trojki", "trojka",
+            "programu", "polskie", "polska", "polski", "piosenki", "piosenka", "skladanka",
+            "muzyka", "plyta", "plyty", "najwieksze", "najlepsze", "zlote", "utwory"
+        )
+
+        internal fun looksLikePolishTitle(title: String): Boolean {
+            if (title.any { it in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ" }) return true
+            val tokens = title.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }
+            return tokens.any { it in POLISH_TITLE_HINTS }
+        }
+
         private val MUSIC_TOPIC_KEYWORDS = listOf(
             "album", "płyt", "plyt", "muzy", "zespół", "zespol", "piosenk", "utwor",
             "składank", "skladank", "przeboj", "lista przeboj", "trójk", "trojk",
