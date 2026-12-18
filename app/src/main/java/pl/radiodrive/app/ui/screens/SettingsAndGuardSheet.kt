@@ -119,6 +119,7 @@ enum class SettingsSection(val titlePl: String) {
 fun SettingsScreen(
     state: PlayerUiState,
     cacheSizeBytes: Long,
+    hiddenLibraryCount: Int = 0,
     shizukuStatus: ShizukuStatusSnapshot = ShizukuStatusSnapshot(),
     appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     onClose: () -> Unit,
@@ -169,6 +170,7 @@ fun SettingsScreen(
     onRemoveAudiobookFolder: (String) -> Unit,
     onRestoreDefaultStations: () -> Unit,
     onRefreshAllLibraries: () -> Unit,
+    onRestoreHiddenLibraryItems: () -> Unit = {},
     onClearMetadataCache: () -> Unit,
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
@@ -836,6 +838,18 @@ fun SettingsScreen(
                                     Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Wyczyść cache tekstów i opisów płyt")
+                                }
+
+                                if (hiddenLibraryCount > 0) {
+                                    FilledTonalButton(
+                                        onClick = onRestoreHiddenLibraryItems,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Przywróć ukryte pozycje biblioteki ($hiddenLibraryCount)")
+                                    }
                                 }
                             }
                         }

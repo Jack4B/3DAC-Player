@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forward30
@@ -86,7 +87,8 @@ fun AudiobookOptionsSheet(
     onToggleCompleted: () -> Unit,
     onRenameBook: (title: String, author: String) -> Unit,
     onResetProgress: () -> Unit,
-    onClearCover: () -> Unit
+    onClearCover: () -> Unit,
+    onDeleteBook: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -176,6 +178,17 @@ fun AudiobookOptionsSheet(
                     }
                 )
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            BookMenuActionRow(
+                icon = Icons.Rounded.DeleteForever,
+                title = "Usuń audiobooka (z biblioteki lub z telefonu)",
+                subtitle = "Pozwala usunąć tylko wpis w aplikacji albo trwale skasować pliki źródłowe (${book.chapters.size} rozdz.)",
+                isDestructive = true,
+                onClick = {
+                    onDismiss()
+                    onDeleteBook()
+                }
+            )
             Spacer(modifier = Modifier.height(10.dp))
         }
     }
@@ -226,6 +239,7 @@ private fun BookMenuActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    isDestructive: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -237,9 +251,17 @@ private fun BookMenuActionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+            )
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

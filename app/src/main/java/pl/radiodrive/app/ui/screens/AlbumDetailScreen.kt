@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
@@ -92,6 +93,8 @@ fun AlbumDetailScreen(
     onShufflePlay: () -> Unit,
     onToggleFavoriteTrack: (String) -> Unit,
     onOpenTrackLyrics: (OfflineTrack) -> Unit,
+    onDeleteTrack: (OfflineTrack) -> Unit = {},
+    onDeleteGroup: (OfflineGroup) -> Unit = {},
     onExpandPlayer: () -> Unit
 ) {
     val bgColor = MaterialTheme.colorScheme.background
@@ -173,29 +176,51 @@ fun AlbumDetailScreen(
                             }
                         }
 
-                        if (state.liveTitle.isNotBlank()) {
-                            Surface(
-                                onClick = onExpandPlayer,
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (state.liveTitle.isNotBlank()) {
+                                Surface(
+                                    onClick = onExpandPlayer,
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                                 ) {
-                                    AnimatedAudioBars(
-                                        isPlaying = state.isPlaying,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxHeight = 12.dp
-                                    )
-                                    Text(
-                                        text = state.liveTitle.take(20),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AnimatedAudioBars(
+                                            isPlaying = state.isPlaying,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxHeight = 12.dp
+                                        )
+                                        Text(
+                                            text = state.liveTitle.take(18),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = { onDeleteGroup(group) },
+                                shape = CircleShape,
+                                color = if (isDark) Color.White.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.6f)),
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Usuń album",
+                                        tint = MaterialTheme.colorScheme.error
                                     )
                                 }
                             }
@@ -537,6 +562,18 @@ fun AlbumDetailScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Lyrics,
                                     contentDescription = "Tekst utworu",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { onDeleteTrack(track) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Usuń utwór",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )

@@ -652,6 +652,48 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         applyEffectiveDspForActiveSource()
     }
 
+    override fun stopIfDeleted(deletedTrackUris: Set<String>, deletedAudiobookId: String?) {
+        val snap = PlaybackEngineBridge.snapshot.value
+        val activeTrackDeleted = snap.activeSource == PlaybackSource.OFFLINE &&
+            snap.currentTrack?.uriString in deletedTrackUris
+        val activeBookDeleted = snap.activeSource == PlaybackSource.AUDIOBOOK &&
+            deletedAudiobookId != null &&
+            snap.currentAudiobook?.id == deletedAudiobookId
+
+        if (activeTrackDeleted || activeBookDeleted) {
+            localPlayer.stop()
+            localPlayer.clearMediaItems()
+            clearAbLoop()
+            PlaybackEngineBridge.clearLiveSpectrum()
+            PlaybackEngineBridge.clearMasteringTelemetry()
+            if (activeTrackDeleted) {
+                currentOfflineQueue = emptyList()
+                currentQueueTitle = ""
+            }
+            if (activeBookDeleted) {
+                currentAudiobook = null
+            }
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    currentTrack = if (activeTrackDeleted) null else it.currentTrack,
+                    currentQueueTracks = if (activeTrackDeleted) emptyList() else it.currentQueueTracks,
+                    currentAudiobook = if (activeBookDeleted) null else it.currentAudiobook,
+                    positionMs = 0L,
+                    durationMs = 0L
+                )
+            }
+        } else if (snap.activeSource == PlaybackSource.OFFLINE && deletedTrackUris.isNotEmpty() && currentOfflineQueue.isNotEmpty()) {
+            // Remove deleted items from in-memory queue metadata
+            val remaining = currentOfflineQueue.filter { it.uriString !in deletedTrackUris }
+            if (remaining.size != currentOfflineQueue.size) {
+                currentOfflineQueue = remaining
+                PlaybackEngineBridge.updateSnapshot { it.copy(currentQueueTracks = remaining) }
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun updateGpsRoadNoiseTracker() {
         val lm = locationManager ?: return

@@ -29,6 +29,9 @@ import pl.radiodrive.app.data.AlbumRichInfo
 import pl.radiodrive.app.data.BookInfoRepository
 import pl.radiodrive.app.data.BookRichInfo
 import pl.radiodrive.app.data.DefaultStations
+import pl.radiodrive.app.data.LibraryDeleteScope
+import pl.radiodrive.app.data.LibraryDeleteTarget
+import pl.radiodrive.app.data.LibraryDeletionManager
 import pl.radiodrive.app.data.LrcParser
 import pl.radiodrive.app.data.LyricLine
 import pl.radiodrive.app.data.LyricsRepository
@@ -94,11 +97,15 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private val bookInfoRepository = BookInfoRepository(application)
     private val shizukuBridge = ShizukuBridgeManager(application)
     private val appUpdateManager = AppUpdateManager(application)
+    private val deletionManager = LibraryDeletionManager(application, db, artworkCache)
 
     val shizukuStatus: StateFlow<ShizukuStatusSnapshot> = shizukuBridge.snapshot
     val appUpdateState: StateFlow<AppUpdateUiState> = appUpdateManager.state
     val liveSpectrum: StateFlow<FloatArray> = PlaybackEngineBridge.liveSpectrum
     val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = PlaybackEngineBridge.masteringTelemetry
+
+    private val _hiddenLibraryCount = MutableStateFlow(0)
+    val hiddenLibraryCount: StateFlow<Int> = _hiddenLibraryCount.asStateFlow()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
@@ -915,6 +922,47 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun refreshCacheSize() {
         viewModelScope.launch(Dispatchers.IO) {
             _cacheSizeBytes.value = computeMetadataCacheSizeBytes()
+            _hiddenLibraryCount.value = db.getHiddenCount()
+        }
+    }
+
+    fun deleteLibraryTarget(target: LibraryDeleteTarget, scope: LibraryDeleteScope) {
+        viewModelScope.launch {
+            // Stop playback first if deleting the currently playing file so Android doesn't hold an open file descriptor
+            val plan = pl.radiodrive.app.data.LibraryDeletePlanner.buildPlan(target)
+            PlaybackEngineBridge.commandReceiver?.stopIfDeleted(
+                deletedTrackUris = plan.fileUris.toSet(),
+                deletedAudiobookId = plan.audiobookId
+            )
+
+            val result = deletionManager.deleteTarget(target, scope)
+            // Reload updated library immediately from SQLite
+            val musicUris = prefs.folderUrisFlow.first()
+            val updatedFolders = indexer.loadCachedMusic(musicUris)
+            _offlineFolders.value = updatedFolders
+            PlaybackEngineBridge.updateCachedFolders(updatedFolders)
+
+            val bookUris = prefs.audiobookFolderUrisFlow.first()
+            val updatedBooks = indexer.loadCachedAudiobooks(bookUris)
+            _audiobooks.value = updatedBooks
+            PlaybackEngineBridge.updateCachedAudiobooks(updatedBooks)
+
+            _hiddenLibraryCount.value = kotlinx.coroutines.withContext(Dispatchers.IO) { db.getHiddenCount() }
+            _userFeedback.value = result.toUserFeedbackPl()
+        }
+    }
+
+    fun restoreHiddenLibraryItems() {
+        viewModelScope.launch {
+            val restored = kotlinx.coroutines.withContext(Dispatchers.IO) { db.clearAllHiddenItems() }
+            _hiddenLibraryCount.value = 0
+            if (restored > 0) {
+                refreshMusicLibrary()
+                refreshAudiobooksLibrary()
+                _userFeedback.value = "Przywrócono ukryte pozycje ($restored) — skanuję bibliotekę..."
+            } else {
+                _userFeedback.value = "Brak ukrytych pozycji w bibliotece."
+            }
         }
     }
 

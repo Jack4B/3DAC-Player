@@ -72,6 +72,7 @@ interface ServiceCommandReceiver {
     fun cycleAbLoop()
     fun clearAbLoop()
     fun refreshGpsRoadNoiseTracker()
+    fun stopIfDeleted(deletedTrackUris: Set<String>, deletedAudiobookId: String?)
 }
 
 object PlaybackEngineBridge {

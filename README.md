@@ -36,6 +36,7 @@
 - **Muzyka:** kafelki okładek (2–3 kolumny), widoki Albumy / Artyści / Foldery / Ulubione / Single / Utwory, zsynchronizowane teksty karaoke (LRCLIB), opisy płyt, **Pętla A–B**.
 - **Audiobooki:** pamięć pozycji co do sekundy, auto-cofnięcie przy wznowieniu, rozdziały, zakładki (w tym **Auto-Postój Bluetooth**), prędkość `0.6x–2.5x`, pomijanie ciszy (*Skip Silence*), wzmocnienie głosu, wyszukiwanie i kadrowanie okładek.
 - **Pełna pamięć ostatniej sesji** — przywraca po starcie ostatnią stację, dokładny utwór FLAC i sekundę lub rozdział audiobooka.
+- **Kasowanie z biblioteki lub trwale z dysku telefonu (Android SAF)** — bezpieczne 2-trybowe okno dla pojedynczych utworów, całych albumów i audiobooków (*Usuń tylko z biblioteki* z możliwością przywrócenia w Ustawieniach albo *Usuń pliki źródłowe z telefonu*).
 
 ### 4. Tryb Auta, gesty i opcjonalny Shizuku Pro Bridge
 - **Tryb Auta** z edytowalnymi kafelkami szybkiego dostępu, nocnym trybem AMOLED Dimmer, obsługą **Android Auto** oraz **Smart Commute „Dojazd”** (dopasowanie rozdziałów/płyt do 15–90 min jazdy).
@@ -56,7 +57,7 @@ Najnowszą gotową paczkę **`3DAC Player.apk`** (Android 8.0+, API 26+) pobierz
 Wymagania: **JDK 17**, **Android SDK (API 36)**.
 
 ```bash
-# Uruchomienie pełnego zestawu testów jednostkowych (84 testy)
+# Uruchomienie pełnego zestawu testów jednostkowych (90 testów)
 ./gradlew testDebugUnitTest
 
 # Zbudowanie paczki debug APK -> app/build/outputs/apk/debug/3DAC Player.apk

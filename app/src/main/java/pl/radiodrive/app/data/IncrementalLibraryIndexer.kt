@@ -119,6 +119,7 @@ class IncrementalLibraryIndexer(
         var totalUnchanged = 0
 
         val tagSemaphore = Semaphore(permits = 6)
+        val hiddenTrackUris = database.getHiddenKeys(LibraryDatabase.HIDDEN_TYPE_TRACK)
 
         for (rootUriStr in activeFolderUris) {
             val rootUri = Uri.parse(rootUriStr)
@@ -147,8 +148,10 @@ class IncrementalLibraryIndexer(
                 out = discovered
             )
 
+            val visibleDiscovered = if (hiddenTrackUris.isEmpty()) discovered
+            else discovered.filter { it.uriString !in hiddenTrackUris }
             val cachedMap = database.getMusicFingerprintsByFolder(rootUriStr)
-            val diff = computeIncrementalDiff(discovered, cachedMap)
+            val diff = computeIncrementalDiff(visibleDiscovered, cachedMap)
             totalUnchanged += diff.unchangedCount
 
             if (diff.toRemoveUris.isNotEmpty()) {
@@ -217,6 +220,7 @@ class IncrementalLibraryIndexer(
         var updatedBooks = 0
         val tagSemaphore = Semaphore(permits = 6)
         val bookSemaphore = Semaphore(permits = 4)
+        val hiddenBookIds = database.getHiddenKeys(LibraryDatabase.HIDDEN_TYPE_BOOK)
 
         data class BookSyncJob(
             val bookId: String,
@@ -263,6 +267,7 @@ class IncrementalLibraryIndexer(
                 if (bookFiles.isEmpty()) continue
 
                 val bookId = "book:${bookDir.uriString}"
+                if (bookId in hiddenBookIds) continue
                 validBookIds.add(bookId)
                 jobs.add(
                     BookSyncJob(
@@ -285,6 +290,7 @@ class IncrementalLibraryIndexer(
                 if (allM4bOrSingle) {
                     for (singleFile in rootAudioFiles) {
                         val bookId = "book_file:${singleFile.uriString}"
+                        if (bookId in hiddenBookIds) continue
                         validBookIds.add(bookId)
                         val discovered = listOf(
                             DiscoveredAudioFile(
@@ -311,29 +317,31 @@ class IncrementalLibraryIndexer(
                     }
                 } else {
                     val bookId = "book_root:$rootUriStr"
-                    validBookIds.add(bookId)
-                    val discovered = rootAudioFiles.map { f ->
-                        DiscoveredAudioFile(
-                            uriString = f.uriString,
-                            fileName = f.displayName,
-                            lastModified = f.lastModified,
-                            fileSize = f.fileSize,
-                            rootUri = rootUriStr,
-                            rootName = rootName,
-                            subFolderName = "",
-                            folderCoverPath = folderCover
+                    if (bookId !in hiddenBookIds) {
+                        validBookIds.add(bookId)
+                        val discovered = rootAudioFiles.map { f ->
+                            DiscoveredAudioFile(
+                                uriString = f.uriString,
+                                fileName = f.displayName,
+                                lastModified = f.lastModified,
+                                fileSize = f.fileSize,
+                                rootUri = rootUriStr,
+                                rootName = rootName,
+                                subFolderName = "",
+                                folderCoverPath = folderCover
+                            )
+                        }
+                        jobs.add(
+                            BookSyncJob(
+                                bookId = bookId,
+                                fallbackTitle = rootName,
+                                rootUriStr = rootUriStr,
+                                rootName = rootName,
+                                folderCover = folderCover,
+                                files = discovered
+                            )
                         )
                     }
-                    jobs.add(
-                        BookSyncJob(
-                            bookId = bookId,
-                            fallbackTitle = rootName,
-                            rootUriStr = rootUriStr,
-                            rootName = rootName,
-                            folderCover = folderCover,
-                            files = discovered
-                        )
-                    )
                 }
             }
         }

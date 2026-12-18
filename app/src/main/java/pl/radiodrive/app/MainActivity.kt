@@ -32,11 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.radiodrive.app.data.LibraryDeleteTarget
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.ui.RadioDriveViewModel
+import pl.radiodrive.app.ui.components.LibraryDeleteConfirmDialog
 import pl.radiodrive.app.ui.components.NeonIntroOverlay
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
 import pl.radiodrive.app.ui.screens.AudiobookDetailScreen
@@ -73,6 +75,7 @@ class MainActivity : ComponentActivity() {
             val albumDetailState by viewModel.albumDetailInfo.collectAsStateWithLifecycle()
             val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
             val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
+            val hiddenLibraryCount by viewModel.hiddenLibraryCount.collectAsStateWithLifecycle()
             val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
             val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
             val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
             var coverEditAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
             var introCompleted by rememberSaveable { mutableStateOf(false) }
             var forceReplayIntro by remember { mutableStateOf(false) }
+            var pendingDeleteTarget by remember { mutableStateOf<LibraryDeleteTarget?>(null) }
 
             val selectedAudiobookDetail = selectedAudiobookDetailId?.let { id ->
                 state.audiobooks.firstOrNull { it.id == id }
@@ -165,11 +169,19 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocumentTree()
             ) { uri ->
                 if (uri != null) {
-                    runCatching {
+                    val persistedRw = runCatching {
                         contentResolver.takePersistableUriPermission(
                             uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         )
+                    }.isSuccess
+                    if (!persistedRw) {
+                        runCatching {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
                     }
                     viewModel.addFolderUri(uri.toString())
                 }
@@ -179,11 +191,19 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocumentTree()
             ) { uri ->
                 if (uri != null) {
-                    runCatching {
+                    val persistedRw = runCatching {
                         contentResolver.takePersistableUriPermission(
                             uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         )
+                    }.isSuccess
+                    if (!persistedRw) {
+                        runCatching {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
                     }
                     viewModel.addAudiobookFolderUri(uri.toString())
                 }
@@ -270,6 +290,8 @@ class MainActivity : ComponentActivity() {
                             viewModel.playAudiobook(book, book.currentChapterIndex, book.currentPositionMs, true)
                         },
                         onOpenAudiobookOptions = { book -> optionsAudiobookId = book.id },
+                        onRequestDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
+                        onRequestDeleteGroup = { group -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) },
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipNext,
                         onSkipPrevious = viewModel::skipPrevious,
@@ -298,22 +320,37 @@ class MainActivity : ComponentActivity() {
                         enter = slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220)),
                         exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
                     ) {
-                        selectedAlbumDetail?.let { group ->
+                        selectedAlbumDetail?.let { openedGroup ->
+                            val liveTrackUris = remember(state.offlineFolders) {
+                                OfflineLibraryOrganizer.allTracks(state.offlineFolders).mapTo(hashSetOf()) { it.uriString }
+                            }
+                            val liveTracks = remember(openedGroup.tracks, liveTrackUris) {
+                                openedGroup.tracks.filter { it.uriString in liveTrackUris }
+                            }
+                            val liveGroup = remember(openedGroup, liveTracks) {
+                                openedGroup.copy(tracks = liveTracks)
+                            }
                             AlbumDetailScreen(
-                                group = group,
+                                group = liveGroup,
                                 albumInfo = albumDetailState.second,
                                 isLoadingInfo = albumDetailState.first,
                                 state = state,
                                 onBack = { selectedAlbumDetail = null },
-                                onPlayTrack = { idx -> viewModel.playOfflineQueue(group.title, group.tracks, idx) },
+                                onPlayTrack = { idx ->
+                                    if (liveGroup.tracks.isNotEmpty()) {
+                                        viewModel.playOfflineQueue(liveGroup.title, liveGroup.tracks, idx.coerceIn(0, liveGroup.tracks.lastIndex))
+                                    }
+                                },
                                 onShufflePlay = {
-                                    if (group.tracks.isNotEmpty()) {
+                                    if (liveGroup.tracks.isNotEmpty()) {
                                         viewModel.setShuffleOffline(true)
-                                        viewModel.playOfflineQueue(group.title, group.tracks.shuffled(), 0)
+                                        viewModel.playOfflineQueue(liveGroup.title, liveGroup.tracks.shuffled(), 0)
                                     }
                                 },
                                 onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
                                 onOpenTrackLyrics = { track -> viewModel.openLyricsForTrack(track) },
+                                onDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
+                                onDeleteGroup = { grp -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(grp) },
                                 onExpandPlayer = { isPlayerExpanded = true }
                             )
                         }
@@ -409,6 +446,7 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             state = state,
                             cacheSizeBytes = cachedSizeBytes,
+                            hiddenLibraryCount = hiddenLibraryCount,
                             shizukuStatus = shizukuStatus,
                             appUpdateState = appUpdateState,
                             onClose = { showSettingsScreen = false },
@@ -476,6 +514,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.refreshMusicLibrary()
                                 viewModel.refreshAudiobooksLibrary()
                             },
+                            onRestoreHiddenLibraryItems = viewModel::restoreHiddenLibraryItems,
                             onClearMetadataCache = viewModel::clearOnlineMetadataCaches,
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
@@ -544,7 +583,25 @@ class MainActivity : ComponentActivity() {
                         onToggleCompleted = { viewModel.setAudiobookCompleted(book.id, !book.isCompleted) },
                         onRenameBook = { t, a -> viewModel.renameAudiobook(book.id, t, a) },
                         onResetProgress = { viewModel.resetAudiobookProgress(book.id) },
-                        onClearCover = { viewModel.clearAudiobookCover(book.id) }
+                        onClearCover = { viewModel.clearAudiobookCover(book.id) },
+                        onDeleteBook = { pendingDeleteTarget = LibraryDeleteTarget.AudiobookItem(book) }
+                    )
+                }
+
+                pendingDeleteTarget?.let { target ->
+                    LibraryDeleteConfirmDialog(
+                        target = target,
+                        onConfirm = { scope ->
+                            viewModel.deleteLibraryTarget(target, scope)
+                            if (target is LibraryDeleteTarget.AlbumOrGroup && selectedAlbumDetail?.id == target.group.id) {
+                                selectedAlbumDetail = null
+                            }
+                            if (target is LibraryDeleteTarget.AudiobookItem && selectedAudiobookDetailId == target.book.id) {
+                                selectedAudiobookDetailId = null
+                            }
+                            pendingDeleteTarget = null
+                        },
+                        onDismiss = { pendingDeleteTarget = null }
                     )
                 }
 

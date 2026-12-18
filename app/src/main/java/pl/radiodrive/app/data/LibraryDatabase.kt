@@ -96,6 +96,15 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_bookmarks_book ON audiobook_bookmarks(audiobook_id)")
+
+        db.execSQL(
+            """
+            CREATE TABLE hidden_library_items (
+                item_key TEXT PRIMARY KEY,
+                item_type TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -104,6 +113,18 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
             runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN skip_silence INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN loudness_gain_db INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN custom_meta INTEGER NOT NULL DEFAULT 0") }
+        }
+        if (oldVersion < 3) {
+            runCatching {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS hidden_library_items (
+                        item_key TEXT PRIMARY KEY,
+                        item_type TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
         }
     }
 
@@ -519,6 +540,63 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         writableDatabase.delete("audiobook_bookmarks", "id = ?", arrayOf(bookmarkId.toString()))
     }
 
+    fun deleteAudiobookById(audiobookId: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("audiobooks", "id = ?", arrayOf(audiobookId))
+            db.delete("audiobook_chapters", "audiobook_id = ?", arrayOf(audiobookId))
+            db.delete("audiobook_bookmarks", "audiobook_id = ?", arrayOf(audiobookId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // ==================== LIBRARY-ONLY HIDDEN ITEMS ====================
+
+    fun addHiddenItems(keys: Collection<String>, itemType: String) {
+        if (keys.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (key in keys) {
+                val cv = ContentValues().apply {
+                    put("item_key", key)
+                    put("item_type", itemType)
+                }
+                db.insertWithOnConflict("hidden_library_items", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getHiddenKeys(itemType: String): Set<String> {
+        val out = mutableSetOf<String>()
+        readableDatabase.rawQuery(
+            "SELECT item_key FROM hidden_library_items WHERE item_type = ?",
+            arrayOf(itemType)
+        ).use { c ->
+            while (c.moveToNext()) {
+                val k = c.getString(0)
+                if (!k.isNullOrBlank()) out.add(k)
+            }
+        }
+        return out
+    }
+
+    fun getHiddenCount(): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM hidden_library_items", null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    fun clearAllHiddenItems(): Int {
+        return writableDatabase.delete("hidden_library_items", null, null)
+    }
+
     fun pruneAudiobooksNotIn(validBookIds: Set<String>): Int {
         val db = writableDatabase
         db.beginTransaction()
@@ -648,7 +726,9 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     }
 
     companion object {
+        const val HIDDEN_TYPE_TRACK = "track"
+        const val HIDDEN_TYPE_BOOK = "book"
         private const val DB_NAME = "radiodrive_library_cache.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }

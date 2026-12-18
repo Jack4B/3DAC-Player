@@ -184,6 +184,8 @@ fun MainScreen(
     onOpenAudiobookDetail: (Audiobook) -> Unit,
     onPlayAudiobookQuick: (Audiobook) -> Unit,
     onOpenAudiobookOptions: (Audiobook) -> Unit,
+    onRequestDeleteTrack: (OfflineTrack) -> Unit = {},
+    onRequestDeleteGroup: (OfflineGroup) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -827,6 +829,7 @@ fun MainScreen(
                                                     compact = compactTiles,
                                                     badgeText = badge,
                                                     onCardClick = { onOpenAlbumDetail(group) },
+                                                    onLongClick = { onRequestDeleteGroup(group) },
                                                     onPlayClick = { onPlayQueue(group.title, group.tracks, 0) },
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -857,6 +860,7 @@ fun MainScreen(
                                                     compact = compactTiles,
                                                     badgeText = if (totalDurMs > 0L) TimeFormatters.formatCompactRemaining(totalDurMs) else null,
                                                     onCardClick = { onOpenAlbumDetail(group) },
+                                                    onLongClick = { onRequestDeleteGroup(group) },
                                                     onPlayClick = { onPlayQueue(group.title, group.tracks, 0) },
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -881,6 +885,7 @@ fun MainScreen(
                                         onToggleExpand = { expandedFolderUri = if (isExpanded) null else folder.uriString },
                                         onPlayTrack = { idx -> onPlayFolder(folder, idx) },
                                         onToggleFavoriteTrack = onToggleFavoriteTrack,
+                                        onDeleteTrack = onRequestDeleteTrack,
                                         onRemoveFolder = { pendingRemoveFolder = Triple(folder.uriString, folder.displayName, false) }
                                     )
                                 }
@@ -908,6 +913,7 @@ fun MainScreen(
                                             isPlaying = state.isPlaying,
                                             isFavorite = true,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
+                                            onDelete = { onRequestDeleteTrack(track) },
                                             onClick = { onPlayQueue("Ulubione utwory", favoriteTracks, idx) }
                                         )
                                     }
@@ -936,6 +942,7 @@ fun MainScreen(
                                             isPlaying = state.isPlaying,
                                             isFavorite = track.uriString in state.settings.favoriteTrackUris,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
+                                            onDelete = { onRequestDeleteTrack(track) },
                                             onClick = { onPlayQueue("Single", singleTracks, idx) }
                                         )
                                     }
@@ -964,6 +971,7 @@ fun MainScreen(
                                             isPlaying = state.isPlaying,
                                             isFavorite = track.uriString in state.settings.favoriteTrackUris,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
+                                            onDelete = { onRequestDeleteTrack(track) },
                                             onClick = { onPlayQueue("Wszystkie utwory", sortedAllTracks, idx) }
                                         )
                                     }
@@ -2190,6 +2198,7 @@ private fun TrackListItemCard(
     isPlaying: Boolean,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -2255,6 +2264,16 @@ private fun TrackListItemCard(
                     tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
+            }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Usuń utwór",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -2376,6 +2395,7 @@ private fun FolderRowCard(
     onToggleExpand: () -> Unit,
     onPlayTrack: (Int) -> Unit,
     onToggleFavoriteTrack: (String) -> Unit,
+    onDeleteTrack: (OfflineTrack) -> Unit = {},
     onRemoveFolder: () -> Unit
 ) {
     val totalDur = remember(folder.tracks) { folder.tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
@@ -2433,6 +2453,7 @@ private fun FolderRowCard(
                             isPlaying = false,
                             isFavorite = track.uriString in favoriteTrackUris,
                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
+                            onDelete = { onDeleteTrack(track) },
                             onClick = { onPlayTrack(idx) }
                         )
                     }
