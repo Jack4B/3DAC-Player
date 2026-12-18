@@ -365,7 +365,8 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
             arrayOf(audiobookId)
         ).use { c ->
             while (c.moveToNext()) {
-                val uri = c.getString(0)
+                // Chapters embedded in one file share that file's fingerprint (virtual URIs carry a suffix)
+                val uri = EmbeddedChapters.fileUriOf(c.getString(0))
                 map[uri] = CachedFileFingerprint(uri, c.getLong(1), c.getLong(2), "")
             }
         }
@@ -430,7 +431,18 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                 }
             }
 
-            val safeChapterIdx = if (chapters.isEmpty()) 0 else existingChapterIdx.coerceIn(0, chapters.lastIndex)
+            var safeChapterIdx = if (chapters.isEmpty()) 0 else existingChapterIdx.coerceIn(0, chapters.lastIndex)
+            // A single-file book that just gained embedded chapters: its saved position was an offset
+            // into the whole file. Move it to the chapter that contains that offset.
+            EmbeddedChapters.remapWholeFilePosition(
+                clips = chapters.map { it.clipRange },
+                chapterIndex = safeChapterIdx,
+                positionMs = existingPosMs,
+                chapterDurationMs = chapters.getOrNull(safeChapterIdx)?.durationMs ?: 0L
+            )?.let { (idx, pos) ->
+                safeChapterIdx = idx
+                existingPosMs = pos
+            }
             val resolvedArtwork = existingArtwork.ifBlank { artworkPath }
 
             val bookCv = ContentValues().apply {

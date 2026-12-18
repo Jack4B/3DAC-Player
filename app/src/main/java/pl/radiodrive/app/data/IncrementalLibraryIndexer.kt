@@ -446,14 +446,29 @@ class IncrementalLibraryIndexer(
         val cachedChapterRows = database.getAudiobookChaptersMap(bookId)
         val toIndexUris = diff.toIndex.mapTo(HashSet()) { it.uriString }
 
+        val cachedRowsByFile = cachedChapterRows.values
+            .groupBy { it.fileUri }
+            .mapValues { (_, rows) -> rows.sortedBy { it.chapterIndex } }
+
         val chapters = coroutineScope {
             sortedFiles.mapIndexed { idx, file ->
                 async(Dispatchers.IO) {
-                    val reused = cachedChapterRows[file.uriString]
+                    val reused = cachedRowsByFile[file.uriString]
                     val mustExtractForCover = (idx == 0 && resolvedCover.isBlank())
-                    if (reused != null && file.uriString !in toIndexUris && !mustExtractForCover) {
+                    if (!reused.isNullOrEmpty() && file.uriString !in toIndexUris && !mustExtractForCover) {
+                        // One-off upgrade: a single-file book indexed before embedded chapters were
+                        // supported gets its chapters now (header reads only, no full metadata pass).
+                        val upgraded = if (sortedFiles.size == 1 && reused.size == 1 && reused[0].clipRange == null) {
+                            readEmbeddedChapters(file, reused[0].durationMs).mapIndexed { i, ch ->
+                                reused[0].copy(
+                                    uriString = EmbeddedChapters.virtualUri(file.uriString, ch.startMs, ch.endMs),
+                                    title = ch.title.ifBlank { "Rozdział ${i + 1}" },
+                                    durationMs = ch.endMs - ch.startMs
+                                )
+                            }
+                        } else emptyList()
                         ChapterExtraction(
-                            chapter = reused.copy(chapterIndex = idx),
+                            chapters = upgraded.ifEmpty { reused },
                             detectedAuthor = "",
                             detectedAlbum = "",
                             extractedCover = ""
@@ -487,13 +502,14 @@ class IncrementalLibraryIndexer(
             rootFolderUri = rootUriStr,
             rootFolderName = rootName,
             artworkPath = resolvedCover,
-            chapters = chapters.map { it.chapter }
+            // Flatten (one file may hold many embedded chapters) and renumber sequentially
+            chapters = chapters.flatMap { it.chapters }.mapIndexed { i, ch -> ch.copy(chapterIndex = i) }
         )
         return true
     }
 
     private data class ChapterExtraction(
-        val chapter: AudiobookChapter,
+        val chapters: List<AudiobookChapter>,
         val detectedAuthor: String,
         val detectedAlbum: String,
         val extractedCover: String
@@ -533,20 +549,66 @@ class IncrementalLibraryIndexer(
             runCatching { retriever.release() }
         }
 
+        val embedded = readEmbeddedChapters(file, durationMs)
+        val chapterList = if (embedded.isNotEmpty()) {
+            embedded.mapIndexed { i, ch ->
+                AudiobookChapter(
+                    uriString = EmbeddedChapters.virtualUri(file.uriString, ch.startMs, ch.endMs),
+                    audiobookId = bookId,
+                    title = ch.title.ifBlank { "Rozdział ${i + 1}" },
+                    chapterIndex = index,
+                    durationMs = ch.endMs - ch.startMs,
+                    lastModified = file.lastModified,
+                    fileSize = file.fileSize
+                )
+            }
+        } else {
+            listOf(
+                AudiobookChapter(
+                    uriString = file.uriString,
+                    audiobookId = bookId,
+                    title = title.ifBlank { "Rozdział ${index + 1}" },
+                    chapterIndex = index,
+                    durationMs = durationMs,
+                    lastModified = file.lastModified,
+                    fileSize = file.fileSize
+                )
+            )
+        }
+
         return ChapterExtraction(
-            chapter = AudiobookChapter(
-                uriString = file.uriString,
-                audiobookId = bookId,
-                title = title.ifBlank { "Rozdział ${index + 1}" },
-                chapterIndex = index,
-                durationMs = durationMs,
-                lastModified = file.lastModified,
-                fileSize = file.fileSize
-            ),
+            chapters = chapterList,
             detectedAuthor = author,
             detectedAlbum = album,
             extractedCover = coverPath
         )
+    }
+
+    /** Chapters embedded in an M4B/M4A/MP3 file (Nero chpl, QuickTime chapter track, ID3 CHAP). */
+    private fun readEmbeddedChapters(file: DiscoveredAudioFile, durationMs: Long): List<EmbeddedChapter> {
+        val ext = file.fileName.substringAfterLast('.', "").lowercase()
+        if (ext !in setOf("m4b", "m4a", "mp4", "mp3")) return emptyList()
+        return runCatching {
+            context.contentResolver.openFileDescriptor(file.uriString.toUri(), "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                    val source = object : ByteSource {
+                        override val size: Long = channel.size()
+                        override fun read(position: Long, length: Int): ByteArray {
+                            if (position < 0 || position >= size || length <= 0) return ByteArray(0)
+                            val buf = java.nio.ByteBuffer.allocate(minOf(length.toLong(), size - position).toInt())
+                            var p = position
+                            while (buf.hasRemaining()) {
+                                val n = channel.read(buf, p)
+                                if (n <= 0) break
+                                p += n
+                            }
+                            return buf.array().copyOf(buf.position())
+                        }
+                    }
+                    EmbeddedChapters.read(source, file.fileName, durationMs)
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyList())
     }
 
     private fun extractMusicTrackMetadata(file: DiscoveredAudioFile): OfflineTrack {

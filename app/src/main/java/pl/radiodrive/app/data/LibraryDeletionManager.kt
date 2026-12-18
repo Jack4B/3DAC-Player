@@ -98,7 +98,7 @@ object LibraryDeletePlanner {
                 book.id.removePrefix("book:").takeIf { it != book.rootFolderUri }
             } else null
             Plan(
-                fileUris = book.chapters.map { it.uriString }.distinct(),
+                fileUris = book.chapters.map { it.fileUri }.distinct(),
                 dedicatedBookFolderUri = subFolderUri,
                 audiobookId = book.id
             )

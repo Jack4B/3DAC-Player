@@ -860,21 +860,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         localPlayer.repeatMode = Player.REPEAT_MODE_OFF
                         localPlayer.skipSilenceEnabled = currentSkipSilence
                         localPlayer.playbackParameters = PlaybackParameters(currentAudiobookSpeed)
-                        val items = book.chapters.map { ch ->
-                            MediaItem.Builder()
-                                .setMediaId("book:${book.id}:${ch.chapterIndex}")
-                                .setUri(ch.uriString.toUri())
-                                .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(ch.title)
-                                        .setArtist(book.author)
-                                        .setAlbumTitle(book.title)
-                                        .setIsPlayable(true)
-                                        .setIsBrowsable(false)
-                                        .build()
-                                )
-                                .build()
-                        }
+                        val items = book.chapters.map { ch -> chapterToMediaItem(book, ch) }
                         localPlayer.setMediaItems(items, safeIdx, safePos)
                         localPlayer.prepare()
                         applyLoudnessGain(currentLoudnessGainDb)
@@ -1810,21 +1796,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         localPlayer.skipSilenceEnabled = currentSkipSilence
         localPlayer.playbackParameters = PlaybackParameters(currentAudiobookSpeed)
 
-        val items = effectiveBook.chapters.map { ch ->
-            MediaItem.Builder()
-                .setMediaId("book:${effectiveBook.id}:${ch.chapterIndex}")
-                .setUri(ch.uriString.toUri())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(ch.title)
-                        .setArtist(effectiveBook.author)
-                        .setAlbumTitle(effectiveBook.title)
-                        .setIsPlayable(true)
-                        .setIsBrowsable(false)
-                        .build()
-                )
-                .build()
-        }
+        val items = effectiveBook.chapters.map { ch -> chapterToMediaItem(effectiveBook, ch) }
 
         localPlayer.setMediaItems(items, safeIdx, startPos)
         localPlayer.prepare()
@@ -2528,10 +2500,38 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             id.startsWith("offline:") -> id.removePrefix("offline:")
             id.startsWith("audiobook:") -> PlaybackEngineBridge.cachedAudiobooks.value
                 .firstOrNull { it.id == id.removePrefix("audiobook:") }
-                ?.let { book -> book.chapters.getOrNull(book.currentChapterIndex)?.uriString ?: book.chapters.firstOrNull()?.uriString }
+                ?.let { book ->
+                    val ch = book.chapters.getOrNull(book.currentChapterIndex) ?: book.chapters.firstOrNull()
+                    return ch?.let { chapterToMediaItem(book, it).buildUpon().setMediaId(id).build() }
+                }
             else -> null
         }
         return uri?.takeIf { it.isNotBlank() }?.let { item.buildUpon().setUri(it).build() }
+    }
+
+    /** Audiobook chapter item; chapters embedded in a single M4B/MP3 are clipped out of that file. */
+    private fun chapterToMediaItem(book: Audiobook, ch: pl.radiodrive.app.model.AudiobookChapter): MediaItem {
+        val builder = MediaItem.Builder()
+            .setMediaId("book:${book.id}:${ch.chapterIndex}")
+            .setUri(ch.fileUri.toUri())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(ch.title)
+                    .setArtist(book.author)
+                    .setAlbumTitle(book.title)
+                    .setIsPlayable(true)
+                    .setIsBrowsable(false)
+                    .build()
+            )
+        ch.clipRange?.let { (start, end) ->
+            builder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(start)
+                    .setEndPositionMs(end)
+                    .build()
+            )
+        }
+        return builder.build()
     }
 
     private fun trackToMediaItem(track: OfflineTrack): MediaItem =

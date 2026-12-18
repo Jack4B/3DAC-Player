@@ -286,7 +286,13 @@ data class AudiobookChapter(
     val durationMs: Long,
     val lastModified: Long = 0L,
     val fileSize: Long = 0L
-)
+) {
+    /** The real file behind this chapter (differs from [uriString] for chapters embedded in one file). */
+    val fileUri: String get() = pl.radiodrive.app.data.EmbeddedChapters.fileUriOf(uriString)
+
+    /** (startMs, endMs) inside [fileUri] for an embedded chapter, null when the chapter is the whole file. */
+    val clipRange: Pair<Long, Long>? get() = pl.radiodrive.app.data.EmbeddedChapters.clipOf(uriString)
+}
 
 data class AudiobookBookmark(
     val id: Long,
