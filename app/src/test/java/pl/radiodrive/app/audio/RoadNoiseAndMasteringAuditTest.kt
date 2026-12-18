@@ -1,5 +1,9 @@
 package pl.radiodrive.app.audio
 
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.audio.AudioSink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -8,6 +12,9 @@ import org.junit.Test
 import pl.radiodrive.app.model.CarCabinProfile
 import pl.radiodrive.app.model.LosslessAuditVerdict
 import pl.radiodrive.app.model.MasteringTelemetrySnapshot
+import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -263,5 +270,118 @@ class RoadNoiseAndMasteringAuditTest {
         assertTrue("Radio stream should show live cutoff ~15 kHz (got ${radioSnap!!.detectedCutoffKhz})",
             radioSnap!!.detectedCutoffKhz in 13.5f..16.5f)
         assertEquals(LosslessAuditVerdict.LOSSY_SOURCE, radioSnap!!.auditVerdict)
+    }
+
+    @Test
+    fun hiResPcmDecoderHandles24BitAndFloatFlacAccurately() {
+        // 24-bit little-endian: +0.5 (0x400000) and -0.5 (0xC00000)
+        val buf24 = ByteBuffer.allocate(6).order(ByteOrder.nativeOrder()).apply {
+            put(0x00.toByte()); put(0x00.toByte()); put(0x40.toByte())
+            put(0x00.toByte()); put(0x00.toByte()); put(0xC0.toByte())
+            flip()
+        }
+        val out24 = DoubleArray(2)
+        HiResPcmDecoder.decodeToDouble(buf24, C.ENCODING_PCM_24BIT, 2, out24)
+        assertEquals(0.5, out24[0], 1e-5)
+        assertEquals(-0.5, out24[1], 1e-5)
+
+        // 32-bit float
+        val bufFloat = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder()).apply {
+            putFloat(0.25f)
+            putFloat(-0.75f)
+            flip()
+        }
+        val outFloat = DoubleArray(2)
+        HiResPcmDecoder.decodeToDouble(bufFloat, C.ENCODING_PCM_FLOAT, 2, outFloat)
+        assertEquals(0.25, outFloat[0], 1e-6)
+        assertEquals(-0.75, outFloat[1], 1e-6)
+    }
+
+    @Test
+    fun hiResAudioSinkIntercepts24BitFlacRunsAuditorAndHandlesBackpressure() {
+        var configuredEncoding = C.ENCODING_INVALID
+        var delegateCalls = 0
+        val receivedBytes = mutableListOf<Int>()
+
+        val fakeDelegate = Proxy.newProxyInstance(
+            AudioSink::class.java.classLoader,
+            arrayOf(AudioSink::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "configure" -> {
+                    val fmt = args!![0] as Format
+                    configuredEncoding = fmt.pcmEncoding
+                    null
+                }
+                "handleBuffer" -> {
+                    delegateCalls++
+                    val buf = args!![0] as ByteBuffer
+                    // Simulate AudioTrack full on first call, then accept on retry
+                    if (delegateCalls == 1) {
+                        false
+                    } else {
+                        receivedBytes.add(buf.remaining())
+                        buf.position(buf.limit())
+                        true
+                    }
+                }
+                else -> when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    else -> null
+                }
+            }
+        } as AudioSink
+
+        val processor = SonoraAudiophileProcessor()
+        var lastTelemetry: MasteringTelemetrySnapshot? = null
+        processor.dspCore.currentStreamIsLosslessCodec = true
+        processor.dspCore.onMasteringTelemetry = { lastTelemetry = it }
+
+        val hiResSink = AudiophileHiResAudioSink(fakeDelegate, processor)
+        val flac24Format = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_24BIT)
+            .setChannelCount(2)
+            .setSampleRate(48_000)
+            .build()
+        hiResSink.configure(flac24Format, 0, null)
+
+        // Downstream DefaultAudioSink must receive PCM_FLOAT (zero 16-bit downsampling!)
+        assertEquals(C.ENCODING_PCM_FLOAT, configuredEncoding)
+
+        // Feed 0.75s of 24-bit stereo broadband FLAC (including 21 kHz energy)
+        val frames = 36_000
+        val flac24Buf = ByteBuffer.allocate(frames * 2 * 3).order(ByteOrder.nativeOrder())
+        for (f in 0 until frames) {
+            val t = f.toDouble() / 48_000.0
+            val s = 0.08 * sin(2.0 * PI * 1800.0 * t) +
+                0.05 * sin(2.0 * PI * 5200.0 * t) +
+                0.02 * sin(2.0 * PI * 17500.0 * t) +
+                0.018 * sin(2.0 * PI * 21200.0 * t)
+            val sample24 = (s * 8388607.0).toInt().coerceIn(-8388608, 8388607)
+            repeat(2) {
+                flac24Buf.put((sample24 and 0xFF).toByte())
+                flac24Buf.put(((sample24 shr 8) and 0xFF).toByte())
+                flac24Buf.put(((sample24 shr 16) and 0xFF).toByte())
+            }
+        }
+        flac24Buf.flip()
+
+        // First call: AudioTrack backpressure returns false -> source buffer position MUST remain 0
+        assertFalse(hiResSink.handleBuffer(flac24Buf, 0L, 1))
+        assertEquals(0, flac24Buf.position())
+        val framesAfterFirstCall = lastTelemetry?.analyzedFrames ?: 0
+
+        // Retry call: succeeds without re-running DSP a second time!
+        assertTrue(hiResSink.handleBuffer(flac24Buf, 0L, 1))
+        assertEquals(flac24Buf.limit(), flac24Buf.position())
+        assertEquals(frames * 2 * 4, receivedBytes.single())
+        assertEquals(framesAfterFirstCall, lastTelemetry?.analyzedFrames ?: -1)
+
+        assertNotNull(lastTelemetry)
+        assertEquals(LosslessAuditVerdict.VERIFIED_LOSSLESS, lastTelemetry!!.auditVerdict)
+        assertTrue("24-bit FLAC cutoff should exceed 19.5 kHz", lastTelemetry!!.detectedCutoffKhz > 19.5f)
     }
 }

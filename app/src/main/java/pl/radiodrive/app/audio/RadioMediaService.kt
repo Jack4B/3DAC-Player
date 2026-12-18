@@ -297,30 +297,32 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
-                return DefaultAudioSink.Builder(context)
+                val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(false)
                     .setAudioProcessors(arrayOf(acousticAnalyzer, radioAudiophileProcessor))
                     .build()
+                return AudiophileHiResAudioSink(delegate, radioAudiophileProcessor)
             }
         }
 
         // Flagship Hi-Res FLAC + Audiobook RenderersFactory:
-        // - Uses AudiophileAudioProcessorChain placing SilenceSkipping & Sonic BEFORE SonoraAudiophileProcessor
-        //   so Audiobook speed (0.6x..2.5x) & Skip Silence work 100% cleanly on PCM_16BIT without exceptions!
-        // - Forces 32-bit Float PCM output for stereo CD/Hi-Res FLAC (24-bit/44.1..192kHz) and 16-bit PCM
-        //   for mono/low-rate audiobooks (22/24/32kHz M4B/MP3) for universal OEM AudioTrack compatibility.
+        // - AudiophileHiResAudioSink intercepts 24-bit/32-bit/Float FLAC directly (bypassing Media3's
+        //   DefaultAudioSink audioProcessorChain skip!) so 64-bit DSP + Live FLAC Auditor ALWAYS run
+        //   with ZERO 16-bit truncation!
+        // - AudiophileAudioProcessorChain handles 16-bit PCM (MP3/AAC/16-bit FLAC/Audiobooks with speed & skip-silence).
         val localAudiophileRenderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
-                return DefaultAudioSink.Builder(context)
+                val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(false)
                     .setAudioProcessorChain(AudiophileAudioProcessorChain(audiophileProcessor))
                     .build()
+                return AudiophileHiResAudioSink(delegate, audiophileProcessor)
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
