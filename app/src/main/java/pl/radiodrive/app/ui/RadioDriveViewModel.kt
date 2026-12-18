@@ -1243,6 +1243,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Handles MEDIA_PLAY_FROM_SEARCH ("Ok Google, zagraj X w 3DAC Player") on the phone. */
+    fun resumePlayback() = ensureServiceCommand { it.resumePlayback() }
+    fun playLastStation() = ensureServiceCommand { it.playLastStation() }
+    fun resumeLatestAudiobook() = ensureServiceCommand { it.resumeLatestAudiobook() }
+
     fun playFromSearch(query: String) {
         ensureServiceCommand { it.playFromSearch(query) }
     }

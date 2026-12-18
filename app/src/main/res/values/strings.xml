@@ -7,4 +7,13 @@
     <string name="widget_next">Następny</string>
     <string name="widget_play">Odtwarzaj</string>
     <string name="widget_pause">Pauza</string>
+    <string name="tile_subtitle_idle">Wznów odtwarzanie</string>
+    <string name="shortcut_resume">Wznów</string>
+    <string name="shortcut_resume_long">Wznów ostatnie odtwarzanie</string>
+    <string name="shortcut_radio">Radio</string>
+    <string name="shortcut_radio_long">Ostatnia stacja radiowa</string>
+    <string name="shortcut_audiobook">Audiobook</string>
+    <string name="shortcut_audiobook_long">Wznów audiobooka</string>
+    <string name="shortcut_car">Tryb auta</string>
+    <string name="shortcut_car_long">Otwórz tryb auta</string>
 </resources>

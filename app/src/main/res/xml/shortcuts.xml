@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_resume"
+        android:shortcutId="resume"
+        android:shortcutLongLabel="@string/shortcut_resume_long"
+        android:shortcutShortLabel="@string/shortcut_resume">
+        <intent
+            android:action="pl.radiodrive.app.action.RESUME"
+            android:targetClass="pl.radiodrive.app.MainActivity"
+            android:targetPackage="pl.radiodrive.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_radio"
+        android:shortcutId="radio"
+        android:shortcutLongLabel="@string/shortcut_radio_long"
+        android:shortcutShortLabel="@string/shortcut_radio">
+        <intent
+            android:action="pl.radiodrive.app.action.PLAY_RADIO"
+            android:targetClass="pl.radiodrive.app.MainActivity"
+            android:targetPackage="pl.radiodrive.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_book"
+        android:shortcutId="audiobook"
+        android:shortcutLongLabel="@string/shortcut_audiobook_long"
+        android:shortcutShortLabel="@string/shortcut_audiobook">
+        <intent
+            android:action="pl.radiodrive.app.action.RESUME_AUDIOBOOK"
+            android:targetClass="pl.radiodrive.app.MainActivity"
+            android:targetPackage="pl.radiodrive.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_car"
+        android:shortcutId="car_mode"
+        android:shortcutLongLabel="@string/shortcut_car_long"
+        android:shortcutShortLabel="@string/shortcut_car">
+        <intent
+            android:action="pl.radiodrive.app.action.CAR_MODE"
+            android:targetClass="pl.radiodrive.app.MainActivity"
+            android:targetPackage="pl.radiodrive.app" />
+    </shortcut>
+</shortcuts>

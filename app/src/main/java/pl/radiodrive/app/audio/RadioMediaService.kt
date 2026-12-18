@@ -60,6 +60,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -1105,6 +1106,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 .distinctUntilChanged()
                 .collect { state ->
                     pl.radiodrive.app.widget.PlayerWidgetProvider.update(applicationContext, state)
+                    pl.radiodrive.app.widget.PlaybackTileService.requestRefresh(applicationContext)
                 }
         }
     }
@@ -1923,6 +1925,83 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         startPlaybackForMediaId(best.mediaId)
     }
 
+    override fun resumePlayback() {
+        if (radioPlayer.isPlaying || localPlayer.isPlaying) return
+        val snap = PlaybackEngineBridge.snapshot.value
+        val hasLoadedState = when (snap.activeSource) {
+            PlaybackSource.RADIO -> radioPlayer.mediaItemCount > 0 || currentStation != null
+            else -> localPlayer.mediaItemCount > 0
+        }
+        if (hasRestoredLastSession || hasLoadedState) {
+            togglePlayPause()
+            return
+        }
+        serviceScope.launch {
+            val session = app.preferencesRepository.lastSessionFlow.first()
+            when (session?.source) {
+                PlaybackSource.OFFLINE -> {
+                    val folders = withTimeoutOrNull(5_000L) {
+                        PlaybackEngineBridge.cachedFolders.first { it.isNotEmpty() }
+                    }.orEmpty()
+                    val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+                    val target = allTracks.firstOrNull { it.uriString == session.trackUri }
+                    if (target == null) {
+                        playLastStation()
+                        return@launch
+                    }
+                    val folderTracks = folders.firstOrNull { it.uriString == target.folderUriString }?.tracks.orEmpty()
+                    val queue = folderTracks.ifEmpty { listOf(target) }
+                    val idx = queue.indexOfFirst { it.uriString == target.uriString }.coerceAtLeast(0)
+                    val title = session.queueTitle.ifBlank { target.album.ifBlank { target.folderName } }
+                    playOfflineQueue(title, queue, idx)
+                    if (session.positionMs > 0L) localPlayer.seekTo(idx, session.positionMs)
+                }
+                PlaybackSource.AUDIOBOOK -> {
+                    val books = withTimeoutOrNull(5_000L) {
+                        PlaybackEngineBridge.cachedAudiobooks.first { it.isNotEmpty() }
+                    }.orEmpty()
+                    val book = books.firstOrNull { it.id == session.audiobookId && it.chapters.isNotEmpty() }
+                    if (book != null) playAudiobook(book) else resumeLatestAudiobook()
+                }
+                else -> playLastStation()
+            }
+        }
+    }
+
+    override fun playLastStation() {
+        serviceScope.launch {
+            val lastId = app.preferencesRepository.lastSessionFlow.first()?.stationId.orEmpty()
+            val station = currentStation
+                ?: resolvedStations.firstOrNull { it.id == lastId }
+                ?: resolvedStations.firstOrNull { it.id == currentSettings.defaultStationId }
+                ?: resolvedStations.firstOrNull()
+                ?: return@launch
+            playStation(station)
+        }
+    }
+
+    override fun resumeLatestAudiobook() {
+        serviceScope.launch {
+            val current = currentAudiobook
+            if (current != null && current.chapters.isNotEmpty()) {
+                if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+                    if (!localPlayer.isPlaying) togglePlayPause()
+                } else {
+                    playAudiobook(current)
+                }
+                return@launch
+            }
+            val books = withTimeoutOrNull(5_000L) {
+                PlaybackEngineBridge.cachedAudiobooks.first { it.isNotEmpty() }
+            }.orEmpty()
+            val book = books
+                .filter { it.chapters.isNotEmpty() && !it.isCompleted && it.lastPlayedAtMs > 0L }
+                .maxByOrNull { it.lastPlayedAtMs }
+                ?: return@launch
+            playAudiobook(book)
+        }
+    }
+
     override fun togglePlayPause() {
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
@@ -2294,6 +2373,21 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 else -> emptyList()
             }
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+        }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // "Play" pressed on a car head unit / headset / system media controls while nothing is
+            // loaded (e.g. after the app was killed). Our own engine restores the full session
+            // (queue, audiobook state, DSP, the right player). We deliberately do not hand items to
+            // Media3: it would set them on whichever player the session currently wraps and race
+            // with that restore. Media3 then only calls play() on the still-empty player (no-op).
+            mainHandler.post { resumePlayback() }
+            return Futures.immediateFailedFuture(
+                UnsupportedOperationException("Playback resumption is handled by RadioMediaService")
+            )
         }
 
         override fun onAddMediaItems(

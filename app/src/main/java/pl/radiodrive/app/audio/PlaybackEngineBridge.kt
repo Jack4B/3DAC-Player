@@ -68,6 +68,12 @@ interface ServiceCommandReceiver {
     fun togglePlayPause()
     /** Voice/Assistant search ("play X"): plays the best library match, or resumes on no match. */
     fun playFromSearch(query: String)
+    /** Resumes the last session (restored state, or the persisted one if nothing is loaded yet). */
+    fun resumePlayback()
+    /** Plays the current / last / default radio station. */
+    fun playLastStation()
+    /** Resumes the current or most recently played unfinished audiobook. */
+    fun resumeLatestAudiobook()
     fun skipNext()
     fun skipPrevious()
     fun seekTo(positionMs: Long)

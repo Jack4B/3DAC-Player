@@ -66,20 +66,29 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleVoiceSearchIntent(intent)
+        handleLaunchIntent(intent)
     }
 
-    private fun handleVoiceSearchIntent(intent: Intent?) {
-        if (intent?.action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
-        val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty()
-        viewModel.playFromSearch(query)
+    /** Voice search, launcher shortcuts and the Quick Settings tile all arrive here. */
+    private fun handleLaunchIntent(intent: Intent?) {
+        when (intent?.action) {
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ->
+                viewModel.playFromSearch(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
+            LaunchActions.RESUME -> viewModel.resumePlayback()
+            LaunchActions.PLAY_RADIO -> viewModel.playLastStation()
+            LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
+            LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
+            else -> return
+        }
+        // Consume the action so a configuration change / process restore does not replay it.
+        intent.action = Intent.ACTION_MAIN
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
-        if (savedInstanceState == null) handleVoiceSearchIntent(intent)
+        if (savedInstanceState == null) handleLaunchIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
