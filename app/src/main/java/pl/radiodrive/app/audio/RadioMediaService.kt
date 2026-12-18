@@ -565,7 +565,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             a.tubeWarmthPercent != b.tubeWarmthPercent ||
             a.carCompressorEnabled != b.carCompressorEnabled ||
             a.limiterEnabled != b.limiterEnabled ||
-            a.psychoacousticContourEnabled != b.psychoacousticContourEnabled
+            a.psychoacousticContourEnabled != b.psychoacousticContourEnabled ||
+            a.replayGainMode != b.replayGainMode ||
+            a.replayGainPreampDb != b.replayGainPreampDb
 
     private fun buildDeviceProfileFromSettings(key: String, label: String, s: AppSettings) =
         DeviceAudioProfile(
@@ -1009,7 +1011,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 roadSubBassBoostDb = roadComp.subBassBoostDb,
                 roadVocalPresenceBoostDb = roadComp.vocalPresenceBoostDb,
                 roadAirDetailBoostDb = roadComp.airDetailBoostDb,
-                truePeakLimiterEnabled = currentSettings.limiterEnabled
+                truePeakLimiterEnabled = currentSettings.limiterEnabled,
+                replayGainDb = if (isAudiobook) 0.0 else currentReplayGainDb()
             )
         )
 
@@ -1109,6 +1112,39 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     pl.radiodrive.app.widget.PlaybackTileService.requestRefresh(applicationContext)
                 }
         }
+    }
+
+    /** ReplayGain / R128 tags of the currently playing local track. */
+    private var currentReplayGainInfo = ReplayGainInfo()
+
+    private fun currentReplayGainDb(): Double = ReplayGain.computeGainDb(
+        info = currentReplayGainInfo,
+        mode = currentSettings.replayGainMode,
+        preampDb = currentSettings.replayGainPreampDb.toDouble()
+    )
+
+    private fun readReplayGain(tracks: Tracks): ReplayGainInfo {
+        val tags = mutableListOf<Pair<String, String>>()
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until group.length) {
+                if (!group.isTrackSelected(i)) continue
+                val metadata = group.getTrackFormat(i).metadata ?: continue
+                for (j in 0 until metadata.length()) {
+                    when (val entry = metadata.get(j)) {
+                        is androidx.media3.extractor.metadata.flac.VorbisComment -> tags += entry.key to entry.value
+                        is androidx.media3.extractor.metadata.id3.TextInformationFrame ->
+                            if (entry.description != null) tags += entry.description!! to entry.values.firstOrNull().orEmpty()
+                        is androidx.media3.extractor.metadata.id3.InternalFrame -> tags += entry.description to entry.text
+                        is androidx.media3.container.MdtaMetadataEntry ->
+                            if (entry.typeIndicator == androidx.media3.container.MdtaMetadataEntry.TYPE_INDICATOR_STRING) {
+                                tags += entry.key to String(entry.value, Charsets.UTF_8)
+                            }
+                    }
+                }
+            }
+        }
+        return ReplayGain.parse(tags)
     }
 
     /** Listening time accumulated since the last flush, keyed by ListeningStats.sourceKey(). */
@@ -1311,6 +1347,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         override fun onTracksChanged(tracks: Tracks) {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+            val rg = if (src == PlaybackSource.OFFLINE) readReplayGain(tracks) else ReplayGainInfo()
+            if (rg != currentReplayGainInfo) {
+                currentReplayGainInfo = rg
+                applyEffectiveDspForActiveSource()
+            }
             val badge = extractAudioFormatBadge(tracks)
             val currentTrack = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
             audiophileProcessor.dspCore.currentStreamIsLosslessCodec =

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.audio.ReplayGainMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -99,6 +100,8 @@ fun EqualizerSheet(
     onChangeSimulatedSpeedKmh: (Int) -> Unit = {},
     onChangeStereoWidth: (Int) -> Unit = {},
     onToggleCrossfeed: (Boolean) -> Unit = {},
+    onSelectReplayGainMode: (ReplayGainMode) -> Unit = {},
+    onChangeReplayGainPreamp: (Int) -> Unit = {},
     onChangeTubeWarmth: (Int) -> Unit = {},
     onToggleCarCompressor: (Boolean) -> Unit = {},
     onToggleLimiter: (Boolean) -> Unit = {},
@@ -431,6 +434,42 @@ fun EqualizerSheet(
                             enabled = !pureDirect,
                             onCheckedChange = onTogglePsychoacousticContour
                         )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                        // ReplayGain / EBU R128 loudness normalisation (local music)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Wyrównanie głośności (ReplayGain / R128)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = if (pureDirect) "Niedostępne w trybie Bit-Perfect (sygnał bez zmian)."
+                                else "Czyta tagi ReplayGain i R128 z plików FLAC/MP3/M4A/Opus. „Album” zachowuje różnice głośności między utworami płyty. Ochrona przed przesterowaniem według wartości szczytowej.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReplayGainMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = settings.replayGainMode == mode,
+                                        enabled = !pureDirect,
+                                        onClick = { onSelectReplayGainMode(mode) },
+                                        label = { Text(mode.labelPl) }
+                                    )
+                                }
+                            }
+                            if (settings.replayGainMode != ReplayGainMode.OFF) {
+                                Text("Przedwzmacniacz", style = MaterialTheme.typography.labelLarge)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(-3, 0, 3, 6).forEach { db ->
+                                        FilterChip(
+                                            selected = settings.replayGainPreampDb == db,
+                                            enabled = !pureDirect,
+                                            onClick = { onChangeReplayGainPreamp(db) },
+                                            label = { Text(if (db > 0) "+$db dB" else "$db dB") }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

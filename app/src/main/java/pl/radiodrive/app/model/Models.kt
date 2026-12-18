@@ -451,6 +451,8 @@ data class AppSettings(
     val carCompressorEnabled: Boolean = false,
     val limiterEnabled: Boolean = true,
     val crossfadeSeconds: Int = 0,
+    val replayGainMode: pl.radiodrive.app.audio.ReplayGainMode = pl.radiodrive.app.audio.ReplayGainMode.OFF,
+    val replayGainPreampDb: Int = 0,
     val eqPreset: EqPreset = EqPreset.CAR,
     val eqBandGainsDb: List<Float> = EqPreset.CAR.bandGainsDb,
     val bassBoostStrength: Int = EqPreset.CAR.defaultBassBoost,

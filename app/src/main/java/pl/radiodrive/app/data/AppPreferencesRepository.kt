@@ -83,6 +83,8 @@ class AppPreferencesRepository(private val context: Context) {
         val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_csv")
         val BASS_BOOST = intPreferencesKey("bass_boost_strength")
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
+        val REPLAY_GAIN_MODE = stringPreferencesKey("replay_gain_mode")
+        val REPLAY_GAIN_PREAMP_DB = intPreferencesKey("replay_gain_preamp_db")
 
         // Session Resume
         val RESUME_LAST_SESSION = booleanPreferencesKey("resume_last_session_on_start")
@@ -173,6 +175,10 @@ class AppPreferencesRepository(private val context: Context) {
             repeatMode = prefs[Keys.REPEAT_MODE]
                 ?.let { runCatching { RepeatModeOption.valueOf(it) }.getOrNull() }
                 ?: RepeatModeOption.OFF,
+            replayGainMode = prefs[Keys.REPLAY_GAIN_MODE]
+                ?.let { runCatching { pl.radiodrive.app.audio.ReplayGainMode.valueOf(it) }.getOrNull() }
+                ?: pl.radiodrive.app.audio.ReplayGainMode.OFF,
+            replayGainPreampDb = (prefs[Keys.REPLAY_GAIN_PREAMP_DB] ?: 0).coerceIn(-6, 6),
             carModeKeepScreenOn = prefs[Keys.CAR_MODE_KEEP_SCREEN_ON] ?: true,
             carNightDimmer = prefs[Keys.CAR_NIGHT_DIMMER] ?: false,
             autoParkingBookmarkEnabled = prefs[Keys.AUTO_PARKING_BOOKMARK] ?: true,
@@ -358,6 +364,14 @@ class AppPreferencesRepository(private val context: Context) {
 
     suspend fun setStereoWidthPercent(percent: Int) {
         context.radioDriveDataStore.edit { it[Keys.STEREO_WIDTH_PERCENT] = percent.coerceIn(60, 160) }
+    }
+
+    suspend fun setReplayGainMode(mode: pl.radiodrive.app.audio.ReplayGainMode) {
+        context.radioDriveDataStore.edit { it[Keys.REPLAY_GAIN_MODE] = mode.name }
+    }
+
+    suspend fun setReplayGainPreampDb(db: Int) {
+        context.radioDriveDataStore.edit { it[Keys.REPLAY_GAIN_PREAMP_DB] = db.coerceIn(-6, 6) }
     }
 
     suspend fun setCrossfeedEnabled(enabled: Boolean) {

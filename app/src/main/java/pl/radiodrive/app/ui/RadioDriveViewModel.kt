@@ -948,6 +948,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun setResumeLastSessionOnStart(enabled: Boolean) { viewModelScope.launch { prefs.setResumeLastSessionOnStart(enabled) } }
     fun setAutoPlayOnStartup(enabled: Boolean) { viewModelScope.launch { prefs.setAutoPlayOnStartup(enabled) } }
     fun setStereoWidthPercent(percent: Int) { viewModelScope.launch { prefs.setStereoWidthPercent(percent) } }
+    fun setReplayGainMode(mode: pl.radiodrive.app.audio.ReplayGainMode) { viewModelScope.launch { prefs.setReplayGainMode(mode) } }
+    fun setReplayGainPreampDb(db: Int) { viewModelScope.launch { prefs.setReplayGainPreampDb(db) } }
     fun setCrossfeedEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setCrossfeedEnabled(enabled) } }
     fun setTubeWarmthPercent(percent: Int) { viewModelScope.launch { prefs.setTubeWarmthPercent(percent) } }
     fun cycleAbLoop() = ensureServiceCommand { it.cycleAbLoop() }

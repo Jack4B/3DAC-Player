@@ -792,6 +792,8 @@ class MainActivity : ComponentActivity() {
                         onChangeSimulatedSpeedKmh = viewModel::setSimulatedSpeedKmh,
                         onChangeStereoWidth = viewModel::setStereoWidthPercent,
                         onToggleCrossfeed = viewModel::setCrossfeedEnabled,
+                        onSelectReplayGainMode = viewModel::setReplayGainMode,
+                        onChangeReplayGainPreamp = viewModel::setReplayGainPreampDb,
                         onChangeTubeWarmth = viewModel::setTubeWarmthPercent,
                         onToggleCarCompressor = viewModel::setCarCompressorEnabled,
                         onToggleLimiter = viewModel::setLimiterEnabled,

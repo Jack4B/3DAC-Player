@@ -47,10 +47,12 @@ data class AudiophileDspConfig(
     val roadSubBassBoostDb: Double = 0.0,              // GPS Speed-Adaptive 62 Hz road-noise recovery
     val roadVocalPresenceBoostDb: Double = 0.0,        // GPS Speed-Adaptive 2.8 kHz vocal clarity
     val roadAirDetailBoostDb: Double = 0.0,            // GPS Speed-Adaptive 10 kHz wind-hiss detail recovery
-    val truePeakLimiterEnabled: Boolean = true
+    val truePeakLimiterEnabled: Boolean = true,
+    val replayGainDb: Double = 0.0                     // ReplayGain / R128 normalisation (per track)
 ) {
     fun hasAnyActiveProcessing(): Boolean {
         if (bitPerfectDirect) return false
+        if (abs(replayGainDb) >= 0.05) return true
         if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
         if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
         if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
@@ -77,7 +79,8 @@ data class AudiophileDspConfig(
             abs(roadSubBassBoostDb - other.roadSubBassBoostDb) < 0.05 &&
             abs(roadVocalPresenceBoostDb - other.roadVocalPresenceBoostDb) < 0.05 &&
             abs(roadAirDetailBoostDb - other.roadAirDetailBoostDb) < 0.05 &&
-            truePeakLimiterEnabled == other.truePeakLimiterEnabled
+            truePeakLimiterEnabled == other.truePeakLimiterEnabled &&
+            abs(replayGainDb - other.replayGainDb) < 0.01
     }
 
     override fun hashCode(): Int {
@@ -95,6 +98,7 @@ data class AudiophileDspConfig(
         r = 31 * r + (roadVocalPresenceBoostDb * 20).toInt()
         r = 31 * r + (roadAirDetailBoostDb * 20).toInt()
         r = 31 * r + truePeakLimiterEnabled.hashCode()
+        r = 31 * r + (replayGainDb * 100).toInt()
         return r
     }
 }
@@ -428,7 +432,8 @@ class SonoraAudiophileDspCore {
 
         val headroom = computeAutoHeadroomDb(cfg)
         activeHeadroomDb = headroom
-        preAmpGainLinear = 10.0.pow(headroom / 20.0)
+        // ReplayGain is folded into the pre-amp; boosts are caught by the true-peak limiter.
+        preAmpGainLinear = 10.0.pow((headroom + cfg.replayGainDb) / 20.0)
     }
 
     fun processStereoFrames(interleaved: DoubleArray, frameCount: Int) {
