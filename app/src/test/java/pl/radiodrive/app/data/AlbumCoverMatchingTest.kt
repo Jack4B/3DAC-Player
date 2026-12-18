@@ -146,4 +146,47 @@ class AlbumCoverMatchingTest {
         assertFalse(pinkFloyd.isCollection)
         assertEquals(2, pinkFloyd.trackCount)
     }
+
+    @Test
+    fun peelsMultiSuffixId3TagsLikeCd1YearAndGroupsIntoSingleChronologicalBoxset() {
+        fun mkTrack(uri: String, title: String, artist: String, albumTag: String) =
+            OfflineTrack(
+                uriString = uri,
+                title = title,
+                artist = artist,
+                album = albumTag,
+                folderUriString = "content://root/music",
+                folderName = "Muzyka",
+                subFolderName = "",
+                durationMs = 220_000L
+            )
+
+        // Exact real-world ID3 album tags from user's MP3s (including mixed Polish diacritics & CD10)
+        val tracks = listOf(
+            mkTrack("a1", "I'll Find My Way Home", "Jon Anderson & Vangelis", "Skladanka 25 lat listy przebojow Trojki CD1 1982"),
+            mkTrack("a2", "Autobiografia", "Perfect", "Skladanka 25 lat listy przebojow Trojki CD1 1982"),
+            mkTrack("b1", "Kocham Cię jak Irlandię", "Kobranocka", "Składanka 25 lat listy przebojów Trójki CD10 1991"),
+            mkTrack("b2", "Losing My Religion", "R.E.M.", "Składanka 25 lat listy przebojów Trójki CD10 1991"),
+            mkTrack("c1", "Szklana pogoda", "Lombard", "Skladanka 25 lat listy przebojow Trojki CD2 1983"),
+            mkTrack("c2", "Billie Jean", "Michael Jackson", "Skladanka 25 lat listy przebojow Trojki CD2 1983"),
+            // Multi-disc album (CD 1/2 + CD 2/2)
+            mkTrack("w1", "In The Flesh?", "Pink Floyd", "The Wall (CD 1/2)"),
+            mkTrack("w2", "Another Brick in the Wall", "Pink Floyd", "The Wall (CD 1/2)"),
+            mkTrack("w3", "Hey You", "Pink Floyd", "The Wall (CD 2/2)"),
+            mkTrack("w4", "Comfortably Numb", "Pink Floyd", "The Wall (CD 2/2)")
+        )
+
+        val groups = OfflineLibraryOrganizer.groupByAlbums(tracks, OfflineSortOrder.NAME_ASC)
+        assertEquals(2, groups.size)
+
+        val trojka = groups.first { it.title.contains("25 lat", ignoreCase = true) }
+        assertTrue(trojka.isCollection)
+        // Prefers the clean Polish diacritics variant as series display title
+        assertEquals("Składanka 25 lat listy przebojów Trójki", trojka.title)
+        assertEquals(listOf("1982 · CD1", "1983 · CD2", "1991 · CD10"), trojka.subGroups.map { it.title })
+
+        val wall = groups.first { it.title == "The Wall" }
+        assertTrue(wall.isCollection)
+        assertEquals(listOf("CD 1/2", "CD 2/2"), wall.subGroups.map { it.title })
+    }
 }
