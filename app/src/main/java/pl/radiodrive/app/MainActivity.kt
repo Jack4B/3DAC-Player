@@ -311,6 +311,8 @@ class MainActivity : ComponentActivity() {
                         onOpenAudiobookOptions = { book -> optionsAudiobookId = book.id },
                         onRequestDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
                         onRequestDeleteGroup = { group -> optionsAlbumGroup = group },
+                        onPlayTracksNext = viewModel::playTracksNext,
+                        onAddTracksToQueue = viewModel::addTracksToQueue,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipNext,
                         onSkipPrevious = viewModel::skipPrevious,
@@ -395,6 +397,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenAlbumOptions = { grp -> optionsAlbumGroup = grp },
                                 onDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
+                                onPlayTracksNext = viewModel::playTracksNext,
+                                onAddTracksToQueue = viewModel::addTracksToQueue,
                                 onDeleteGroup = { grp -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(grp) },
                                 onExpandPlayer = { isPlayerExpanded = true }
                             )
@@ -689,7 +693,9 @@ class MainActivity : ComponentActivity() {
                             galleryCoverPicker.launch("image/*")
                         },
                         onClearCover = { viewModel.clearAlbumCover(group) },
-                        onDeleteGroup = { pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) }
+                        onDeleteGroup = { pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) },
+                        onPlayNext = { viewModel.playTracksNext(group.tracks) },
+                        onAddToQueue = { viewModel.addTracksToQueue(group.tracks) }
                     )
                 }
 

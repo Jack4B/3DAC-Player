@@ -45,6 +45,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
@@ -65,6 +67,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -197,6 +200,8 @@ fun MainScreen(
     onOpenAudiobookOptions: (Audiobook) -> Unit,
     onRequestDeleteTrack: (OfflineTrack) -> Unit = {},
     onRequestDeleteGroup: (OfflineGroup) -> Unit = {},
+    onPlayTracksNext: (List<OfflineTrack>) -> Unit = {},
+    onAddTracksToQueue: (List<OfflineTrack>) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -1191,6 +1196,8 @@ fun MainScreen(
                                         onPlayTrack = { idx -> onPlayFolder(folder, idx) },
                                         onToggleFavoriteTrack = onToggleFavoriteTrack,
                                         onDeleteTrack = onRequestDeleteTrack,
+                                        onPlayNext = { onPlayTracksNext(listOf(it)) },
+                                        onAddToQueue = { onAddTracksToQueue(listOf(it)) },
                                         onRemoveFolder = { pendingRemoveFolder = Triple(folder.uriString, folder.displayName, false) }
                                     )
                                 }
@@ -1219,6 +1226,8 @@ fun MainScreen(
                                             isFavorite = true,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                                             onDelete = { onRequestDeleteTrack(track) },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
                                             onClick = { onPlayQueue("Ulubione utwory", favoriteTracks, idx) }
                                         )
                                     }
@@ -1248,6 +1257,8 @@ fun MainScreen(
                                             isFavorite = track.uriString in state.settings.favoriteTrackUris,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                                             onDelete = { onRequestDeleteTrack(track) },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
                                             onClick = { onPlayQueue("Single", singleTracks, idx) }
                                         )
                                     }
@@ -1277,6 +1288,8 @@ fun MainScreen(
                                             isFavorite = track.uriString in state.settings.favoriteTrackUris,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                                             onDelete = { onRequestDeleteTrack(track) },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
                                             onClick = { onPlayQueue("Wszystkie utwory", sortedAllTracks, idx) }
                                         )
                                     }
@@ -2715,8 +2728,11 @@ private fun TrackListItemCard(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -2781,16 +2797,59 @@ private fun TrackListItemCard(
                     modifier = Modifier.size(18.dp)
                 )
             }
-            if (onDelete != null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Usuń utwór",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+            if (onDelete != null || onPlayNext != null || onAddToQueue != null) {
+                Box {
+                    IconButton(onClick = { showMenu = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Więcej opcji utworu",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    TrackActionsMenu(
+                        expanded = showMenu,
+                        onDismiss = { showMenu = false },
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onDelete = onDelete
                     )
                 }
             }
+        }
+    }
+}
+
+/** Shared per-track overflow menu: play next / add to queue / delete. */
+@Composable
+internal fun TrackActionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onPlayNext: (() -> Unit)?,
+    onAddToQueue: (() -> Unit)?,
+    onDelete: (() -> Unit)?
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (onPlayNext != null) {
+            DropdownMenuItem(
+                text = { Text("Zagraj następne") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
+                onClick = { onDismiss(); onPlayNext() }
+            )
+        }
+        if (onAddToQueue != null) {
+            DropdownMenuItem(
+                text = { Text("Dodaj do kolejki") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                onClick = { onDismiss(); onAddToQueue() }
+            )
+        }
+        if (onDelete != null) {
+            DropdownMenuItem(
+                text = { Text("Usuń…") },
+                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                onClick = { onDismiss(); onDelete() }
+            )
         }
     }
 }
@@ -2913,6 +2972,8 @@ private fun FolderRowCard(
     onPlayTrack: (Int) -> Unit,
     onToggleFavoriteTrack: (String) -> Unit,
     onDeleteTrack: (OfflineTrack) -> Unit = {},
+    onPlayNext: (OfflineTrack) -> Unit = {},
+    onAddToQueue: (OfflineTrack) -> Unit = {},
     onRemoveFolder: () -> Unit
 ) {
     val totalDur = remember(folder.tracks) { folder.tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
@@ -2971,6 +3032,8 @@ private fun FolderRowCard(
                             isFavorite = track.uriString in favoriteTrackUris,
                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                             onDelete = { onDeleteTrack(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) },
                             onClick = { onPlayTrack(idx) }
                         )
                     }

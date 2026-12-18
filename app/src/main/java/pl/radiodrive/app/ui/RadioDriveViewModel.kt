@@ -210,7 +210,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             title = title,
             album = track.album,
             durationMs = track.durationMs,
-            canSeek = canSeek || isCurrentlyPlayingTrack
+            canSeek = canSeek || isCurrentlyPlayingTrack,
+            localTrackUri = track.uriString
         )
     }
 
@@ -233,7 +234,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         title: String,
         album: String,
         durationMs: Long,
-        canSeek: Boolean
+        canSeek: Boolean,
+        localTrackUri: String? = null
     ) {
         _lyricsState.value = LyricsUiState(
             isOpen = true,
@@ -250,7 +252,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 rawTitle = title,
                 rawArtist = artist,
                 albumName = album,
-                durationMs = durationMs
+                durationMs = durationMs,
+                localTrackUri = localTrackUri
             )
             _lyricsState.value = _lyricsState.value.copy(
                 isLoading = false,
@@ -446,7 +449,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                                 rawTitle = track.title,
                                 rawArtist = track.artist,
                                 albumName = track.album,
-                                durationMs = track.durationMs
+                                durationMs = track.durationMs,
+                                localTrackUri = track.uriString
                             )
                             if (lastAutoLyricsTrackUri == track.uriString) {
                                 _inlineSyncedLyrics.value = res?.syncedLines.orEmpty()
@@ -1010,6 +1014,18 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun jumpToQueueIndex(index: Int) = ensureServiceCommand { it.jumpToQueueIndex(index) }
+
+    fun playTracksNext(tracks: List<OfflineTrack>) {
+        if (tracks.isEmpty()) return
+        ensureServiceCommand { it.enqueueTracks(tracks, playNext = true) }
+        _userFeedback.value = if (tracks.size == 1) "Zagra jako następny: ${tracks.first().title}" else "Zagra jako następne: ${tracks.size} utw."
+    }
+
+    fun addTracksToQueue(tracks: List<OfflineTrack>) {
+        if (tracks.isEmpty()) return
+        ensureServiceCommand { it.enqueueTracks(tracks, playNext = false) }
+        _userFeedback.value = if (tracks.size == 1) "Dodano do kolejki: ${tracks.first().title}" else "Dodano do kolejki: ${tracks.size} utw."
+    }
     fun clearRadioHistory() { PlaybackEngineBridge.clearRadioHistory() }
     fun setBluetoothAutoPlay(enabled: Boolean) { viewModelScope.launch { prefs.setBluetoothAutoPlay(enabled) } }
     fun setAdSkipEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAdSkipEnabled(enabled) } }

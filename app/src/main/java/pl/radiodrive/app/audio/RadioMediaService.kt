@@ -1594,6 +1594,31 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    override fun enqueueTracks(tracks: List<OfflineTrack>, playNext: Boolean) {
+        if (tracks.isEmpty()) return
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src != PlaybackSource.OFFLINE || localPlayer.mediaItemCount == 0 || currentOfflineQueue.isEmpty()) {
+            // Nothing playing from the library yet: start a fresh queue with these tracks
+            playOfflineQueue(if (tracks.size == 1) tracks.first().title else "Kolejka", tracks, 0)
+            return
+        }
+        val insertAt = if (playNext) {
+            (localPlayer.currentMediaItemIndex + 1).coerceIn(0, localPlayer.mediaItemCount)
+        } else {
+            localPlayer.mediaItemCount
+        }
+        localPlayer.addMediaItems(insertAt, tracks.map { trackToMediaItem(it) })
+        // currentOfflineQueue mirrors the player's playlist indices (also with shuffle on)
+        currentOfflineQueue = currentOfflineQueue.toMutableList().apply {
+            addAll(insertAt.coerceAtMost(size), tracks)
+        }
+        val curIdx = localPlayer.currentMediaItemIndex.coerceAtLeast(0)
+        PlaybackEngineBridge.updateSnapshot {
+            it.copy(currentQueueTracks = currentOfflineQueue, currentQueueIndex = curIdx)
+        }
+        persistLastSessionSnapshot(force = true)
+    }
+
     override fun setRepeatMode(mode: RepeatModeOption) {
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
             localPlayer.repeatMode = mapRepeatMode(mode)

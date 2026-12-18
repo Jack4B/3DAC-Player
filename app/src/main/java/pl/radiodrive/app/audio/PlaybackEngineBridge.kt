@@ -52,6 +52,8 @@ interface ServiceCommandReceiver {
     fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int = 0)
     fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0)
     fun jumpToQueueIndex(index: Int)
+    /** Inserts tracks right after the current one ([playNext]) or at the end of the offline queue. */
+    fun enqueueTracks(tracks: List<OfflineTrack>, playNext: Boolean)
     fun playAudiobook(
         audiobook: Audiobook,
         chapterIndex: Int = audiobook.currentChapterIndex,
