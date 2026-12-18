@@ -143,9 +143,9 @@ fun AnimatedAudioBars(
 fun GlassActionPill(
     label: String,
     icon: ImageVector,
-    highlighted: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val containerColor = when {

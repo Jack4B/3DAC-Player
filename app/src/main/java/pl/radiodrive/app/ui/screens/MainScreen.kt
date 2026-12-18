@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -375,6 +376,9 @@ fun MainScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // Insets are handled by the content itself (edge-to-edge glass UI); with no Scaffold bars
+        // the inner padding is therefore zero, but it is still applied for correctness.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             // Lift snackbars above the custom floating mini-player / bottom nav, which are drawn
             // inside the content (not as Scaffold bars) and would otherwise be covered.
@@ -386,7 +390,7 @@ fun MainScreen(
             }
             SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = snackbarLift))
         }
-    ) { _ ->
+    ) { scaffoldPadding ->
         val mainContentBody: @Composable (Modifier) -> Unit = { containerModifier ->
             Box(modifier = containerModifier) {
                 if (isLandscape && selectedTab == MainTab.HOME) {
@@ -1619,7 +1623,7 @@ fun MainScreen(
         }
 
         if (isLandscape) {
-            Row(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize().padding(scaffoldPadding)) {
                 mainContentBody(
                     Modifier
                         .weight(1f)
@@ -1636,7 +1640,7 @@ fun MainScreen(
                 )
             }
         } else {
-            mainContentBody(Modifier.fillMaxSize())
+            mainContentBody(Modifier.fillMaxSize().padding(scaffoldPadding))
         }
     }
 

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -93,7 +94,7 @@ class LyricsRepository(context: Context) {
      * where local music folders live; opaque-ID providers simply return null.
      */
     private fun readSidecarLrc(trackUri: String, title: String, artist: String, album: String): LyricsResult? = runCatching {
-        val uri = Uri.parse(trackUri)
+        val uri = trackUri.toUri()
         if (!DocumentsContract.isDocumentUri(appContext, uri)) return null
         val docId = DocumentsContract.getDocumentId(uri)
         val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null

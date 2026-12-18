@@ -238,6 +238,7 @@ internal class StereoBiquad64 {
  *  6. True-Peak Soft-Knee Limiter (-0.5 dBFS ceiling against DAC inter-sample peaks)
  *  * Bit-Perfect Pure Direct mode bypasses ALL stages bit-for-bit!
  */
+@OptIn(UnstableApi::class)
 class SonoraAudiophileDspCore {
 
     private var sampleRateHz: Double = 48_000.0
@@ -1140,6 +1141,8 @@ class SonoraAudiophileProcessor : BaseAudioProcessor() {
                     workArray[i] = inputBuffer.float.toDouble()
                 }
             }
+            // Other encodings are rejected in onConfigure(); never decode garbage, output silence.
+            else -> workArray.fill(0.0, 0, sampleCount)
         }
 
         // Process internally in 64-bit Double precision (no-op if bitPerfectDirect)
@@ -1171,6 +1174,7 @@ class SonoraAudiophileProcessor : BaseAudioProcessor() {
  * Pure helper decoding high-resolution PCM byte buffers (24-bit, 32-bit, Float, little/big-endian)
  * into 64-bit Double [-1.0 .. 1.0] samples for [AudiophileHiResAudioSink].
  */
+@OptIn(UnstableApi::class)
 internal object HiResPcmDecoder {
     fun bytesPerSample(encoding: Int): Int = when (encoding) {
         C.ENCODING_PCM_16BIT -> 2

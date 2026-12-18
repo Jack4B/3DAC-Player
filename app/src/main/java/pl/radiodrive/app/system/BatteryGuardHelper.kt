@@ -1,5 +1,6 @@
 package pl.radiodrive.app.system
 
+import androidx.core.net.toUri
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
@@ -76,7 +77,7 @@ object BatteryGuardHelper {
     @SuppressLint("BatteryLife")
     fun openIgnoreBatteryOptimizationDialog(context: Context): Boolean {
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-            data = Uri.parse("package:${context.packageName}")
+            data = "package:${context.packageName}".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return tryStartActivity(context, direct) || openAppDetailsSettings(context)
@@ -142,7 +143,7 @@ object BatteryGuardHelper {
 
     fun openAppDetailsSettings(context: Context): Boolean {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
+            data = "package:${context.packageName}".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return tryStartActivity(context, intent)

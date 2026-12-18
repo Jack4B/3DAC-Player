@@ -5,8 +5,10 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
+import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 
 /**
  * Audiophile Studio DSP 2.0 processor managing Android's native 5-band Equalizer,
@@ -14,6 +16,7 @@ import androidx.media3.common.C
  * (Multi-Band Car Cabin Leveler/Compressor + Anti-Clip Studio Limiter)
  * per active ExoPlayer audioSessionId.
  */
+@OptIn(UnstableApi::class)
 class AudioDspController {
 
     private var attachedSessionId: Int = C.AUDIO_SESSION_ID_UNSET

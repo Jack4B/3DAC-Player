@@ -1,5 +1,6 @@
 package pl.radiodrive.app.audio
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -859,7 +860,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         val items = book.chapters.map { ch ->
                             MediaItem.Builder()
                                 .setMediaId("book:${book.id}:${ch.chapterIndex}")
-                                .setUri(Uri.parse(ch.uriString))
+                                .setUri(ch.uriString.toUri())
                                 .setMediaMetadata(
                                     MediaMetadata.Builder()
                                         .setTitle(ch.title)
@@ -1614,7 +1615,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val items = tracks.map { track ->
             MediaItem.Builder()
                 .setMediaId("offline:${track.uriString}")
-                .setUri(Uri.parse(track.uriString))
+                .setUri(track.uriString.toUri())
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(track.title)
@@ -1769,7 +1770,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val items = effectiveBook.chapters.map { ch ->
             MediaItem.Builder()
                 .setMediaId("book:${effectiveBook.id}:${ch.chapterIndex}")
-                .setUri(Uri.parse(ch.uriString))
+                .setUri(ch.uriString.toUri())
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(ch.title)
@@ -2025,7 +2026,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     val idx = offlineFallbackCursor % fallbackFolder.tracks.size
                     offlineFallbackCursor++
                     val track = fallbackFolder.tracks[idx]
-                    val items = fallbackFolder.tracks.map { MediaItem.fromUri(Uri.parse(it.uriString)) }
+                    val items = fallbackFolder.tracks.map { MediaItem.fromUri(it.uriString.toUri()) }
                     adFallbackPlayer.setMediaItems(items, idx, 0L)
                     adFallbackPlayer.volume = 1f
                     adFallbackPlayer.prepare()
@@ -2401,7 +2402,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private fun trackToMediaItem(track: OfflineTrack): MediaItem =
         MediaItem.Builder()
             .setMediaId("offline:${track.uriString}")
-            .setUri(Uri.parse(track.uriString))
+            .setUri(track.uriString.toUri())
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(track.title)

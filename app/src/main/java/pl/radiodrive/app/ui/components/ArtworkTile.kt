@@ -144,15 +144,15 @@ fun MediaCoverTileCard(
     subtitle: String,
     artworkPath: String,
     isActive: Boolean,
+    onCardClick: () -> Unit,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
     isBook: Boolean = false,
     compact: Boolean = false,
     progressFraction: Float? = null,
     badgeText: String? = null,
-    onCardClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onLongClick: (() -> Unit)? = null
 ) {
     val cardRadius = if (compact) 16.dp else 22.dp
     val artRadius = if (compact) 12.dp else 16.dp

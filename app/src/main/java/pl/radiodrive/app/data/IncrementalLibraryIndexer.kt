@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -122,7 +123,7 @@ class IncrementalLibraryIndexer(
         val hiddenTrackUris = database.getHiddenKeys(LibraryDatabase.HIDDEN_TYPE_TRACK)
 
         for (rootUriStr in activeFolderUris) {
-            val rootUri = Uri.parse(rootUriStr)
+            val rootUri = rootUriStr.toUri()
             val rootInfo = resolveTreeRootInfo(rootUri)
             if (rootInfo == null) {
                 val cached = database.getMusicFingerprintsByFolder(rootUriStr)
@@ -250,7 +251,7 @@ class IncrementalLibraryIndexer(
         val jobs = mutableListOf<BookSyncJob>()
 
         for (rootUriStr in activeRootUris) {
-            val rootUri = Uri.parse(rootUriStr)
+            val rootUri = rootUriStr.toUri()
             val rootInfo = resolveTreeRootInfo(rootUri) ?: continue
             val (rootDocId, rootName) = rootInfo
             val rootDocUriStr = DocumentsContract.buildDocumentUriUsingTree(rootUri, rootDocId).toString()
@@ -512,7 +513,7 @@ class IncrementalLibraryIndexer(
 
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, Uri.parse(file.uriString))
+            retriever.setDataSource(context, file.uriString.toUri())
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                 ?.trim()?.takeIf { it.isNotBlank() }?.let { title = it }
             author = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
@@ -560,7 +561,7 @@ class IncrementalLibraryIndexer(
 
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, Uri.parse(file.uriString))
+            retriever.setDataSource(context, file.uriString.toUri())
             tagTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()
             tagArtist = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                 ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))?.trim()
@@ -704,7 +705,7 @@ class IncrementalLibraryIndexer(
         val cached = artworkCache.getCachedCoverPathIfExists(cacheKey)
         if (cached.isNotBlank()) return cached
         val coverEntry = resolveBestFolderCover(children) ?: return ""
-        return artworkCache.saveFolderCoverUriIfUncached(Uri.parse(coverEntry.uriString), cacheKey)
+        return artworkCache.saveFolderCoverUriIfUncached(coverEntry.uriString.toUri(), cacheKey)
     }
 
     private fun collectMusicFilesFast(

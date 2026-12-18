@@ -1,5 +1,6 @@
 package pl.radiodrive.app.system
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -264,10 +265,10 @@ class AppUpdateManager(private val context: Context) {
         if (!apkFile.exists()) {
             return "Plik aktualizacji nie istnieje — pobierz go ponownie."
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { context.startActivity(permIntent) }
             return "Zezwól 3DAC Player na instalację aplikacji z tego źródła, a następnie kliknij Zainstaluj ponownie."
@@ -292,7 +293,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     fun openReleasesPageInBrowser() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdateVersionUtil.RELEASES_PAGE_URL)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, AppUpdateVersionUtil.RELEASES_PAGE_URL.toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
