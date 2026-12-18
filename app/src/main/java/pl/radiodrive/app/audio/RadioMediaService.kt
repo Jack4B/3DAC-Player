@@ -1301,6 +1301,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             audiophileProcessor.dspCore.resetMasteringTelemetry()
             PlaybackEngineBridge.clearMasteringTelemetry()
             val src = PlaybackEngineBridge.snapshot.value.activeSource
+            if (src == PlaybackSource.OFFLINE && sleepAtEndOfChapter &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
+                // "End of track" sleep timer for music: stop as soon as the current track finishes.
+                sleepAtEndOfChapter = false
+                localPlayer.pause()
+                PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+            }
             if (src == PlaybackSource.OFFLINE) {
                 val idx = localPlayer.currentMediaItemIndex
                 val track = currentOfflineQueue.getOrNull(idx)
@@ -1797,7 +1805,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (!isAdOverrideActive) radioPlayer.volume = 1f
 
         if (minutes == -1) {
-            // Voice-style "End of Chapter" sleep timer (represented by -1 in UI state)
+            // "End of chapter" (audiobooks) / "end of track" (music) sleep timer, -1 in UI state
             sleepAtEndOfChapter = true
             PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = -1) }
             return

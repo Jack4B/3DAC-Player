@@ -448,7 +448,7 @@ fun UnifiedPlayerScreen(
                     ) {
                         Text(
                             text = when {
-                                state.sleepTimerRemainingSec < 0 -> "Timer snu: koniec rozdziału"
+                                state.sleepTimerRemainingSec < 0 -> if (isBook) "Timer snu: koniec rozdziału" else "Timer snu: koniec utworu"
                                 state.sleepTimerRemainingSec in 1..30 -> "Wyciszanie · ${state.sleepTimerRemainingSec} s"
                                 else -> "Timer snu: ${TimeFormatters.formatSeconds(state.sleepTimerRemainingSec)}"
                             },
@@ -1158,7 +1158,8 @@ fun UnifiedPlayerScreen(
     if (showSleepSheet) {
         UnifiedSleepTimerSheet(
             activeRemainingSec = state.sleepTimerRemainingSec,
-            includeEndOfChapter = isBook,
+            includeEndOfChapter = !isRadio,
+            endLabel = if (isBook) "Koniec rozdziału" else "Koniec utworu",
             onSelectMinutes = { mins ->
                 onSetSleepTimerMinutes(mins)
                 showSleepSheet = false
@@ -1546,6 +1547,7 @@ private fun UnifiedSpeedAudioSheet(
 private fun UnifiedSleepTimerSheet(
     activeRemainingSec: Int,
     includeEndOfChapter: Boolean,
+    endLabel: String = "Koniec rozdziału",
     onSelectMinutes: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1561,7 +1563,7 @@ private fun UnifiedSleepTimerSheet(
             Text("Wyłącznik czasowy (Sleep Timer)", style = MaterialTheme.typography.titleLarge)
             if (activeRemainingSec != 0) {
                 Text(
-                    text = if (activeRemainingSec < 0) "Aktywny: koniec bieżącego rozdziału"
+                    text = if (activeRemainingSec < 0) "Aktywny: ${endLabel.lowercase()}"
                     else "Pozostało: ${TimeFormatters.formatSeconds(activeRemainingSec)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary
@@ -1569,6 +1571,7 @@ private fun UnifiedSleepTimerSheet(
             }
             UnifiedSleepPresets
                 .filter { includeEndOfChapter || it.first != -1 }
+                .map { (mins, label) -> mins to if (mins == -1) endLabel else label }
                 .forEach { (mins, label) ->
                     Surface(
                         onClick = { onSelectMinutes(mins) },
