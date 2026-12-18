@@ -235,6 +235,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val backupExportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri -> if (uri != null) viewModel.exportBackup(uri) }
+            val backupImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) viewModel.importBackup(uri) }
+
             val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { }
@@ -566,6 +573,11 @@ class MainActivity : ComponentActivity() {
                             onRestoreHiddenLibraryItems = viewModel::restoreHiddenLibraryItems,
                             onResetMusicCoversAndRescan = viewModel::resetAllMusicCoversAndRescan,
                             onClearMetadataCache = viewModel::clearOnlineMetadataCaches,
+                            onExportBackup = {
+                                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                backupExportLauncher.launch("3DAC-Player-kopia-$stamp.json")
+                            },
+                            onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,

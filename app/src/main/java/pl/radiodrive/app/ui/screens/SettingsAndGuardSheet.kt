@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -173,6 +174,9 @@ fun SettingsScreen(
     onRestoreHiddenLibraryItems: () -> Unit = {},
     onResetMusicCoversAndRescan: () -> Unit = {},
     onClearMetadataCache: () -> Unit,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    listeningStatsLabel: String = "",
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit = {},
@@ -866,6 +870,41 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Przywróć ukryte pozycje biblioteki ($hiddenLibraryCount)")
                                     }
+                                }
+                            }
+
+                            SettingsGroupCard("Kopia zapasowa (plik JSON)") {
+                                Text(
+                                    "Ustawienia, stacje, ulubione, Radar oraz postęp i zakładki audiobooków. " +
+                                        "Foldery z muzyką trzeba po przywróceniu wskazać ponownie (Android nie przenosi uprawnień).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FilledTonalButton(
+                                        onClick = onExportBackup,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Eksportuj")
+                                    }
+                                    OutlinedButton(
+                                        onClick = onImportBackup,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Importuj")
+                                    }
+                                }
+                            }
+
+                            if (listeningStatsLabel.isNotBlank()) {
+                                SettingsGroupCard("Statystyki słuchania") {
+                                    Text(listeningStatsLabel, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }

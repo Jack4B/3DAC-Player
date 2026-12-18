@@ -101,6 +101,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private val shizukuBridge = ShizukuBridgeManager(application)
     private val appUpdateManager = AppUpdateManager(application)
     private val deletionManager = LibraryDeletionManager(application, db, artworkCache)
+    private val backupManager = pl.radiodrive.app.data.BackupManager(application, prefs, db)
 
     val shizukuStatus: StateFlow<ShizukuStatusSnapshot> = shizukuBridge.snapshot
     val appUpdateState: StateFlow<AppUpdateUiState> = appUpdateManager.state
@@ -1071,6 +1072,30 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
             _hiddenLibraryCount.value = kotlinx.coroutines.withContext(Dispatchers.IO) { db.getHiddenCount() }
             _userFeedback.value = result.toUserFeedbackPl()
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val books = backupManager.exportTo(uri, _audiobookRootUris.value)
+                "Zapisano kopię zapasową (ustawienia + postęp $books książek)."
+            }.getOrElse { "Nie udało się zapisać kopii: ${it.localizedMessage ?: "błąd"}" }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val summary = backupManager.importFrom(uri, _audiobookRootUris.value)
+                kotlinx.coroutines.withContext(Dispatchers.IO) { reloadAudiobooksFromDb() }
+                buildString {
+                    append("Przywrócono ${summary.settingsCount} ustawień")
+                    if (summary.restoredBooks > 0) append(", postęp ${summary.restoredBooks} książek")
+                    if (summary.addedBookmarks > 0) append(", ${summary.addedBookmarks} zakładek")
+                    append(". Wskaż ponownie foldery z muzyką, jeśli to nowy telefon.")
+                }
+            }.getOrElse { "Nie udało się wczytać kopii: ${it.localizedMessage ?: "błąd"}" }
         }
     }
 
