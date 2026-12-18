@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.components
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -142,9 +143,9 @@ fun AnimatedAudioBars(
 fun GlassActionPill(
     label: String,
     icon: ImageVector,
-    highlighted: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val containerColor = when {
@@ -214,6 +215,7 @@ fun UniversalHeroPlayerCard(
     onQuickBookmark: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
     val isMusic = state.activeSource == PlaybackSource.OFFLINE
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
@@ -266,7 +268,7 @@ fun UniversalHeroPlayerCard(
             val chPos = (state.currentChapterIndex + 1).coerceIn(1, chTotal)
             val before = book.chapters.take(state.currentChapterIndex.coerceAtLeast(0))
                 .sumOf { it.durationMs.coerceAtLeast(0L) }
-            val rem = (book.totalDurationMs - (before + state.positionMs)).coerceAtLeast(0L)
+            val rem = (book.totalDurationMs - (before + livePositionMs)).coerceAtLeast(0L)
             "${book.author} · Rozdz. $chPos/$chTotal · -${TimeFormatters.formatCompactRemaining(rem, state.playbackSpeed)}"
         }
         isMusic -> {
@@ -564,10 +566,10 @@ fun UniversalHeroPlayerCard(
                 val activeChapter = book?.chapters?.getOrNull(state.currentChapterIndex)
                 val effectiveDur = if (state.durationMs > 0L) state.durationMs
                 else activeChapter?.durationMs ?: state.currentTrack?.durationMs ?: 0L
-                val remaining = (effectiveDur - state.positionMs).coerceAtLeast(0L)
+                val remaining = (effectiveDur - livePositionMs).coerceAtLeast(0L)
 
                 PrecisionSeekBar(
-                    positionMs = state.positionMs,
+                    positionMs = livePositionMs,
                     durationMs = effectiveDur,
                     centerLabel = when {
                         isBook && book != null -> "${(book.progressFraction * 100).toInt()}% książki"

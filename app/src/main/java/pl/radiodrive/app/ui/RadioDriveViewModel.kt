@@ -11,11 +11,14 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -98,11 +101,16 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private val shizukuBridge = ShizukuBridgeManager(application)
     private val appUpdateManager = AppUpdateManager(application)
     private val deletionManager = LibraryDeletionManager(application, db, artworkCache)
+    private val backupManager = pl.radiodrive.app.data.BackupManager(application, prefs, db)
 
     val shizukuStatus: StateFlow<ShizukuStatusSnapshot> = shizukuBridge.snapshot
     val appUpdateState: StateFlow<AppUpdateUiState> = appUpdateManager.state
     val liveSpectrum: StateFlow<FloatArray> = PlaybackEngineBridge.liveSpectrum
     val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = PlaybackEngineBridge.masteringTelemetry
+
+    val listeningStatsLabel: StateFlow<String> = prefs.listeningStatsFlow
+        .map { pl.radiodrive.app.data.ListeningStats.summaryPl(it, java.time.LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     private val _hiddenLibraryCount = MutableStateFlow(0)
     val hiddenLibraryCount: StateFlow<Int> = _hiddenLibraryCount.asStateFlow()
@@ -137,6 +145,13 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     val inlineSyncedLyrics: StateFlow<List<LyricLine>> = _inlineSyncedLyrics.asStateFlow()
 
     private var lastAutoLyricsTrackUri: String? = null
+
+    // Only the latest request may publish its result: a slow response for a previously opened
+    // song/album/book must never overwrite the one the user is looking at now.
+    private var lyricsJob: Job? = null
+    private var albumInfoJob: Job? = null
+    private var bookInfoJob: Job? = null
+    private var remoteSearchJob: Job? = null
 
     private val _albumDetailInfo = MutableStateFlow<Pair<Boolean, AlbumRichInfo?>>(false to null)
     val albumDetailInfo: StateFlow<Pair<Boolean, AlbumRichInfo?>> = _albumDetailInfo.asStateFlow()
@@ -200,7 +215,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             title = title,
             album = track.album,
             durationMs = track.durationMs,
-            canSeek = canSeek || isCurrentlyPlayingTrack
+            canSeek = canSeek || isCurrentlyPlayingTrack,
+            localTrackUri = track.uriString
         )
     }
 
@@ -223,7 +239,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         title: String,
         album: String,
         durationMs: Long,
-        canSeek: Boolean
+        canSeek: Boolean,
+        localTrackUri: String? = null
     ) {
         _lyricsState.value = LyricsUiState(
             isOpen = true,
@@ -234,12 +251,14 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             result = null,
             error = null
         )
-        viewModelScope.launch {
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch {
             val res = lyricsRepository.fetchLyrics(
                 rawTitle = title,
                 rawArtist = artist,
                 albumName = album,
-                durationMs = durationMs
+                durationMs = durationMs,
+                localTrackUri = localTrackUri
             )
             _lyricsState.value = _lyricsState.value.copy(
                 isLoading = false,
@@ -254,7 +273,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun loadAlbumRichInfo(group: OfflineGroup) {
         val immediateLocal = albumInfoRepository.buildLocalInfo(group)
         _albumDetailInfo.value = true to immediateLocal
-        viewModelScope.launch {
+        albumInfoJob?.cancel()
+        albumInfoJob = viewModelScope.launch {
             val enriched = albumInfoRepository.fetchEnrichedInfo(group)
             _albumDetailInfo.value = false to enriched
         }
@@ -263,7 +283,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun loadBookRichInfo(book: Audiobook) {
         val immediateLocal = bookInfoRepository.buildLocalInfo(book)
         _bookDetailInfo.value = true to immediateLocal
-        viewModelScope.launch {
+        bookInfoJob?.cancel()
+        bookInfoJob = viewModelScope.launch {
             val enriched = bookInfoRepository.fetchEnrichedInfo(book)
             _bookDetailInfo.value = false to enriched
         }
@@ -325,10 +346,16 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val savedRadioTracks: List<SavedRadioTrack>
     )
 
+    /** Live position, published separately so position ticks don't rebuild [uiState]. */
+    val playbackPositionMs: StateFlow<Long> = PlaybackEngineBridge.snapshot
+        .map { it.positionMs }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     val uiState: StateFlow<PlayerUiState> = combine(
         resolvedStationsFlow,
         libraryBundleFlow,
-        PlaybackEngineBridge.snapshot,
+        PlaybackEngineBridge.snapshot.map { it.copy(positionMs = 0L) }.distinctUntilChanged(),
         prefs.settingsFlow,
         combine(
             _isCarMode,
@@ -374,7 +401,6 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             isBuffering = snap.isBuffering,
             musicSync = lib.musicSync,
             audiobookSync = lib.audiobookSync,
-            positionMs = snap.positionMs,
             durationMs = snap.durationMs,
             abLoopStartMs = snap.abLoopStartMs,
             abLoopEndMs = snap.abLoopEndMs,
@@ -414,6 +440,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun observeAutoInlineLyrics() {
+        var inlineFetchJob: Job? = null
         viewModelScope.launch {
             PlaybackEngineBridge.snapshot.collect { snap ->
                 if (snap.activeSource == PlaybackSource.OFFLINE && snap.currentTrack != null) {
@@ -421,19 +448,22 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                     if (track.uriString != lastAutoLyricsTrackUri) {
                         lastAutoLyricsTrackUri = track.uriString
                         _inlineSyncedLyrics.value = emptyList()
-                        launch {
+                        inlineFetchJob?.cancel()
+                        inlineFetchJob = launch {
                             val res = lyricsRepository.fetchLyrics(
                                 rawTitle = track.title,
                                 rawArtist = track.artist,
                                 albumName = track.album,
-                                durationMs = track.durationMs
+                                durationMs = track.durationMs,
+                                localTrackUri = track.uriString
                             )
                             if (lastAutoLyricsTrackUri == track.uriString) {
                                 _inlineSyncedLyrics.value = res?.syncedLines.orEmpty()
                             }
                         }
                     }
-                } else {
+                } else if (lastAutoLyricsTrackUri != null || _inlineSyncedLyrics.value.isNotEmpty()) {
+                    inlineFetchJob?.cancel()
                     lastAutoLyricsTrackUri = null
                     _inlineSyncedLyrics.value = emptyList()
                 }
@@ -442,10 +472,15 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun connectToService() {
+        // Reuse a pending/connected controller: each button press while the service was still
+        // starting used to build (and leak) a brand-new MediaController.
+        val existing = controllerFuture
+        if (existing != null && (!existing.isDone || runCatching { existing.get().isConnected }.getOrDefault(false))) {
+            return
+        }
+        existing?.let { MediaController.releaseFuture(it) }
         val token = SessionToken(app, ComponentName(app, RadioMediaService::class.java))
-        val future = MediaController.Builder(app, token).buildAsync()
-        controllerFuture = future
-        future.addListener({ }, MoreExecutors.directExecutor())
+        controllerFuture = MediaController.Builder(app, token).buildAsync()
     }
 
     private fun observeBridgeAudiobooks() {
@@ -774,7 +809,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     // ==================== RADIO BROWSER API ====================
 
     fun searchRemoteStations(query: String, countryCode: String? = "PL", tag: String? = null) {
-        viewModelScope.launch {
+        remoteSearchJob?.cancel()
+        remoteSearchJob = viewModelScope.launch {
             _remoteSearch.value = _remoteSearch.value.copy(isLoading = true, error = null)
             val result = radioBrowser.searchStations(query = query, countryCode = countryCode, tag = tag)
             _remoteSearch.value = result.fold(
@@ -977,12 +1013,24 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             prefs.setRepeatMode(next)
-            PlaybackEngineBridge.commandReceiver?.setRepeatMode(next)
+            ensureServiceCommand { it.setRepeatMode(next) }
             _userFeedback.value = "Powtarzanie: ${next.labelPl}"
         }
     }
 
     fun jumpToQueueIndex(index: Int) = ensureServiceCommand { it.jumpToQueueIndex(index) }
+
+    fun playTracksNext(tracks: List<OfflineTrack>) {
+        if (tracks.isEmpty()) return
+        ensureServiceCommand { it.enqueueTracks(tracks, playNext = true) }
+        _userFeedback.value = if (tracks.size == 1) "Zagra jako następny: ${tracks.first().title}" else "Zagra jako następne: ${tracks.size} utw."
+    }
+
+    fun addTracksToQueue(tracks: List<OfflineTrack>) {
+        if (tracks.isEmpty()) return
+        ensureServiceCommand { it.enqueueTracks(tracks, playNext = false) }
+        _userFeedback.value = if (tracks.size == 1) "Dodano do kolejki: ${tracks.first().title}" else "Dodano do kolejki: ${tracks.size} utw."
+    }
     fun clearRadioHistory() { PlaybackEngineBridge.clearRadioHistory() }
     fun setBluetoothAutoPlay(enabled: Boolean) { viewModelScope.launch { prefs.setBluetoothAutoPlay(enabled) } }
     fun setAdSkipEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAdSkipEnabled(enabled) } }
@@ -1028,6 +1076,30 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
             _hiddenLibraryCount.value = kotlinx.coroutines.withContext(Dispatchers.IO) { db.getHiddenCount() }
             _userFeedback.value = result.toUserFeedbackPl()
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val books = backupManager.exportTo(uri, _audiobookRootUris.value)
+                "Zapisano kopię zapasową (ustawienia + postęp $books książek)."
+            }.getOrElse { "Nie udało się zapisać kopii: ${it.localizedMessage ?: "błąd"}" }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val summary = backupManager.importFrom(uri, _audiobookRootUris.value)
+                kotlinx.coroutines.withContext(Dispatchers.IO) { reloadAudiobooksFromDb() }
+                buildString {
+                    append("Przywrócono ${summary.settingsCount} ustawień")
+                    if (summary.restoredBooks > 0) append(", postęp ${summary.restoredBooks} książek")
+                    if (summary.addedBookmarks > 0) append(", ${summary.addedBookmarks} zakładek")
+                    append(". Wskaż ponownie foldery z muzyką, jeśli to nowy telefon.")
+                }
+            }.getOrElse { "Nie udało się wczytać kopii: ${it.localizedMessage ?: "błąd"}" }
         }
     }
 
@@ -1110,7 +1182,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun setShuffleOffline(shuffle: Boolean) {
         viewModelScope.launch {
             prefs.setShuffleOffline(shuffle)
-            PlaybackEngineBridge.commandReceiver?.setShuffle(shuffle)
+            ensureServiceCommand { it.setShuffle(shuffle) }
         }
     }
 
@@ -1168,6 +1240,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openGitHubReleasesPage() {
         appUpdateManager.openReleasesPageInBrowser()
+    }
+
+    /** Handles MEDIA_PLAY_FROM_SEARCH ("Ok Google, zagraj X w 3DAC Player") on the phone. */
+    fun playFromSearch(query: String) {
+        ensureServiceCommand { it.playFromSearch(query) }
     }
 
     private fun ensureServiceCommand(block: (pl.radiodrive.app.audio.ServiceCommandReceiver) -> Unit) {

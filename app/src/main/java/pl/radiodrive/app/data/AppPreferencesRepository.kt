@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,6 +14,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import pl.radiodrive.app.model.AdSkipAction
@@ -684,6 +688,45 @@ class AppPreferencesRepository(private val context: Context) {
                 }
                 out
             }.getOrDefault(emptyMap())
+        }
+    }
+
+    // ==================== LISTENING STATS ====================
+
+    private val listeningStatsKey = stringPreferencesKey("listening_stats_v1")
+
+    val listeningStatsFlow: Flow<String> = context.radioDriveDataStore.data
+        .map { it[listeningStatsKey].orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun addListeningTime(day: java.time.LocalDate, deltasMs: Map<String, Long>) {
+        if (deltasMs.values.all { it <= 0L }) return
+        context.radioDriveDataStore.edit { prefs ->
+            prefs[listeningStatsKey] = ListeningStats.merge(prefs[listeningStatsKey].orEmpty(), day, deltasMs)
+        }
+    }
+
+    // ==================== USER BACKUP (export / import JSON) ====================
+
+    /** Snapshot of every stored preference keyed by name (values keep their DataStore type). */
+    suspend fun exportRawPreferences(): Map<String, Any> =
+        context.radioDriveDataStore.data.first().asMap().mapKeys { it.key.name }
+
+    /** Writes typed values back; unknown types are skipped, existing keys not in [values] stay. */
+    suspend fun importRawPreferences(values: Map<String, Any>) {
+        context.radioDriveDataStore.edit { prefs ->
+            values.forEach { (name, value) ->
+                @Suppress("UNCHECKED_CAST")
+                when (value) {
+                    is Boolean -> prefs[booleanPreferencesKey(name)] = value
+                    is Int -> prefs[intPreferencesKey(name)] = value
+                    is Long -> prefs[longPreferencesKey(name)] = value
+                    is Float -> prefs[floatPreferencesKey(name)] = value
+                    is Double -> prefs[doublePreferencesKey(name)] = value
+                    is String -> prefs[stringPreferencesKey(name)] = value
+                    is Set<*> -> prefs[stringSetPreferencesKey(name)] = value.filterIsInstance<String>().toSet()
+                }
+            }
         }
     }
 }

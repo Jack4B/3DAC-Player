@@ -1,6 +1,9 @@
 package pl.radiodrive.app.data
 
+import androidx.core.net.toUri
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -30,6 +33,8 @@ data class LyricsResult(
  */
 class LyricsRepository(context: Context) {
 
+    private val appContext = context.applicationContext
+
     private val cacheDir = File(context.cacheDir, "lyrics_cache").apply { mkdirs() }
     private val memoryCache = LinkedHashMap<String, LyricsResult>(64, 0.75f, true)
 
@@ -37,9 +42,15 @@ class LyricsRepository(context: Context) {
         rawTitle: String,
         rawArtist: String = "",
         albumName: String = "",
-        durationMs: Long = 0L
+        durationMs: Long = 0L,
+        localTrackUri: String? = null
     ): LyricsResult? = withContext(Dispatchers.IO) {
         val (artist, title) = LrcParser.parseArtistAndTitle(rawTitle, rawArtist)
+
+        // 0. A sidecar "<track>.lrc" next to the audio file always wins (offline, user-curated)
+        if (!localTrackUri.isNullOrBlank()) {
+            readSidecarLrc(localTrackUri, title.ifBlank { rawTitle }, artist, albumName)?.let { return@withContext it }
+        }
         if (title.isBlank()) return@withContext null
 
         val key = cacheKey(artist, title)
@@ -76,6 +87,28 @@ class LyricsRepository(context: Context) {
         }
         fetched
     }
+
+    /**
+     * Looks for "Song.lrc" / "Song.LRC" beside "Song.flac" inside the same SAF tree. Works for
+     * path-based document IDs (internal storage & SD cards via ExternalStorageProvider), which is
+     * where local music folders live; opaque-ID providers simply return null.
+     */
+    private fun readSidecarLrc(trackUri: String, title: String, artist: String, album: String): LyricsResult? = runCatching {
+        val uri = trackUri.toUri()
+        if (!DocumentsContract.isDocumentUri(appContext, uri)) return null
+        val docId = DocumentsContract.getDocumentId(uri)
+        val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+        val base = LrcSidecar.siblingBaseId(docId) ?: return null
+        val treeUri = DocumentsContract.buildTreeDocumentUri(uri.authority, treeId)
+        for (candidateId in listOf("$base.lrc", "$base.LRC")) {
+            val candidate = DocumentsContract.buildDocumentUriUsingTree(treeUri, candidateId)
+            val raw = runCatching {
+                appContext.contentResolver.openInputStream(candidate)?.use { it.readBytes() }
+            }.getOrNull() ?: continue
+            return LrcSidecar.toResult(LrcSidecar.decode(raw), title, artist, album)
+        }
+        null
+    }.getOrNull()
 
     private fun queryLrcLibExact(
         artist: String,
@@ -198,7 +231,7 @@ class LyricsRepository(context: Context) {
             connectTimeout = 6_000
             readTimeout = 7_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "RadioDrive357/1.0 (https://github.com/radiodrive)")
+            setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         return try {

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
@@ -18,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,6 +46,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
@@ -64,6 +68,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -103,6 +108,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,6 +126,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -192,6 +201,8 @@ fun MainScreen(
     onOpenAudiobookOptions: (Audiobook) -> Unit,
     onRequestDeleteTrack: (OfflineTrack) -> Unit = {},
     onRequestDeleteGroup: (OfflineGroup) -> Unit = {},
+    onPlayTracksNext: (List<OfflineTrack>) -> Unit = {},
+    onAddTracksToQueue: (List<OfflineTrack>) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -224,15 +235,16 @@ fun MainScreen(
         }
     }
 
-    var selectedTab by remember { mutableStateOf(resolvedStartupTab) }
-    var userManuallySwitchedTab by remember { mutableStateOf(false) }
-    var offlineCategory by remember { mutableStateOf(state.settings.defaultMusicCategory) }
-    var sortOrder by remember { mutableStateOf(OfflineSortOrder.NAME_ASC) }
-    var searchQuery by remember { mutableStateOf("") }
-    var bookSearchQuery by remember { mutableStateOf("") }
-    var bookFilter by remember { mutableStateOf(state.settings.defaultAudiobookFilter) }
-    var bookSortOrder by remember { mutableStateOf(AudiobookSortOrder.RECENT) }
-    var radioFilterMode by remember { mutableStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
+    // rememberSaveable: tab, filters and queries survive process death / activity recreation
+    var selectedTab by rememberSaveable { mutableStateOf(resolvedStartupTab) }
+    var userManuallySwitchedTab by rememberSaveable { mutableStateOf(false) }
+    var offlineCategory by rememberSaveable { mutableStateOf(state.settings.defaultMusicCategory) }
+    var sortOrder by rememberSaveable { mutableStateOf(OfflineSortOrder.NAME_ASC) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var bookSearchQuery by rememberSaveable { mutableStateOf("") }
+    var bookFilter by rememberSaveable { mutableStateOf(state.settings.defaultAudiobookFilter) }
+    var bookSortOrder by rememberSaveable { mutableStateOf(AudiobookSortOrder.RECENT) }
+    var radioFilterMode by rememberSaveable { mutableStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
     var selectedCommuteMin by remember { mutableStateOf<Int?>(null) }
     var expandedFolderUri by remember { mutableStateOf<String?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -242,7 +254,9 @@ fun MainScreen(
     var pendingRemoveFolder by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var pendingRemoveStation by remember { mutableStateOf<RadioStation?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val listState = rememberLazyListState()
+    // One scroll state per tab: switching tabs no longer throws the user back to the top.
+    val tabListStates = MainTab.entries.associateWith { rememberLazyListState() }
+    val listState = tabListStates.getValue(selectedTab)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
 
@@ -257,12 +271,19 @@ fun MainScreen(
     LaunchedEffect(state.settings.defaultAudiobookFilter) {
         bookFilter = state.settings.defaultAudiobookFilter
     }
-    LaunchedEffect(selectedTab) {
-        listState.scrollToItem(0)
+    val selectTab: (MainTab) -> Unit = { tab ->
+        userManuallySwitchedTab = true
+        if (tab == selectedTab) {
+            // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)
+            scope.launch { tabListStates.getValue(tab).animateScrollToItem(0) }
+        } else {
+            selectedTab = tab
+        }
     }
 
-    LaunchedEffect(feedbackMessage) {
-        if (!feedbackMessage.isNullOrBlank()) {
+    // Car Mode renders its own feedback banner on top; don't also queue a hidden snackbar underneath.
+    LaunchedEffect(feedbackMessage, state.isCarMode) {
+        if (!feedbackMessage.isNullOrBlank() && !state.isCarMode) {
             snackbarHostState.showSnackbar(feedbackMessage)
             onConsumeFeedback()
         }
@@ -334,7 +355,8 @@ fun MainScreen(
     }
 
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val gridCols = if (isLandscape) 4 else state.settings.gridColumns.coerceIn(2, 3)
+    // Landscape gets one extra column on top of the user's setting instead of ignoring it.
+    val gridCols = state.settings.gridColumns.coerceIn(2, 3) + if (isLandscape) 1 else 0
     val compactTiles = gridCols >= 3
 
     // On Start tab, the big Universal Hero Card is at item 0, so mini-player glides in only when scrolled down.
@@ -354,8 +376,21 @@ fun MainScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-    ) { _ ->
+        // Insets are handled by the content itself (edge-to-edge glass UI); with no Scaffold bars
+        // the inner padding is therefore zero, but it is still applied for correctness.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            // Lift snackbars above the custom floating mini-player / bottom nav, which are drawn
+            // inside the content (not as Scaffold bars) and would otherwise be covered.
+            val snackbarLift = when {
+                isLandscape && showFloatingMiniPlayer -> 72.dp
+                isLandscape -> 0.dp
+                showFloatingMiniPlayer -> 140.dp
+                else -> 76.dp
+            }
+            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = snackbarLift))
+        }
+    ) { scaffoldPadding ->
         val mainContentBody: @Composable (Modifier) -> Unit = { containerModifier ->
             Box(modifier = containerModifier) {
                 if (isLandscape && selectedTab == MainTab.HOME) {
@@ -1165,6 +1200,8 @@ fun MainScreen(
                                         onPlayTrack = { idx -> onPlayFolder(folder, idx) },
                                         onToggleFavoriteTrack = onToggleFavoriteTrack,
                                         onDeleteTrack = onRequestDeleteTrack,
+                                        onPlayNext = { onPlayTracksNext(listOf(it)) },
+                                        onAddToQueue = { onAddTracksToQueue(listOf(it)) },
                                         onRemoveFolder = { pendingRemoveFolder = Triple(folder.uriString, folder.displayName, false) }
                                     )
                                 }
@@ -1193,6 +1230,8 @@ fun MainScreen(
                                             isFavorite = true,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                                             onDelete = { onRequestDeleteTrack(track) },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
                                             onClick = { onPlayQueue("Ulubione utwory", favoriteTracks, idx) }
                                         )
                                     }
@@ -1222,6 +1261,8 @@ fun MainScreen(
                                             isFavorite = track.uriString in state.settings.favoriteTrackUris,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                                             onDelete = { onRequestDeleteTrack(track) },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
                                             onClick = { onPlayQueue("Single", singleTracks, idx) }
                                         )
                                     }
@@ -1251,6 +1292,8 @@ fun MainScreen(
                                             isFavorite = track.uriString in state.settings.favoriteTrackUris,
                                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                                             onDelete = { onRequestDeleteTrack(track) },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
                                             onClick = { onPlayQueue("Wszystkie utwory", sortedAllTracks, idx) }
                                         )
                                     }
@@ -1572,10 +1615,7 @@ fun MainScreen(
                         tabOrder = tabOrder,
                         selectedTab = selectedTab,
                         hazeState = hazeState,
-                        onSelectTab = { tab ->
-                            userManuallySwitchedTab = true
-                            selectedTab = tab
-                        }
+                        onSelectTab = selectTab
                     )
                 }
             }
@@ -1583,7 +1623,7 @@ fun MainScreen(
         }
 
         if (isLandscape) {
-            Row(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize().padding(scaffoldPadding)) {
                 mainContentBody(
                     Modifier
                         .weight(1f)
@@ -1594,16 +1634,13 @@ fun MainScreen(
                     selectedTab = selectedTab,
                     isBatteryUnrestricted = state.isBatteryUnrestricted,
                     hazeState = hazeState,
-                    onSelectTab = { tab ->
-                        userManuallySwitchedTab = true
-                        selectedTab = tab
-                    },
+                    onSelectTab = selectTab,
                     onEnterCarMode = onEnterCarMode,
                     onOpenSettings = onOpenSettings
                 )
             }
         } else {
-            mainContentBody(Modifier.fillMaxSize())
+            mainContentBody(Modifier.fillMaxSize().padding(scaffoldPadding))
         }
     }
 
@@ -1841,12 +1878,15 @@ private fun RightSideNavRail(
                         MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
                     }
                     Surface(
+                        selected = isSelected,
                         onClick = { onSelectTab(tab) },
                         shape = RoundedCornerShape(14.dp),
                         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
                         else Color.Transparent,
                         border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { role = Role.Tab }
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1855,7 +1895,7 @@ private fun RightSideNavRail(
                         ) {
                             Icon(
                                 imageVector = icon,
-                                contentDescription = tab.labelPl,
+                                contentDescription = null, // the visible label below already names the tab
                                 tint = if (isSelected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
@@ -1946,11 +1986,14 @@ private fun RadioDriveBottomNavBar(
                     MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
                 }
                 Surface(
+                    selected = isSelected,
                     onClick = { onSelectTab(tab) },
                     shape = RoundedCornerShape(16.dp),
                     color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.2f else 0.12f)
                     else Color.Transparent,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { role = Role.Tab }
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1959,7 +2002,7 @@ private fun RadioDriveBottomNavBar(
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = tab.labelPl,
+                            contentDescription = null, // the visible label below already names the tab
                             tint = if (isSelected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)
@@ -1993,6 +2036,7 @@ private fun FloatingGlassMiniPlayer(
     onSwipePrevious: () -> Unit,
     onSecondaryAction: () -> Unit
 ) {
+    val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
     val isAdBusy = state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd
@@ -2007,7 +2051,7 @@ private fun FloatingGlassMiniPlayer(
     val shiftY = remember { Animatable(0f) }
 
     val progress: Float? = if (!isRadio && state.durationMs > 0L) {
-        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+        (livePositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else null
 
     val hasArt = state.liveArtworkPath.isNotBlank() && (
@@ -2149,7 +2193,7 @@ private fun FloatingGlassMiniPlayer(
                             state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową..."
                             state.adGuard.isSkippingAd -> "Reklama pominięta · ${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)}"
                             state.isBuffering -> "Buforowanie..."
-                            isBook && state.durationMs > 0L -> "${TimeFormatters.formatTimestamp(state.positionMs)} / ${TimeFormatters.formatTimestamp(state.durationMs)} · ${state.liveSubtitle}"
+                            isBook && state.durationMs > 0L -> "${TimeFormatters.formatTimestamp(livePositionMs)} / ${TimeFormatters.formatTimestamp(state.durationMs)} · ${state.liveSubtitle}"
                             else -> state.liveSubtitle
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -2166,7 +2210,11 @@ private fun FloatingGlassMiniPlayer(
                             PlaybackSource.AUDIOBOOK -> Icons.Rounded.Forward30
                             PlaybackSource.OFFLINE -> Icons.Rounded.SkipNext
                         },
-                        contentDescription = null,
+                        contentDescription = when (state.activeSource) {
+                            PlaybackSource.RADIO -> if (state.adGuard.isSkippingAd) "Wróć do stacji" else "Pomiń reklamę"
+                            PlaybackSource.AUDIOBOOK -> "Do przodu 30 sekund"
+                            PlaybackSource.OFFLINE -> "Następny utwór"
+                        },
                         tint = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
                         else MaterialTheme.colorScheme.onSurface
                     )
@@ -2684,8 +2732,11 @@ private fun TrackListItemCard(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -2750,16 +2801,59 @@ private fun TrackListItemCard(
                     modifier = Modifier.size(18.dp)
                 )
             }
-            if (onDelete != null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Usuń utwór",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+            if (onDelete != null || onPlayNext != null || onAddToQueue != null) {
+                Box {
+                    IconButton(onClick = { showMenu = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Więcej opcji utworu",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    TrackActionsMenu(
+                        expanded = showMenu,
+                        onDismiss = { showMenu = false },
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onDelete = onDelete
                     )
                 }
             }
+        }
+    }
+}
+
+/** Shared per-track overflow menu: play next / add to queue / delete. */
+@Composable
+internal fun TrackActionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onPlayNext: (() -> Unit)?,
+    onAddToQueue: (() -> Unit)?,
+    onDelete: (() -> Unit)?
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (onPlayNext != null) {
+            DropdownMenuItem(
+                text = { Text("Zagraj następne") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
+                onClick = { onDismiss(); onPlayNext() }
+            )
+        }
+        if (onAddToQueue != null) {
+            DropdownMenuItem(
+                text = { Text("Dodaj do kolejki") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                onClick = { onDismiss(); onAddToQueue() }
+            )
+        }
+        if (onDelete != null) {
+            DropdownMenuItem(
+                text = { Text("Usuń…") },
+                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                onClick = { onDismiss(); onDelete() }
+            )
         }
     }
 }
@@ -2882,6 +2976,8 @@ private fun FolderRowCard(
     onPlayTrack: (Int) -> Unit,
     onToggleFavoriteTrack: (String) -> Unit,
     onDeleteTrack: (OfflineTrack) -> Unit = {},
+    onPlayNext: (OfflineTrack) -> Unit = {},
+    onAddToQueue: (OfflineTrack) -> Unit = {},
     onRemoveFolder: () -> Unit
 ) {
     val totalDur = remember(folder.tracks) { folder.tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
@@ -2919,7 +3015,7 @@ private fun FolderRowCard(
                 }
 
                 IconButton(onClick = onToggleExpand) {
-                    Icon(imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                    Icon(imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = if (isExpanded) "Zwiń folder" else "Rozwiń folder")
                 }
 
                 IconButton(onClick = onRemoveFolder) {
@@ -2940,6 +3036,8 @@ private fun FolderRowCard(
                             isFavorite = track.uriString in favoriteTrackUris,
                             onToggleFavorite = { onToggleFavoriteTrack(track.uriString) },
                             onDelete = { onDeleteTrack(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) },
                             onClick = { onPlayTrack(idx) }
                         )
                     }

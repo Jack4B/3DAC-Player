@@ -498,7 +498,6 @@ data class PlayerUiState(
     val isBuffering: Boolean = false,
     val musicSync: LibrarySyncSummary = LibrarySyncSummary(),
     val audiobookSync: LibrarySyncSummary = LibrarySyncSummary(),
-    val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val abLoopStartMs: Long? = null,
     val abLoopEndMs: Long? = null,

@@ -52,10 +52,10 @@ internal object SeekBarMath {
 fun PrecisionSeekBar(
     positionMs: Long,
     durationMs: Long,
-    centerLabel: String? = null,
-    showFineNudgeButtons: Boolean = false,
     onSeekCommitted: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    centerLabel: String? = null,
+    showFineNudgeButtons: Boolean = false
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }

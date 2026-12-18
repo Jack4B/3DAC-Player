@@ -1,5 +1,6 @@
 package pl.radiodrive.app.system
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -141,7 +142,7 @@ class AppUpdateManager(private val context: Context) {
                 connectTimeout = 9_000
                 readTimeout = 12_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "3DACPlayer/$currentVersionName")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             }
             try {
                 val code = conn.responseCode
@@ -200,7 +201,7 @@ class AppUpdateManager(private val context: Context) {
                 instanceFollowRedirects = true
                 connectTimeout = 12_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "3DACPlayer/$currentVersionName")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             }
             try {
                 val code = conn.responseCode
@@ -232,7 +233,9 @@ class AppUpdateManager(private val context: Context) {
                     }
                 }
 
-                if (downloaded < 512_000L) {
+                // A dropped connection can end the stream early without an exception: verify the exact
+                // size announced by the server / GitHub asset before handing the APK to the installer.
+                if (downloaded < 512_000L || (totalBytes > 0L && downloaded != totalBytes)) {
                     tempFile.delete()
                     return@runCatching AppUpdateUiState.Error("Pobrany plik APK jest niekompletny.")
                 }
@@ -262,10 +265,10 @@ class AppUpdateManager(private val context: Context) {
         if (!apkFile.exists()) {
             return "Plik aktualizacji nie istnieje — pobierz go ponownie."
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { context.startActivity(permIntent) }
             return "Zezwól 3DAC Player na instalację aplikacji z tego źródła, a następnie kliknij Zainstaluj ponownie."
@@ -290,7 +293,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     fun openReleasesPageInBrowser() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdateVersionUtil.RELEASES_PAGE_URL)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, AppUpdateVersionUtil.RELEASES_PAGE_URL.toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }

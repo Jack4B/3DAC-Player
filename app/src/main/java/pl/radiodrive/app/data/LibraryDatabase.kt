@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import androidx.core.database.sqlite.transaction
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -163,8 +164,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     fun upsertMusicTracks(tracks: List<OfflineTrack>) {
         if (tracks.isEmpty()) return
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.transaction {
             for (t in tracks) {
                 val cv = ContentValues().apply {
                     put("uri_string", t.uriString)
@@ -183,9 +183,6 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                 }
                 db.insertWithOnConflict("music_tracks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -203,15 +200,11 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     fun updateTracksArtworkByUris(uris: Collection<String>, artworkPath: String) {
         if (uris.isEmpty()) return
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.transaction {
             val cv = ContentValues().apply { put("artwork_path", artworkPath) }
             for (uri in uris) {
                 db.update("music_tracks", cv, "uri_string = ?", arrayOf(uri))
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -226,14 +219,10 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     fun deleteMusicTracksByUris(uris: Collection<String>) {
         if (uris.isEmpty()) return
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.transaction {
             for (uri in uris) {
                 db.delete("music_tracks", "uri_string = ?", arrayOf(uri))
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -403,8 +392,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         chapters: List<AudiobookChapter>
     ) {
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.transaction {
             var existingChapterIdx = 0
             var existingPosMs = 0L
             var existingSpeed = 1.0f
@@ -477,9 +465,6 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                 db.insertWithOnConflict("audiobook_chapters", null, chCv, SQLiteDatabase.CONFLICT_REPLACE)
             }
 
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -565,14 +550,10 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
 
     fun deleteAudiobookById(audiobookId: String) {
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.transaction {
             db.delete("audiobooks", "id = ?", arrayOf(audiobookId))
             db.delete("audiobook_chapters", "audiobook_id = ?", arrayOf(audiobookId))
             db.delete("audiobook_bookmarks", "audiobook_id = ?", arrayOf(audiobookId))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -581,8 +562,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     fun addHiddenItems(keys: Collection<String>, itemType: String) {
         if (keys.isEmpty()) return
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.transaction {
             for (key in keys) {
                 val cv = ContentValues().apply {
                     put("item_key", key)
@@ -590,9 +570,6 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                 }
                 db.insertWithOnConflict("hidden_library_items", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 

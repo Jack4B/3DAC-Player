@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -264,7 +265,7 @@ class ArtworkCacheManager(private val context: Context) {
             val h = (heightNorm * source.height).toInt().coerceIn(1, source.height - y)
 
             val cropped = Bitmap.createBitmap(source, x, y, w, h)
-            val scaled = Bitmap.createScaledBitmap(cropped, 600, 600, true)
+            val scaled = cropped.scale(600, 600)
             if (scaled !== cropped) cropped.recycle()
 
             val outFile = fileForKey("${cacheKey}_${System.currentTimeMillis()}")
@@ -489,11 +490,9 @@ class ArtworkCacheManager(private val context: Context) {
             val decoded = decodeSampledBitmap(bytes, MAX_DIM_PX) ?: return ""
             val scale = minOf(1f, MAX_DIM_PX.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
             val finalBmp = if (scale < 0.99f) {
-                Bitmap.createScaledBitmap(
-                    decoded,
+                decoded.scale(
                     (decoded.width * scale).toInt().coerceAtLeast(1),
-                    (decoded.height * scale).toInt().coerceAtLeast(1),
-                    true
+                    (decoded.height * scale).toInt().coerceAtLeast(1)
                 ).also { if (it !== decoded) decoded.recycle() }
             } else {
                 decoded

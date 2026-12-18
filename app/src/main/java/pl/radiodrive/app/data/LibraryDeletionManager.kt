@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -216,7 +217,7 @@ class LibraryDeletionManager(
     private enum class SafDeleteOutcome { DELETED, PERMISSION_DENIED, FAILED }
 
     private fun deleteSingleSafDocument(uriString: String): SafDeleteOutcome {
-        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return SafDeleteOutcome.FAILED
+        val uri = runCatching { uriString.toUri() }.getOrNull() ?: return SafDeleteOutcome.FAILED
         return try {
             val deleted = DocumentsContract.deleteDocument(context.contentResolver, uri)
             if (deleted) {

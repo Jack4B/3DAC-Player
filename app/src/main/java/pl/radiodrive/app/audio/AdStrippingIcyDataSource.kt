@@ -1,5 +1,6 @@
 package pl.radiodrive.app.audio
 
+import androidx.core.net.toUri
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -72,7 +73,7 @@ class AdStrippingIcyDataSource(
             val conn = openWithRedirects(dataSpec.uri.toString())
             connection = conn
             inputStream = conn.inputStream
-            currentUri = Uri.parse(conn.url.toString())
+            currentUri = conn.url.toString().toUri()
 
             metaInt = conn.getHeaderField("icy-metaint")?.toIntOrNull() ?: 0
 
@@ -234,7 +235,7 @@ class AdStrippingIcyDataSource(
                 connectTimeout = 10_000
                 readTimeout = 12_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) RadioDrive357/1.1")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
                 setRequestProperty("Icy-MetaData", "1")
                 setRequestProperty("Accept", "*/*")
             }

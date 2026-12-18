@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
@@ -78,12 +79,12 @@ data class LyricsUiState(
 @Composable
 fun LyricsSheet(
     lyricsState: LyricsUiState,
-    currentPositionMs: Long,
     onDismiss: () -> Unit,
     onRetrySearch: (artist: String, title: String) -> Unit,
     onSeekToMs: (Long) -> Unit,
     onCopiedNotice: (String) -> Unit
 ) {
+    val currentPositionMs = LocalPlaybackPositionMs.current.value
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showSearchEditor by remember { mutableStateOf(false) }

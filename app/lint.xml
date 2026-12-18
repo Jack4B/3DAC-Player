@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Library / AGP update reminders: handled by Dependabot pull requests (.github/dependabot.yml),
+         each one verified by CI, instead of failing or cluttering every lint run. -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <!-- The launcher foreground is full-bleed artwork on purpose (adaptive icon masks it). -->
+    <issue id="IconLauncherShape" severity="ignore" />
+</lint>

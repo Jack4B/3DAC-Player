@@ -296,7 +296,7 @@ class AlbumInfoRepository(context: Context) {
             connectTimeout = 5_000
             readTimeout = 6_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "RadioDrive357/1.0 (Android Audio Player)")
+            setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         return try {

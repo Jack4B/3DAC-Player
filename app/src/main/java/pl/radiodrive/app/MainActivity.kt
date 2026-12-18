@@ -23,6 +23,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.ui.RadioDriveViewModel
 import pl.radiodrive.app.ui.components.LibraryDeleteConfirmDialog
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.NeonIntroOverlay
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
 import pl.radiodrive.app.ui.screens.AlbumOptionsSheet
@@ -61,10 +63,23 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleVoiceSearchIntent(intent)
+    }
+
+    private fun handleVoiceSearchIntent(intent: Intent?) {
+        if (intent?.action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty()
+        viewModel.playFromSearch(query)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
+        if (savedInstanceState == null) handleVoiceSearchIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,10 +92,14 @@ class MainActivity : ComponentActivity() {
             val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
             val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
             val hiddenLibraryCount by viewModel.hiddenLibraryCount.collectAsStateWithLifecycle()
+            val listeningStatsLabel by viewModel.listeningStatsLabel.collectAsStateWithLifecycle()
             val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
             val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
             val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
             val masteringTelemetry by viewModel.masteringTelemetry.collectAsStateWithLifecycle()
+            // Collected as a State object (not `by`) so this scope never reads it; only leaf
+            // composables reading LocalPlaybackPositionMs.current.value recompose on each tick.
+            val playbackPositionState = viewModel.playbackPositionMs.collectAsStateWithLifecycle()
 
             val activeRadioLibraryMatch = remember(state.activeSource, state.liveSubtitle, state.offlineFolders) {
                 if (state.activeSource == PlaybackSource.RADIO && state.liveSubtitle.isNotBlank()) {
@@ -230,6 +249,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val backupExportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri -> if (uri != null) viewModel.exportBackup(uri) }
+            val backupImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) viewModel.importBackup(uri) }
+
             val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { }
@@ -269,6 +295,7 @@ class MainActivity : ComponentActivity() {
                 state.audiobooks.firstOrNull { it.id == id }
             }
 
+            CompositionLocalProvider(LocalPlaybackPositionMs provides playbackPositionState) {
             RadioDriveTheme(
                 themeMode = state.settings.themeMode,
                 palette = state.settings.colorPalette,
@@ -305,6 +332,8 @@ class MainActivity : ComponentActivity() {
                         onOpenAudiobookOptions = { book -> optionsAudiobookId = book.id },
                         onRequestDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
                         onRequestDeleteGroup = { group -> optionsAlbumGroup = group },
+                        onPlayTracksNext = viewModel::playTracksNext,
+                        onAddTracksToQueue = viewModel::addTracksToQueue,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipNext,
                         onSkipPrevious = viewModel::skipPrevious,
@@ -389,6 +418,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenAlbumOptions = { grp -> optionsAlbumGroup = grp },
                                 onDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
+                                onPlayTracksNext = viewModel::playTracksNext,
+                                onAddTracksToQueue = viewModel::addTracksToQueue,
                                 onDeleteGroup = { grp -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(grp) },
                                 onExpandPlayer = { isPlayerExpanded = true }
                             )
@@ -556,6 +587,12 @@ class MainActivity : ComponentActivity() {
                             onRestoreHiddenLibraryItems = viewModel::restoreHiddenLibraryItems,
                             onResetMusicCoversAndRescan = viewModel::resetAllMusicCoversAndRescan,
                             onClearMetadataCache = viewModel::clearOnlineMetadataCaches,
+                            onExportBackup = {
+                                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                backupExportLauncher.launch("3DAC-Player-kopia-$stamp.json")
+                            },
+                            listeningStatsLabel = listeningStatsLabel,
+                            onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
@@ -683,7 +720,9 @@ class MainActivity : ComponentActivity() {
                             galleryCoverPicker.launch("image/*")
                         },
                         onClearCover = { viewModel.clearAlbumCover(group) },
-                        onDeleteGroup = { pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) }
+                        onDeleteGroup = { pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) },
+                        onPlayNext = { viewModel.playTracksNext(group.tracks) },
+                        onAddToQueue = { viewModel.addTracksToQueue(group.tracks) }
                     )
                 }
 
@@ -754,13 +793,13 @@ class MainActivity : ComponentActivity() {
                 if (lyricsState.isOpen) {
                     LyricsSheet(
                         lyricsState = lyricsState,
-                        currentPositionMs = state.positionMs,
                         onDismiss = viewModel::closeLyrics,
                         onRetrySearch = viewModel::retryLyricsSearch,
                         onSeekToMs = viewModel::seekTo,
                         onCopiedNotice = viewModel::showFeedback
                     )
                 }
+            }
             }
         }
     }

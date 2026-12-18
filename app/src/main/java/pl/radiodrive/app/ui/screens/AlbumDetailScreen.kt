@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -113,6 +115,8 @@ fun AlbumDetailScreen(
     onPlaySubGroup: (OfflineGroup) -> Unit = {},
     onOpenAlbumOptions: (OfflineGroup) -> Unit = {},
     onDeleteTrack: (OfflineTrack) -> Unit = {},
+    onPlayTracksNext: (List<OfflineTrack>) -> Unit = {},
+    onAddTracksToQueue: (List<OfflineTrack>) -> Unit = {},
     onDeleteGroup: (OfflineGroup) -> Unit = {},
     onExpandPlayer: () -> Unit
 ) {
@@ -624,15 +628,25 @@ fun AlbumDetailScreen(
                                     )
                                 }
 
-                                IconButton(
-                                    onClick = { onDeleteTrack(track) },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Usuń utwór",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                                var showTrackMenu by remember(track.uriString) { mutableStateOf(false) }
+                                Box {
+                                    IconButton(
+                                        onClick = { showTrackMenu = true },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "Więcej opcji utworu",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    TrackActionsMenu(
+                                        expanded = showTrackMenu,
+                                        onDismiss = { showTrackMenu = false },
+                                        onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                        onAddToQueue = { onAddTracksToQueue(listOf(track)) },
+                                        onDelete = { onDeleteTrack(track) }
                                     )
                                 }
                             }
@@ -729,7 +743,9 @@ fun AlbumOptionsSheet(
     onSearchCoverOnline: () -> Unit,
     onPickCoverGallery: () -> Unit,
     onClearCover: () -> Unit,
-    onDeleteGroup: () -> Unit
+    onDeleteGroup: () -> Unit,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -770,6 +786,29 @@ fun AlbumOptionsSheet(
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            if (onPlayNext != null) {
+                AlbumMenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    title = "Zagraj następną",
+                    subtitle = "Wstaw całą płytę zaraz po bieżącym utworze",
+                    onClick = {
+                        onDismiss()
+                        onPlayNext()
+                    }
+                )
+            }
+            if (onAddToQueue != null) {
+                AlbumMenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    title = "Dodaj płytę do kolejki",
+                    subtitle = "Na koniec aktualnie granej listy",
+                    onClick = {
+                        onDismiss()
+                        onAddToQueue()
+                    }
+                )
+            }
 
             AlbumMenuActionRow(
                 icon = Icons.Rounded.ImageSearch,

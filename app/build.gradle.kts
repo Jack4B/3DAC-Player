@@ -12,8 +12,8 @@ android {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "2.5.0"
+        versionCode = 14
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -49,6 +49,14 @@ android {
         compose = true
         buildConfig = true
         aidl = true
+    }
+
+    lint {
+        // Lint is part of CI: keep it at zero errors. Dependency-update nags are handled by
+        // Dependabot PRs and launcher-art checks by design, see lint.xml.
+        lintConfig = file("lint.xml")
+        abortOnError = true
+        checkDependencies = false
     }
 
     packaging {
@@ -89,6 +97,6 @@ dependencies {
     implementation(libs.shizuku.provider)
 
     testImplementation(libs.junit)
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.org.json)
     debugImplementation(libs.androidx.ui.tooling)
 }
