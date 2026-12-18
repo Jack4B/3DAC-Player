@@ -59,6 +59,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.MainActivity
@@ -405,6 +407,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         observePreferences()
         observeAndRestoreLastSession()
         startProgressTicker()
+        observeWidgetState()
         runCatching {
             val filter = IntentFilter(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1084,6 +1087,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 tickCount++
                 delay(250L)
             }
+        }
+    }
+
+    private fun observeWidgetState() {
+        serviceScope.launch {
+            PlaybackEngineBridge.snapshot
+                .map { snap ->
+                    pl.radiodrive.app.widget.PlayerWidgetProvider.WidgetState(
+                        title = snap.liveTitle.ifBlank { snap.currentStation?.name.orEmpty() },
+                        subtitle = snap.liveSubtitle,
+                        isPlaying = snap.isPlaying,
+                        serviceAlive = true
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { state ->
+                    pl.radiodrive.app.widget.PlayerWidgetProvider.update(applicationContext, state)
+                }
         }
     }
 
@@ -2434,6 +2455,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
         PlaybackEngineBridge.commandReceiver = null
+        val lastSnap = PlaybackEngineBridge.snapshot.value
+        pl.radiodrive.app.widget.PlayerWidgetProvider.update(
+            applicationContext,
+            pl.radiodrive.app.widget.PlayerWidgetProvider.WidgetState(
+                title = lastSnap.liveTitle.ifBlank { lastSnap.currentStation?.name.orEmpty() },
+                serviceAlive = false
+            )
+        )
         updateWifiLock(false)
         runCatching { unregisterReceiver(bluetoothReceiver) }
         radioDsp.release()
