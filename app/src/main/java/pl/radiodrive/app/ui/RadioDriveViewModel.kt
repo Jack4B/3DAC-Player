@@ -649,6 +649,85 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // ==================== MUSIC ALBUM COVER PICKER & RESET ====================
+
+    fun searchAlbumCovers(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            _coverSearch.value = _coverSearch.value.copy(isLoading = true, errorMessage = null)
+            val candidates = artworkCache.searchWebAlbumCoverImages(clean)
+            _coverSearch.value = _coverSearch.value.copy(
+                isLoading = false,
+                candidates = candidates,
+                errorMessage = if (candidates.isEmpty()) "Brak bezpośrednich wyników — sprawdź zakładkę „Google Grafika”." else null
+            )
+        }
+    }
+
+    fun saveCroppedAlbumCover(
+        group: OfflineGroup,
+        bitmap: Bitmap,
+        leftNorm: Float,
+        topNorm: Float,
+        widthNorm: Float,
+        heightNorm: Float
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedPath = artworkCache.saveCroppedCover(
+                cacheKey = "custom_album_${group.id}",
+                source = bitmap,
+                leftNorm = leftNorm,
+                topNorm = topNorm,
+                widthNorm = widthNorm,
+                heightNorm = heightNorm
+            )
+            if (savedPath.isNotBlank()) {
+                val trackUris = group.tracks.map { it.uriString }
+                db.updateTracksArtworkByUris(trackUris, savedPath)
+                reloadMusicFoldersFromDb()
+                val curUri = PlaybackEngineBridge.snapshot.value.currentTrack?.uriString
+                if (curUri != null && curUri in trackUris) {
+                    PlaybackEngineBridge.updateSnapshot { it.copy(liveArtworkPath = savedPath) }
+                }
+                _userFeedback.value = "Zapisano nową okładkę płyty (${trackUris.size} utw.)."
+            }
+            _coverSearch.value = CoverSearchUiState()
+        }
+    }
+
+    fun clearAlbumCover(group: OfflineGroup) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val trackUris = group.tracks.map { it.uriString }
+            db.updateTracksArtworkByUris(trackUris, "")
+            artworkCache.pruneOrphanArtwork(db.getAllReferencedArtworkPaths())
+            reloadMusicFoldersFromDb()
+            val curUri = PlaybackEngineBridge.snapshot.value.currentTrack?.uriString
+            if (curUri != null && curUri in trackUris) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(liveArtworkPath = "") }
+            }
+            _userFeedback.value = "Wyczyszczono okładkę dla „${group.title}”."
+        }
+    }
+
+    fun resetAllMusicCoversAndRescan() {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.clearAllMusicArtwork()
+            artworkCache.clearNegativeLookupCache()
+            artworkCache.pruneOrphanArtwork(db.getAllReferencedArtworkPaths())
+            reloadMusicFoldersFromDb()
+            _userFeedback.value = "Wyczyszczono stare okładki muzyki — skanuję ponownie..."
+            launch { refreshMusicLibrary() }
+        }
+    }
+
+    private suspend fun reloadMusicFoldersFromDb() {
+        val uris = prefs.folderUrisFlow.first()
+        val updated = indexer.loadCachedMusic(uris)
+        _offlineFolders.value = updated
+        PlaybackEngineBridge.updateCachedFolders(updated)
+    }
+
     // ==================== VOICE-STYLE AUDIOBOOK ACTIONS ====================
 
     fun setAudiobookCompleted(bookId: String, completed: Boolean) {

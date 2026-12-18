@@ -200,6 +200,29 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         )
     }
 
+    fun updateTracksArtworkByUris(uris: Collection<String>, artworkPath: String) {
+        if (uris.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val cv = ContentValues().apply { put("artwork_path", artworkPath) }
+            for (uri in uris) {
+                db.update("music_tracks", cv, "uri_string = ?", arrayOf(uri))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun clearAllMusicArtwork(): Int {
+        val cv = ContentValues().apply {
+            put("artwork_path", "")
+            put("last_modified", 0L)
+        }
+        return writableDatabase.update("music_tracks", cv, null, null)
+    }
+
     fun deleteMusicTracksByUris(uris: Collection<String>) {
         if (uris.isEmpty()) return
         val db = writableDatabase

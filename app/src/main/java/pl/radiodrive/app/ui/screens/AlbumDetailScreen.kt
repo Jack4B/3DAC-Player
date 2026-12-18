@@ -28,24 +28,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +101,7 @@ fun AlbumDetailScreen(
     onShufflePlay: () -> Unit,
     onToggleFavoriteTrack: (String) -> Unit,
     onOpenTrackLyrics: (OfflineTrack) -> Unit,
+    onOpenAlbumOptions: (OfflineGroup) -> Unit = {},
     onDeleteTrack: (OfflineTrack) -> Unit = {},
     onDeleteGroup: (OfflineGroup) -> Unit = {},
     onExpandPlayer: () -> Unit
@@ -209,7 +218,7 @@ fun AlbumDetailScreen(
                             }
 
                             Surface(
-                                onClick = { onDeleteGroup(group) },
+                                onClick = { onOpenAlbumOptions(group) },
                                 shape = CircleShape,
                                 color = if (isDark) Color.White.copy(alpha = 0.12f)
                                 else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -218,9 +227,8 @@ fun AlbumDetailScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Usuń album",
-                                        tint = MaterialTheme.colorScheme.error
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Opcje albumu i okładki"
                                     )
                                 }
                             }
@@ -251,6 +259,7 @@ fun AlbumDetailScreen(
                                     ),
                                     RoundedCornerShape(26.dp)
                                 )
+                                .clickable { onOpenAlbumOptions(group) }
                         ) {
                             CoverArtworkBox(
                                 artworkPathOrUrl = group.artworkPath,
@@ -607,5 +616,137 @@ private fun MetaBadge(text: String, highlight: Boolean = false) {
             else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
+    }
+}
+
+/**
+ * Context menu for any Music Album / Artist group (long-press tile or tap cover / ⋮ in AlbumDetailScreen):
+ * Online Cover Search + Crop, Gallery Cover Picker, Clear Wrong Cover, and Delete Album.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AlbumOptionsSheet(
+    group: OfflineGroup,
+    onDismiss: () -> Unit,
+    onSearchCoverOnline: () -> Unit,
+    onPickCoverGallery: () -> Unit,
+    onClearCover: () -> Unit,
+    onDeleteGroup: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 6.dp)
+            ) {
+                CoverArtworkBox(
+                    artworkPathOrUrl = group.artworkPath,
+                    fallbackLabel = group.title,
+                    fallbackIcon = Icons.Rounded.Album,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.size(56.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(group.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = "${group.subtitle} · ${group.trackCount} utw.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            AlbumMenuActionRow(
+                icon = Icons.Rounded.ImageSearch,
+                title = "Pobierz okładkę płyty z sieci (wyszukaj i przytnij)",
+                subtitle = "iTunes HD, Obrazy HD i Google Grafika + kadrowanie 1:1",
+                onClick = {
+                    onDismiss()
+                    onSearchCoverOnline()
+                }
+            )
+            AlbumMenuActionRow(
+                icon = Icons.Rounded.PhotoLibrary,
+                title = "Wybierz okładkę płyty z galerii telefonu",
+                subtitle = "Przytnij własny obraz do kwadratu 1:1",
+                onClick = {
+                    onDismiss()
+                    onPickCoverGallery()
+                }
+            )
+            if (group.artworkPath.isNotBlank()) {
+                AlbumMenuActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    title = "Wyczyść błędną okładkę tej płyty",
+                    subtitle = "Usuwa przypisaną okładkę ze wszystkich utworów tego albumu",
+                    onClick = {
+                        onClearCover()
+                        onDismiss()
+                    }
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            AlbumMenuActionRow(
+                icon = Icons.Rounded.DeleteForever,
+                title = "Usuń album (z biblioteki lub z telefonu)",
+                subtitle = "Pozwala ukryć w aplikacji albo skasować pliki źródłowe (${group.trackCount} utw.)",
+                isDestructive = true,
+                onClick = {
+                    onDismiss()
+                    onDeleteGroup()
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun AlbumMenuActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+            )
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

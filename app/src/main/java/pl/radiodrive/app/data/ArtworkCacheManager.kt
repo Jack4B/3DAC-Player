@@ -79,10 +79,14 @@ class ArtworkCacheManager(private val context: Context) {
         }.getOrDefault("")
     }
 
-    suspend fun fetchOnlineAlbumCover(artist: String, album: String): String = withContext(Dispatchers.IO) {
+    suspend fun fetchOnlineAlbumCover(
+        artist: String,
+        album: String,
+        isCompilation: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
         val cleanAlbum = album.trim()
-        val cleanArtist = artist.trim()
-        if (cleanAlbum.isBlank()) return@withContext ""
+        val cleanArtist = if (isCompilation) "" else artist.trim()
+        if (cleanAlbum.isBlank() || isGenericOrBareYearAlbumName(cleanAlbum)) return@withContext ""
 
         val key = "online_album_${cleanArtist.lowercase()}_${cleanAlbum.lowercase()}"
         val outFile = fileForKey(key)
@@ -93,8 +97,16 @@ class ArtworkCacheManager(private val context: Context) {
             .filter { it.isNotBlank() && !it.equals("Nieznany wykonawca", ignoreCase = true) }
             .joinToString(" ")
 
-        val imageUrl = searchItunesImages(query, entity = "album", limit = 1).firstOrNull()?.url
-            ?: searchBingDirectImages("$query album cover", limit = 3).firstOrNull()?.url
+        // Verify returned iTunes album actually matches our requested album title so compilations
+        // (e.g. "25 lat Listy Przebojów Trójki") never receive an unrelated artist's cover!
+        val itunesMatch = searchItunesImages(query, entity = "album", limit = 6)
+            .firstOrNull { isRelevantAlbumMatch(cleanAlbum, it.titleHint) }
+            ?.url
+        val imageUrl = itunesMatch
+            ?: searchBingDirectImages("\"$cleanAlbum\" $cleanArtist okładka album cover".trim(), limit = 4)
+                .firstOrNull { cand ->
+                    cand.titleHint.isBlank() || isRelevantAlbumMatch(cleanAlbum, cand.titleHint)
+                }?.url
         if (imageUrl != null) {
             val saved = downloadAndCacheImage(imageUrl, outFile)
             if (saved.isNotBlank()) return@withContext saved
@@ -143,7 +155,27 @@ class ArtworkCacheManager(private val context: Context) {
     }
 
     /**
-     * Multi-source direct-image cover search for the native 3-column picker grid.
+     * Multi-source direct-image cover search for MUSIC albums (Bing Direct HD + iTunes Albums).
+     */
+    suspend fun searchWebAlbumCoverImages(query: String): List<CoverImageCandidate> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isBlank()) return@withContext emptyList()
+
+        coroutineScope {
+            val itunesAlbums = async { searchItunesImages(clean, entity = "album", limit = 12) }
+            val bingCovers = async { searchBingDirectImages("$clean okładka płyty album cover", limit = 18) }
+
+            val combined = buildList {
+                addAll(itunesAlbums.await())
+                addAll(bingCovers.await())
+            }
+            val seen = HashSet<String>()
+            combined.filter { seen.add(it.url) }
+        }
+    }
+
+    /**
+     * Multi-source direct-image cover search for the native 3-column picker grid (Audiobooks).
      * Every returned CoverImageCandidate points directly to an image file (NEVER a store webpage).
      */
     suspend fun searchWebCoverImages(query: String): List<CoverImageCandidate> = withContext(Dispatchers.IO) {
@@ -507,6 +539,52 @@ class ArtworkCacheManager(private val context: Context) {
             nowMs: Long,
             ttlMs: Long = NEGATIVE_CACHE_TTL_MS
         ): Boolean = recordedAtMs > 0L && (nowMs - recordedAtMs) in 0L until ttlMs
+
+        private val BARE_YEAR_OR_DISC_REGEX = Regex(
+            """^((19|20)\d{2}|cd\s*\d+|disc\s*\d+|disk\s*\d+|p[łl]yta\s*\d+|vol\.?\s*\d+|cz\.?\s*\d+)$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val MULTI_DISC_DIR_REGEX = Regex(
+            """^(cd\s*\d+|disc\s*\d+|disk\s*\d+|p[łl]yta\s*\d+)$""",
+            RegexOption.IGNORE_CASE
+        )
+
+        internal fun isMultiDiscSubFolder(dirName: String): Boolean =
+            MULTI_DISC_DIR_REGEX.matches(dirName.trim())
+
+        internal fun isGenericOrBareYearAlbumName(albumName: String): Boolean {
+            val clean = albumName.trim()
+            if (clean.length < 3) return true
+            if (BARE_YEAR_OR_DISC_REGEX.matches(clean)) return true
+            val lower = clean.lowercase()
+            return lower in setOf("music", "muzyka", "download", "downloads", "pobrane", "unknown", "unknown album", "various", "various artists")
+        }
+
+        /**
+         * Verifies that an online cover candidate title actually matches the requested album name
+         * (prevents unrelated fuzzy hits like Michael Bublé being stamped onto Polish LP3 compilations).
+         */
+        internal fun isRelevantAlbumMatch(requestedAlbum: String, candidateTitle: String): Boolean {
+            val reqTokens = tokenizeTitle(requestedAlbum)
+            val candTokens = tokenizeTitle(candidateTitle)
+            if (reqTokens.isEmpty() || candTokens.isEmpty()) return false
+            val matches = reqTokens.count { rt -> candTokens.any { ct -> ct == rt || (rt.length >= 4 && ct.startsWith(rt)) } }
+            val requiredMatches = when {
+                reqTokens.size <= 2 -> reqTokens.size
+                else -> kotlin.math.ceil(reqTokens.size * 0.55).toInt().coerceAtLeast(2)
+            }
+            return matches >= requiredMatches
+        }
+
+        private fun tokenizeTitle(raw: String): List<String> {
+            val normalized = java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                .replace('ł', 'l')
+            return normalized
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 2 && it !in setOf("the", "and", "vol", "cd", "lp", "ost", "remastered", "deluxe", "edition") }
+                .distinct()
+        }
 
         private val BING_MURL_REGEX = Regex("murl&quot;:&quot;(https?://[^&]+?)&quot;")
         private val BING_TURL_REGEX = Regex("turl&quot;:&quot;(https?://[^&]+?)&quot;")

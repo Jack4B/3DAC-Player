@@ -177,19 +177,35 @@ class IncrementalLibraryIndexer(
         // Parallel online album cover enrichment for albums missing embedded/folder art
         if (fetchOnlineCovers) {
             val currentFolders = database.loadMusicFolders(activeFolderUris)
-            val albumsMissingArt = currentFolders
+            val tracksByAlbum = currentFolders
                 .flatMap { it.tracks }
-                .filter { it.album.isNotBlank() && it.artworkPath.isBlank() }
-                .distinctBy { it.album.trim().lowercase() }
+                .filter { it.album.isNotBlank() }
+                .groupBy { it.album.trim().lowercase() }
+
+            val albumsMissingArt = tracksByAlbum.values
+                .filter { albumTracks -> albumTracks.all { it.artworkPath.isBlank() } }
                 .take(25)
 
             if (albumsMissingArt.isNotEmpty()) {
                 val netSemaphore = Semaphore(permits = 4)
                 coroutineScope {
-                    albumsMissingArt.map { sample ->
+                    albumsMissingArt.map { albumTracks ->
                         async(Dispatchers.IO) {
                             netSemaphore.withPermit {
-                                val onlinePath = artworkCache.fetchOnlineAlbumCover(sample.artist, sample.album)
+                                val sample = albumTracks.first()
+                                val distinctArtists = albumTracks
+                                    .map { it.artist.trim().lowercase() }
+                                    .filter { it.isNotBlank() && it != "nieznany wykonawca" }
+                                    .distinct()
+                                    .size
+                                val isCompilation = distinctArtists >= 3 ||
+                                    sample.artist.contains("various", ignoreCase = true) ||
+                                    sample.artist.contains("różni", ignoreCase = true)
+                                val onlinePath = artworkCache.fetchOnlineAlbumCover(
+                                    artist = sample.artist,
+                                    album = sample.album,
+                                    isCompilation = isCompilation
+                                )
                                 if (onlinePath.isNotBlank()) {
                                     database.updateAlbumArtwork(sample.album, onlinePath)
                                 }
@@ -713,14 +729,23 @@ class IncrementalLibraryIndexer(
         for (entry in children) {
             if (entry.displayName.startsWith(".")) continue
             if (entry.isDirectory) {
+                // Only inherit a parent directory's cover into multi-disc subfolders (CD1 / Disc 2);
+                // NEVER bleed a parent folder's image into distinct album subfolders (e.g. yearly compilations)!
+                val isMultiDisc = ArtworkCacheManager.isMultiDiscSubFolder(entry.displayName)
+                val nextSubFolder = when {
+                    isMultiDisc && currentSubFolder.isNotBlank() -> currentSubFolder
+                    ArtworkCacheManager.isGenericOrBareYearAlbumName(entry.displayName) && currentSubFolder.isNotBlank() ->
+                        "$currentSubFolder · ${entry.displayName}"
+                    else -> entry.displayName
+                }
                 collectMusicFilesFast(
                     treeUri = treeUri,
                     dirDocId = entry.documentId,
                     dirUriString = entry.uriString,
                     rootUri = rootUri,
                     rootName = rootName,
-                    currentSubFolder = entry.displayName,
-                    inheritedCoverPath = localCover,
+                    currentSubFolder = nextSubFolder,
+                    inheritedCoverPath = if (isMultiDisc) localCover else "",
                     depth = depth + 1,
                     maxDepth = maxDepth,
                     out = out

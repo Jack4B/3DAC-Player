@@ -171,6 +171,7 @@ fun SettingsScreen(
     onRestoreDefaultStations: () -> Unit,
     onRefreshAllLibraries: () -> Unit,
     onRestoreHiddenLibraryItems: () -> Unit = {},
+    onResetMusicCoversAndRescan: () -> Unit = {},
     onClearMetadataCache: () -> Unit,
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
@@ -828,6 +829,16 @@ fun SettingsScreen(
                                             label = { Text(label, maxLines = 1, softWrap = false) }
                                         )
                                     }
+                                }
+
+                                OutlinedButton(
+                                    onClick = onResetMusicCoversAndRescan,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Wyczyść błędne okładki płyt i przeskanuj")
                                 }
 
                                 OutlinedButton(

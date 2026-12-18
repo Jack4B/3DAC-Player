@@ -41,6 +41,7 @@ import pl.radiodrive.app.ui.RadioDriveViewModel
 import pl.radiodrive.app.ui.components.LibraryDeleteConfirmDialog
 import pl.radiodrive.app.ui.components.NeonIntroOverlay
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
+import pl.radiodrive.app.ui.screens.AlbumOptionsSheet
 import pl.radiodrive.app.ui.screens.AudiobookDetailScreen
 import pl.radiodrive.app.ui.screens.AudiobookOptionsSheet
 import pl.radiodrive.app.ui.screens.CarModeScreen
@@ -97,6 +98,8 @@ class MainActivity : ComponentActivity() {
             var showEqualizerSheet by rememberSaveable { mutableStateOf(false) }
             var optionsAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
             var coverEditAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
+            var optionsAlbumGroup by remember { mutableStateOf<OfflineGroup?>(null) }
+            var coverEditAlbumGroup by remember { mutableStateOf<OfflineGroup?>(null) }
             var introCompleted by rememberSaveable { mutableStateOf(false) }
             var forceReplayIntro by remember { mutableStateOf(false) }
             var pendingDeleteTarget by remember { mutableStateOf<LibraryDeleteTarget?>(null) }
@@ -291,7 +294,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenAudiobookOptions = { book -> optionsAudiobookId = book.id },
                         onRequestDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
-                        onRequestDeleteGroup = { group -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) },
+                        onRequestDeleteGroup = { group -> optionsAlbumGroup = group },
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipNext,
                         onSkipPrevious = viewModel::skipPrevious,
@@ -321,14 +324,17 @@ class MainActivity : ComponentActivity() {
                         exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
                     ) {
                         selectedAlbumDetail?.let { openedGroup ->
-                            val liveTrackUris = remember(state.offlineFolders) {
-                                OfflineLibraryOrganizer.allTracks(state.offlineFolders).mapTo(hashSetOf()) { it.uriString }
+                            val allLiveTracksByUri = remember(state.offlineFolders) {
+                                OfflineLibraryOrganizer.allTracks(state.offlineFolders).associateBy { it.uriString }
                             }
-                            val liveTracks = remember(openedGroup.tracks, liveTrackUris) {
-                                openedGroup.tracks.filter { it.uriString in liveTrackUris }
+                            val liveTracks = remember(openedGroup.tracks, allLiveTracksByUri) {
+                                openedGroup.tracks.mapNotNull { allLiveTracksByUri[it.uriString] }
                             }
-                            val liveGroup = remember(openedGroup, liveTracks) {
-                                openedGroup.copy(tracks = liveTracks)
+                            val liveArtwork = remember(liveTracks) {
+                                liveTracks.firstOrNull { it.artworkPath.isNotBlank() }?.artworkPath ?: ""
+                            }
+                            val liveGroup = remember(openedGroup, liveTracks, liveArtwork) {
+                                openedGroup.copy(tracks = liveTracks, artworkPath = liveArtwork)
                             }
                             AlbumDetailScreen(
                                 group = liveGroup,
@@ -349,6 +355,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
                                 onOpenTrackLyrics = { track -> viewModel.openLyricsForTrack(track) },
+                                onOpenAlbumOptions = { grp -> optionsAlbumGroup = grp },
                                 onDeleteTrack = { track -> pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(track) },
                                 onDeleteGroup = { grp -> pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(grp) },
                                 onExpandPlayer = { isPlayerExpanded = true }
@@ -515,6 +522,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.refreshAudiobooksLibrary()
                             },
                             onRestoreHiddenLibraryItems = viewModel::restoreHiddenLibraryItems,
+                            onResetMusicCoversAndRescan = viewModel::resetAllMusicCoversAndRescan,
                             onClearMetadataCache = viewModel::clearOnlineMetadataCaches,
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
@@ -623,6 +631,60 @@ class MainActivity : ComponentActivity() {
                         onDismiss = {
                             viewModel.resetCoverSearchState()
                             coverEditAudiobookId = null
+                        }
+                    )
+                }
+
+                optionsAlbumGroup?.let { group ->
+                    AlbumOptionsSheet(
+                        group = group,
+                        onDismiss = { optionsAlbumGroup = null },
+                        onSearchCoverOnline = {
+                            viewModel.resetCoverSearchState()
+                            coverEditAudiobookId = null
+                            coverEditAlbumGroup = group
+                        },
+                        onPickCoverGallery = {
+                            viewModel.resetCoverSearchState()
+                            coverEditAudiobookId = null
+                            coverEditAlbumGroup = group
+                            galleryCoverPicker.launch("image/*")
+                        },
+                        onClearCover = { viewModel.clearAlbumCover(group) },
+                        onDeleteGroup = { pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) }
+                    )
+                }
+
+                coverEditAlbumGroup?.let { group ->
+                    val albumInitialQuery = remember(group.id) {
+                        val distinctArtists = group.tracks
+                            .map { it.artist.trim() }
+                            .filter { it.isNotBlank() && !it.equals("Nieznany wykonawca", ignoreCase = true) }
+                            .distinctBy { it.lowercase() }
+                        val singleArtist = if (distinctArtists.size in 1..2) distinctArtists.first() else ""
+                        listOf(singleArtist, group.title)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                    }
+                    CoverSearchAndCropDialog(
+                        targetKey = "album:${group.id}",
+                        initialQuery = albumInitialQuery,
+                        searchPlaceholder = "Nazwa płyty / wykonawca...",
+                        searchState = coverSearch,
+                        pendingCropBitmap = coverSearch.pendingCropBitmap,
+                        isLoadingBitmap = coverSearch.isLoadingBitmap,
+                        onSearch = viewModel::searchAlbumCovers,
+                        onPickGallery = { galleryCoverPicker.launch("image/*") },
+                        onSelectCandidate = viewModel::downloadCoverForCrop,
+                        onSelectRawImageUrl = viewModel::downloadRawImageUrlForCrop,
+                        onBackToSearch = viewModel::clearPendingCropBitmap,
+                        onSaveCropped = { bmp, l, t, w, h ->
+                            viewModel.saveCroppedAlbumCover(group, bmp, l, t, w, h)
+                            coverEditAlbumGroup = null
+                        },
+                        onDismiss = {
+                            viewModel.resetCoverSearchState()
+                            coverEditAlbumGroup = null
                         }
                     )
                 }

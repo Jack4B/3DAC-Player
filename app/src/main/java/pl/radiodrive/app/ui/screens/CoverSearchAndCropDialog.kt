@@ -186,7 +186,8 @@ internal object SquareCropMath {
 }
 
 /**
- * Direct-Image Cover Picker + Google Grafika (store-link-blocked) + Interactive Square Cropper.
+ * Direct-Image Cover Picker + Google Grafika (store-link-blocked) + Interactive Square Cropper
+ * for Audiobooks.
  */
 @Composable
 fun CoverSearchAndCropDialog(
@@ -202,19 +203,55 @@ fun CoverSearchAndCropDialog(
     onSaveCropped: (bitmap: Bitmap, leftNorm: Float, topNorm: Float, widthNorm: Float, heightNorm: Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var query by remember(book.id) {
-        mutableStateOf(
-            listOf(book.author.takeUnless { it == "Autor nieznany" }.orEmpty(), book.title)
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-        )
+    val initialQuery = remember(book.id) {
+        listOf(book.author.takeUnless { it == "Autor nieznany" }.orEmpty(), book.title)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
     }
+    CoverSearchAndCropDialog(
+        targetKey = "book:${book.id}",
+        initialQuery = initialQuery,
+        searchPlaceholder = "Tytuł i autor książki...",
+        searchState = searchState,
+        pendingCropBitmap = pendingCropBitmap,
+        isLoadingBitmap = isLoadingBitmap,
+        onSearch = onSearch,
+        onPickGallery = onPickGallery,
+        onSelectCandidate = onSelectCandidate,
+        onSelectRawImageUrl = onSelectRawImageUrl,
+        onBackToSearch = onBackToSearch,
+        onSaveCropped = onSaveCropped,
+        onDismiss = onDismiss
+    )
+}
+
+/**
+ * Unified Direct-Image Cover Picker + Google Grafika (store-link-blocked) + Interactive Square Cropper
+ * shared by both Audiobooks and Music Albums.
+ */
+@Composable
+fun CoverSearchAndCropDialog(
+    targetKey: String,
+    initialQuery: String,
+    searchPlaceholder: String,
+    searchState: CoverSearchUiState,
+    pendingCropBitmap: Bitmap?,
+    isLoadingBitmap: Boolean,
+    onSearch: (String) -> Unit,
+    onPickGallery: () -> Unit,
+    onSelectCandidate: (CoverImageCandidate) -> Unit,
+    onSelectRawImageUrl: (String) -> Unit,
+    onBackToSearch: () -> Unit,
+    onSaveCropped: (bitmap: Bitmap, leftNorm: Float, topNorm: Float, widthNorm: Float, heightNorm: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember(targetKey) { mutableStateOf(initialQuery) }
     // Default to Tab 0 = Direct Images Grid (100% direct HD cover URLs, zero store pages!),
     // Tab 1 = Google Grafika WebView (store links blocked, clicking image opens cropper directly!)
-    var sourceTab by remember(book.id) { mutableIntStateOf(0) }
-    var submittedGoogleQuery by remember(book.id) { mutableStateOf(query) }
+    var sourceTab by remember(targetKey) { mutableIntStateOf(0) }
+    var submittedGoogleQuery by remember(targetKey) { mutableStateOf(query) }
 
-    LaunchedEffect(book.id) {
+    LaunchedEffect(targetKey) {
         if (pendingCropBitmap == null && searchState.candidates.isEmpty() && !searchState.isLoading) {
             onSearch(query)
         }
@@ -328,7 +365,7 @@ fun CoverSearchAndCropDialog(
                             OutlinedTextField(
                                 value = query,
                                 onValueChange = { query = it },
-                                placeholder = { Text("Tytuł i autor książki...") },
+                                placeholder = { Text(searchPlaceholder) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
