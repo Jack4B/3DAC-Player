@@ -436,7 +436,7 @@ class SonoraAudiophileDspCore {
                 for (f in 0 until frameCount) {
                     val l = interleaved[idx]
                     val r = interleaved[idx + 1]
-                    feedAnalysisSample(l, r, spectrumListener, telemetryListener)
+                    feedAnalysisSample(0.5 * (l + r), l, r, spectrumListener, telemetryListener)
                     idx += 2
                 }
             }
@@ -458,8 +458,10 @@ class SonoraAudiophileDspCore {
 
         var idx = 0
         for (f in 0 until frameCount) {
-            var l = interleaved[idx]
-            var r = interleaved[idx + 1]
+            val rawL = interleaved[idx]
+            val rawR = interleaved[idx + 1]
+            var l = rawL
+            var r = rawR
 
             if (preGain != 1.0) {
                 l *= preGain
@@ -554,7 +556,15 @@ class SonoraAudiophileDspCore {
             interleaved[idx] = l
             interleaved[idx + 1] = r
             if (spectrumListener != null || telemetryListener != null) {
-                feedAnalysisSample(l, r, spectrumListener, telemetryListener)
+                // Feed raw pre-DSP mono into spectral FFT auditor so EQ/headroom/tube never skew Fake-FLAC detection,
+                // while LUFS / True Peak / Phase Correlation measure the live output accurately!
+                feedAnalysisSample(
+                    rawMono = 0.5 * (rawL + rawR),
+                    outL = l,
+                    outR = r,
+                    spectrumListener = spectrumListener,
+                    telemetryListener = telemetryListener
+                )
             }
             idx += 2
         }
@@ -568,7 +578,7 @@ class SonoraAudiophileDspCore {
             if (spectrumListener != null || telemetryListener != null) {
                 for (i in 0 until frameCount) {
                     val s = samples[i]
-                    feedAnalysisSample(s, s, spectrumListener, telemetryListener)
+                    feedAnalysisSample(s, s, s, spectrumListener, telemetryListener)
                 }
             }
             return
@@ -581,7 +591,8 @@ class SonoraAudiophileDspCore {
         val preGain = preAmpGainLinear
 
         for (i in 0 until frameCount) {
-            var x = samples[i] * preGain
+            val rawX = samples[i]
+            var x = rawX * preGain
             if (applyEq) {
                 for (b in 0 until 10) {
                     val flt = eqFilters[b]
@@ -602,19 +613,19 @@ class SonoraAudiophileDspCore {
             val out = if (applyLimiter) softPeakLimit(x) else x.coerceIn(-1.0, 1.0)
             samples[i] = out
             if (spectrumListener != null || telemetryListener != null) {
-                feedAnalysisSample(out, out, spectrumListener, telemetryListener)
+                feedAnalysisSample(rawX, out, out, spectrumListener, telemetryListener)
             }
         }
     }
 
     private fun feedAnalysisSample(
-        l: Double,
-        r: Double,
+        rawMono: Double,
+        outL: Double,
+        outR: Double,
         spectrumListener: ((FloatArray) -> Unit)?,
         telemetryListener: ((MasteringTelemetrySnapshot) -> Unit)?
     ) {
-        val mono = 0.5 * (l + r)
-        fftRing[fftRingPos] = mono
+        fftRing[fftRingPos] = rawMono
         fftRingPos = (fftRingPos + 1) and (FFT_SIZE - 1)
         fftHopCounter++
         if (fftHopCounter >= fftHopSize) {
@@ -624,10 +635,10 @@ class SonoraAudiophileDspCore {
         }
 
         if (telemetryListener != null) {
-            meterSumSqL += l * l
-            meterSumSqR += r * r
-            meterSumLR += l * r
-            val pk = maxOf(abs(l), abs(r))
+            meterSumSqL += outL * outL
+            meterSumSqR += outR * outR
+            meterSumLR += outL * outR
+            val pk = maxOf(abs(outL), abs(outR))
             if (pk > meterPeak) meterPeak = pk
             meterSampleCount++
             if (meterSampleCount >= meterWindowSize) {
@@ -766,14 +777,14 @@ class SonoraAudiophileDspCore {
         }
 
         // Real-time High-Frequency Spectral Shelf Analysis (for Live Fake-FLAC Auditor)
-        if (sampleRateHz >= 44_100.0) {
+        if (sampleRateHz >= 32_000.0) {
             val binHz = sampleRateHz / FFT_SIZE.toDouble()
             var midE = 0.0; var midCnt = 0
             var b16E = 0.0; var b16Cnt = 0
             var b18E = 0.0; var b18Cnt = 0
             var b20E = 0.0; var b20Cnt = 0
-            var highestActiveBin = 0
 
+            // Pass 1: compute mid-band reference energy (1..8 kHz)
             for (k in 1..maxBin) {
                 val re = fftRe[k]
                 val im = fftIm[k]
@@ -785,11 +796,18 @@ class SonoraAudiophileDspCore {
                     freq in 18000.0..20000.0 -> { b18E += mag; b18Cnt++ }
                     freq > 20000.0 -> { b20E += mag; b20Cnt++ }
                 }
-                if (mag > 0.00018) highestActiveBin = k
             }
             val midAvg = if (midCnt > 0) midE / midCnt else 0.0
-            // Only accumulate active musical frames (ignore silence/fade-ins)
-            if (midAvg > 0.0035) {
+            // Gate at -69 dB per bin so even quiet dynamic jazz/classical FLAC & speech accumulate reliably
+            if (midAvg > 0.00035) {
+                val activeThreshold = maxOf(midAvg * 0.012, 0.000015)
+                var highestActiveBin = 0
+                for (k in 1..maxBin) {
+                    val re = fftRe[k]
+                    val im = fftIm[k]
+                    val mag = sqrt(re * re + im * im) / (FFT_SIZE / 2.0)
+                    if (mag > activeThreshold) highestActiveBin = k
+                }
                 auditFrames++
                 auditMidBandAccum += midAvg
                 if (b16Cnt > 0) auditBand16to18Accum += (b16E / b16Cnt)
@@ -799,7 +817,7 @@ class SonoraAudiophileDspCore {
                 detectedCutoffKhzSmooth = if (detectedCutoffKhzSmooth <= 0.1) {
                     frameCutoffKhz
                 } else {
-                    maxOf(detectedCutoffKhzSmooth * 0.96 + frameCutoffKhz * 0.04, frameCutoffKhz * 0.25 + detectedCutoffKhzSmooth * 0.75)
+                    maxOf(detectedCutoffKhzSmooth * 0.96 + frameCutoffKhz * 0.04, frameCutoffKhz * 0.30 + detectedCutoffKhzSmooth * 0.70)
                 }
             }
         }
@@ -905,7 +923,7 @@ class SonoraAudiophileDspCore {
             band20PlusEnergy: Double
         ): LosslessAuditVerdict {
             if (!isLosslessCodec) return LosslessAuditVerdict.LOSSY_SOURCE
-            if (sampleRateHz < 44_100 || analyzedFrames < 28 || midEnergy <= 1e-6) {
+            if (sampleRateHz < 44_100 || analyzedFrames < 10 || midEnergy <= 1e-6) {
                 return LosslessAuditVerdict.ANALYZING
             }
             val r16 = band16to18Energy / midEnergy

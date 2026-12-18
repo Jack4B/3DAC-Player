@@ -115,7 +115,7 @@ class RoadNoiseAndMasteringAuditTest {
         assertEquals(
             LosslessAuditVerdict.ANALYZING,
             SonoraAudiophileDspCore.classifyLosslessSpectrum(
-                isLosslessCodec = true, sampleRateHz = 44100, analyzedFrames = 10,
+                isLosslessCodec = true, sampleRateHz = 44100, analyzedFrames = 5,
                 midEnergy = 10.0, band16to18Energy = 0.0, band18to20Energy = 0.0, band20PlusEnergy = 0.0
             )
         )
@@ -184,5 +184,84 @@ class RoadNoiseAndMasteringAuditTest {
         core.processStereoFrames(inverted, frames)
         assertNotNull(latestOutPhase)
         assertTrue("Out-of-phase stereo should have correlation < -0.8", latestOutPhase!!.phaseCorrelation < -0.8f)
+    }
+
+    @Test
+    fun endToEnd64BitFftAuditorDetectsQuietTrueFlacFakeFlacAndLossyRadio() {
+        val sampleRate = 48_000
+        val frames = 36_000 // 0.75s of audio (~23 FFT hops -> plenty to lock in!)
+
+        // 1. Quiet dynamic True-FLAC (-20 dBFS, harmonics up to 21 kHz) WITH heavy EQ + Auto-Headroom ON
+        var trueFlacSnap: MasteringTelemetrySnapshot? = null
+        val core = SonoraAudiophileDspCore().apply {
+            configureSampleRate(sampleRate)
+            currentStreamIsLosslessCodec = true
+            updateConfig(
+                AudiophileDspConfig(
+                    eqEnabled = true,
+                    tenBandGainsDb = doubleArrayOf(5.0, 4.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, -4.0, -6.0),
+                    autoHeadroomEnabled = true
+                )
+            )
+            onMasteringTelemetry = { trueFlacSnap = it }
+        }
+        val trueFlacBuf = DoubleArray(frames * 2)
+        for (f in 0 until frames) {
+            val t = f.toDouble() / sampleRate
+            val s = 0.06 * sin(2.0 * PI * 1500.0 * t) +
+                0.04 * sin(2.0 * PI * 4200.0 * t) +
+                0.015 * sin(2.0 * PI * 17200.0 * t) +
+                0.012 * sin(2.0 * PI * 21200.0 * t)
+            trueFlacBuf[f * 2] = s
+            trueFlacBuf[f * 2 + 1] = s
+        }
+        core.processStereoFrames(trueFlacBuf, frames)
+        assertNotNull(trueFlacSnap)
+        assertTrue("Quiet true FLAC should accumulate >= 10 frames (got ${trueFlacSnap!!.analyzedFrames})",
+            trueFlacSnap!!.analyzedFrames >= 10)
+        assertTrue("True FLAC cutoff should exceed 19.5 kHz (got ${trueFlacSnap!!.detectedCutoffKhz})",
+            trueFlacSnap!!.detectedCutoffKhz > 19.5f)
+        assertEquals(LosslessAuditVerdict.VERIFIED_LOSSLESS, trueFlacSnap!!.auditVerdict)
+
+        // 2. Fake-FLAC 128k transcode (FLAC container, brickwalled below 15.5 kHz)
+        var fakeFlacSnap: MasteringTelemetrySnapshot? = null
+        core.resetStates()
+        core.currentStreamIsLosslessCodec = true
+        core.onMasteringTelemetry = { fakeFlacSnap = it }
+        val fakeFlacBuf = DoubleArray(frames * 2)
+        for (f in 0 until frames) {
+            val t = f.toDouble() / sampleRate
+            val s = 0.08 * sin(2.0 * PI * 1800.0 * t) +
+                0.05 * sin(2.0 * PI * 5000.0 * t) +
+                0.02 * sin(2.0 * PI * 12500.0 * t)
+            fakeFlacBuf[f * 2] = s
+            fakeFlacBuf[f * 2 + 1] = s
+        }
+        core.processStereoFrames(fakeFlacBuf, frames)
+        assertNotNull(fakeFlacSnap)
+        assertTrue("Fake FLAC should accumulate >= 10 frames", fakeFlacSnap!!.analyzedFrames >= 10)
+        assertTrue("Fake FLAC cutoff should be < 16 kHz (got ${fakeFlacSnap!!.detectedCutoffKhz})",
+            fakeFlacSnap!!.detectedCutoffKhz < 16.0f)
+        assertEquals(LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K, fakeFlacSnap!!.auditVerdict)
+
+        // 3. Live Radio / MP3 lossy stream (16 kHz cutoff)
+        var radioSnap: MasteringTelemetrySnapshot? = null
+        core.resetStates()
+        core.currentStreamIsLosslessCodec = false
+        core.onMasteringTelemetry = { radioSnap = it }
+        val radioBuf = DoubleArray(frames * 2)
+        for (f in 0 until frames) {
+            val t = f.toDouble() / sampleRate
+            val s = 0.12 * sin(2.0 * PI * 1200.0 * t) +
+                0.07 * sin(2.0 * PI * 4500.0 * t) +
+                0.025 * sin(2.0 * PI * 15200.0 * t)
+            radioBuf[f * 2] = s
+            radioBuf[f * 2 + 1] = s
+        }
+        core.processStereoFrames(radioBuf, frames)
+        assertNotNull(radioSnap)
+        assertTrue("Radio stream should show live cutoff ~15 kHz (got ${radioSnap!!.detectedCutoffKhz})",
+            radioSnap!!.detectedCutoffKhz in 13.5f..16.5f)
+        assertEquals(LosslessAuditVerdict.LOSSY_SOURCE, radioSnap!!.auditVerdict)
     }
 }

@@ -100,6 +100,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private val radioDsp = AudioDspController()
     private val localDsp = AudioDspController()
     private val audiophileProcessor = SonoraAudiophileProcessor()
+    private val radioAudiophileProcessor = SonoraAudiophileProcessor()
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -297,7 +298,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(acousticAnalyzer))
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioProcessors(arrayOf(acousticAnalyzer, radioAudiophileProcessor))
                     .build()
             }
         }
@@ -368,10 +371,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .build()
 
         audiophileProcessor.dspCore.onSpectrumFrame = { bands ->
-            PlaybackEngineBridge.updateLiveSpectrum(bands)
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
+                PlaybackEngineBridge.updateLiveSpectrum(bands)
+            }
         }
         audiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
-            PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
+                PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
+            }
+        }
+        radioAudiophileProcessor.dspCore.onSpectrumFrame = { bands ->
+            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
+                PlaybackEngineBridge.updateLiveSpectrum(bands)
+            }
+        }
+        radioAudiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
+            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
+                PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
+            }
         }
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -860,16 +877,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             isTalkHeavyStation = currentStation?.isTalkHeavy == true,
             settings = currentSettings
         )
-        radioDsp.updateEqualizer(
-            enabled = !pureDirect && radioProfile.eqEnabled,
-            gainsDb = radioProfile.bandGainsDb,
-            bassBoostStrength = if (pureDirect) 0 else radioProfile.bassBoostStrength
-        )
-        radioDsp.updateDynamics(
-            carCompressor = !pureDirect && currentSettings.carCompressorEnabled,
-            antiClipLimiter = !pureDirect && currentSettings.limiterEnabled
-        )
-
+        val radioSubBassShelfDb = if (pureDirect || !radioProfile.eqEnabled) {
+            0.0
+        } else {
+            (radioProfile.bassBoostStrength / 1000.0) * 5.0
+        }
         val activeSrc = PlaybackEngineBridge.snapshot.value.activeSource
         val localSource = if (activeSrc == PlaybackSource.AUDIOBOOK) PlaybackSource.AUDIOBOOK else PlaybackSource.OFFLINE
         val localProfile = AudioDspController.resolveEffectiveProfile(
@@ -878,7 +890,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             settings = currentSettings
         )
 
-        // Feed our custom 64-bit Float Audiophile DSP processor directly on localPlayer (FLAC / MP3 / Audiobooks)
+        // Feed our custom 64-bit Float Audiophile DSP processor directly on BOTH localPlayer AND radioPlayer!
         val isAudiobook = localSource == PlaybackSource.AUDIOBOOK
         val subBassShelfDb = if (pureDirect || !localProfile.eqEnabled || isAudiobook) {
             0.0
@@ -905,6 +917,30 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
 
         lastSystemVolumeFraction = readSystemMusicVolumeFraction()
+        radioAudiophileProcessor.updateConfig(
+            AudiophileDspConfig(
+                bitPerfectDirect = pureDirect,
+                eqEnabled = !pureDirect && radioProfile.eqEnabled,
+                tenBandGainsDb = SonoraAudiophileDspCore.expandFiveBandsToTen(radioProfile.bandGainsDb),
+                subBassShelfDb = radioSubBassShelfDb,
+                autoHeadroomEnabled = currentSettings.autoHeadroomEnabled,
+                stereoWidth = currentSettings.stereoWidthPercent / 100.0,
+                crossfeedEnabled = currentSettings.crossfeedEnabled,
+                tubeWarmth = currentSettings.tubeWarmthPercent / 100.0,
+                psychoacousticContourEnabled = currentSettings.psychoacousticContourEnabled,
+                systemVolumeFraction = lastSystemVolumeFraction,
+                roadSubBassBoostDb = roadComp.subBassBoostDb,
+                roadVocalPresenceBoostDb = roadComp.vocalPresenceBoostDb,
+                roadAirDetailBoostDb = roadComp.airDetailBoostDb,
+                truePeakLimiterEnabled = currentSettings.limiterEnabled
+            )
+        )
+        radioDsp.updateEqualizer(enabled = false, gainsDb = listOf(0f, 0f, 0f, 0f, 0f), bassBoostStrength = 0)
+        radioDsp.updateDynamics(
+            carCompressor = !pureDirect && currentSettings.carCompressorEnabled,
+            antiClipLimiter = false
+        )
+
         audiophileProcessor.updateConfig(
             AudiophileDspConfig(
                 bitPerfectDirect = pureDirect,
@@ -1096,6 +1132,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
             val badge = extractAudioFormatBadge(tracks)
             if (badge.codec.isNotBlank()) {
+                radioAudiophileProcessor.dspCore.currentStreamIsLosslessCodec = badge.isLossless
                 PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
             }
         }
@@ -1177,8 +1214,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
             val badge = extractAudioFormatBadge(tracks)
+            val currentTrack = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+            audiophileProcessor.dspCore.currentStreamIsLosslessCodec =
+                badge.isLossless || (src == PlaybackSource.OFFLINE && isLosslessTrackFilename(currentTrack))
             if (badge.codec.isNotBlank()) {
-                audiophileProcessor.dspCore.currentStreamIsLosslessCodec = badge.isLossless
                 PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
             }
         }
@@ -1191,6 +1230,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (src == PlaybackSource.OFFLINE) {
                 val idx = localPlayer.currentMediaItemIndex
                 val track = currentOfflineQueue.getOrNull(idx)
+                audiophileProcessor.dspCore.currentStreamIsLosslessCodec = isLosslessTrackFilename(track)
                 PlaybackEngineBridge.updateSnapshot {
                     it.copy(
                         currentTrack = track,
@@ -1350,6 +1390,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         currentStation = station
         adDetector.reset()
         acousticAnalyzer.resetAnalyzer()
+        radioAudiophileProcessor.dspCore.resetMasteringTelemetry()
+        radioAudiophileProcessor.dspCore.currentStreamIsLosslessCodec = false
+        PlaybackEngineBridge.clearMasteringTelemetry()
         radioPlayer.volume = 1f
 
         val mediaItem = MediaItem.Builder()
@@ -1433,6 +1476,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         val safeIndex = startTrackIndex.coerceIn(0, tracks.lastIndex)
         val selected = tracks[safeIndex]
+        audiophileProcessor.dspCore.resetMasteringTelemetry()
+        audiophileProcessor.dspCore.currentStreamIsLosslessCodec = isLosslessTrackFilename(selected)
+        PlaybackEngineBridge.clearMasteringTelemetry()
         PlaybackEngineBridge.updateSnapshot { snap ->
             snap.copy(
                 activeSource = PlaybackSource.OFFLINE,
@@ -2118,6 +2164,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    private fun isLosslessTrackFilename(track: OfflineTrack?): Boolean {
+        val name = (track?.fileName?.ifBlank { track.uriString } ?: "").lowercase(java.util.Locale.US)
+        return name.endsWith(".flac") || name.endsWith(".wav") || name.endsWith(".alac") ||
+            name.endsWith(".aiff") || name.endsWith(".aif") || name.endsWith(".wv") || name.endsWith(".ape")
+    }
+
     override fun onDestroy() {
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
             persistCurrentAudiobookProgress(force = true)
@@ -2125,6 +2177,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         persistLastSessionSnapshot(force = true)
         audiophileProcessor.dspCore.onSpectrumFrame = null
         audiophileProcessor.dspCore.onMasteringTelemetry = null
+        radioAudiophileProcessor.dspCore.onSpectrumFrame = null
+        radioAudiophileProcessor.dspCore.onMasteringTelemetry = null
         PlaybackEngineBridge.clearLiveSpectrum()
         PlaybackEngineBridge.clearMasteringTelemetry()
         if (isGpsListening) {

@@ -951,12 +951,16 @@ private fun MasteringAuditHudCard(
             // Verdict & DR grade footer
             Text(
                 text = buildString {
-                    append(telemetry.dynamicRangeGradePl())
-                    append(" · ")
-                    if (audioFormat.codec.isBlank() && telemetry.analyzedFrames == 0) {
-                        append("Odtwórz plik FLAC/MP3, aby uruchomić audyt spektrum.")
+                    if (telemetry.momentaryLufs <= -58f && telemetry.analyzedFrames == 0) {
+                        append("Włącz muzykę, radio lub audiobooka, aby uruchomić audyt 64-bit na żywo.")
                     } else {
-                        append(telemetry.auditVerdict.labelPl)
+                        append(telemetry.dynamicRangeGradePl())
+                        append(" · ")
+                        if (telemetry.auditVerdict == LosslessAuditVerdict.ANALYZING) {
+                            append("Analizuję spektrum 64-bit (${telemetry.analyzedFrames.coerceAtMost(10)}/10)...")
+                        } else {
+                            append(telemetry.auditVerdict.labelPl)
+                        }
                     }
                 },
                 style = MaterialTheme.typography.labelMedium,
