@@ -1,0 +1,282 @@
+package pl.radiodrive.app.ui.components
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import java.io.File
+import kotlin.math.absoluteValue
+
+private val TileGradients = listOf(
+    listOf(Color(0xFF0F766E), Color(0xFF134E4A)),
+    listOf(Color(0xFF1D4ED8), Color(0xFF1E3A8A)),
+    listOf(Color(0xFFB45309), Color(0xFF78350F)),
+    listOf(Color(0xFF7E22CE), Color(0xFF4C1D95)),
+    listOf(Color(0xFFBE123C), Color(0xFF881337)),
+    listOf(Color(0xFF0369A1), Color(0xFF0C4A6E)),
+    listOf(Color(0xFF3F6212), Color(0xFF1A2E05)),
+    listOf(Color(0xFF334155), Color(0xFF0F172A))
+)
+
+/**
+ * Displays a local cached cover file or remote station logo via Coil,
+ * with crisp brand-colored monogram fallback when offline or loading fails.
+ */
+@Composable
+fun CoverArtworkBox(
+    artworkPathOrUrl: String,
+    fallbackLabel: String,
+    fallbackIcon: ImageVector = Icons.Rounded.Album,
+    cornerRadius: Dp = 18.dp,
+    brandColorHex: Long? = null,
+    isLogoMode: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val palette = if (brandColorHex != null) {
+        val base = Color(brandColorHex)
+        listOf(base, base.copy(alpha = 0.82f))
+    } else {
+        TileGradients[(fallbackLabel.hashCode().absoluteValue) % TileGradients.size]
+    }
+
+    var imageFailed by remember(artworkPathOrUrl) { mutableStateOf(false) }
+    val hasValidArt = !imageFailed && artworkPathOrUrl.isNotBlank() && (
+        artworkPathOrUrl.startsWith("http") || File(artworkPathOrUrl).exists()
+    )
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(
+                if (hasValidArt && isLogoMode) Brush.linearGradient(listOf(Color.White, Color(0xFFF3F4F6)))
+                else Brush.linearGradient(palette)
+            )
+            .then(
+                if (hasValidArt && isLogoMode) {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(cornerRadius))
+                } else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (hasValidArt) {
+            val model: Any = if (artworkPathOrUrl.startsWith("http")) {
+                artworkPathOrUrl
+            } else {
+                File(artworkPathOrUrl)
+            }
+            AsyncImage(
+                model = model,
+                contentDescription = fallbackLabel,
+                contentScale = if (isLogoMode) ContentScale.Fit else ContentScale.Crop,
+                onError = { imageFailed = true },
+                modifier = if (isLogoMode) Modifier.fillMaxSize().padding(4.dp) else Modifier.fillMaxSize()
+            )
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(6.dp)
+            ) {
+                Icon(
+                    imageVector = fallbackIcon,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(if (isLogoMode) 18.dp else 28.dp)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = fallbackLabel.take(4).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Spotify / Tidal / Voice-style square cover tile with tap, long-press context menu,
+ * optional overflow button, quick Play FAB, and progress bar.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MediaCoverTileCard(
+    title: String,
+    subtitle: String,
+    artworkPath: String,
+    isActive: Boolean,
+    isBook: Boolean = false,
+    compact: Boolean = false,
+    progressFraction: Float? = null,
+    badgeText: String? = null,
+    onCardClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardRadius = if (compact) 16.dp else 22.dp
+    val artRadius = if (compact) 12.dp else 16.dp
+    val innerPad = if (compact) 7.dp else 10.dp
+
+    Surface(
+        shape = RoundedCornerShape(cardRadius),
+        color = if (isActive) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(cardRadius))
+            .combinedClickable(
+                onClick = onCardClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Column(modifier = Modifier.padding(innerPad)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+            ) {
+                CoverArtworkBox(
+                    artworkPathOrUrl = artworkPath,
+                    fallbackLabel = title,
+                    fallbackIcon = if (isBook) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.Album,
+                    cornerRadius = artRadius,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(if (compact) 8.dp else 10.dp),
+                        color = Color.Black.copy(alpha = 0.68f),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(if (compact) 5.dp else 8.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(
+                                horizontal = if (compact) 5.dp else 8.dp,
+                                vertical = if (compact) 2.dp else 3.dp
+                            )
+                        )
+                    }
+                }
+
+                // Top-right 3-dot quick menu button for books (same actions as long-press!)
+                if (onLongClick != null) {
+                    Surface(
+                        onClick = onLongClick,
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(if (compact) 5.dp else 7.dp)
+                            .size(if (compact) 26.dp else 30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Opcje $title",
+                                tint = Color.White,
+                                modifier = Modifier.size(if (compact) 15.dp else 18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onPlayClick,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(if (compact) 5.dp else 8.dp)
+                        .size(if (compact) 32.dp else 40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Odtwórz $title",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(if (compact) 20.dp else 24.dp)
+                        )
+                    }
+                }
+            }
+
+            if (progressFraction != null) {
+                Spacer(modifier = Modifier.height(if (compact) 6.dp else 8.dp))
+                LinearProgressIndicator(
+                    progress = { progressFraction.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                )
+            }
+
+            Spacer(modifier = Modifier.height(if (compact) 6.dp else 8.dp))
+            Text(
+                text = title,
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

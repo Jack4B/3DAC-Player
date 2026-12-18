@@ -1,0 +1,26 @@
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Local environment & IDE files
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Compiled binaries & signing keys (distributed via GitHub Releases)
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+
+# Unrelated local folders outside this project
+osint-pulpit/

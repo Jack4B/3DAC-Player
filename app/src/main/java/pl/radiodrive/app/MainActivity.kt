@@ -1,0 +1,572 @@
+package pl.radiodrive.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.SmartLibraryEngine
+import pl.radiodrive.app.model.OfflineGroup
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.ui.RadioDriveViewModel
+import pl.radiodrive.app.ui.screens.AlbumDetailScreen
+import pl.radiodrive.app.ui.screens.AudiobookDetailScreen
+import pl.radiodrive.app.ui.screens.AudiobookOptionsSheet
+import pl.radiodrive.app.ui.screens.CarModeScreen
+import pl.radiodrive.app.ui.screens.CoverSearchAndCropDialog
+import pl.radiodrive.app.ui.screens.EqualizerSheet
+import pl.radiodrive.app.ui.screens.LyricsSheet
+import pl.radiodrive.app.ui.screens.MainScreen
+import pl.radiodrive.app.ui.screens.SettingsScreen
+import pl.radiodrive.app.ui.screens.UnifiedPlayerScreen
+import pl.radiodrive.app.ui.theme.RadioDriveTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: RadioDriveViewModel by viewModels()
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        requestNotificationPermissionIfNeeded()
+
+        setContent {
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val remoteSearch by viewModel.remoteSearch.collectAsStateWithLifecycle()
+            val coverSearch by viewModel.coverSearch.collectAsStateWithLifecycle()
+            val userFeedback by viewModel.userFeedback.collectAsStateWithLifecycle()
+            val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+            val inlineSyncedLyrics by viewModel.inlineSyncedLyrics.collectAsStateWithLifecycle()
+            val albumDetailState by viewModel.albumDetailInfo.collectAsStateWithLifecycle()
+            val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
+            val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
+            val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+            val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
+
+            val activeRadioLibraryMatch = remember(state.activeSource, state.liveSubtitle, state.offlineFolders) {
+                if (state.activeSource == PlaybackSource.RADIO && state.liveSubtitle.isNotBlank()) {
+                    SmartLibraryEngine.findOfflineMatchForRadioTrack(
+                        state.liveSubtitle,
+                        OfflineLibraryOrganizer.allTracks(state.offlineFolders)
+                    )
+                } else null
+            }
+
+            var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
+            var selectedAlbumDetail by remember { mutableStateOf<OfflineGroup?>(null) }
+            var selectedAudiobookDetailId by rememberSaveable { mutableStateOf<String?>(null) }
+            var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+            var showEqualizerSheet by rememberSaveable { mutableStateOf(false) }
+            var optionsAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
+            var coverEditAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
+
+            val selectedAudiobookDetail = selectedAudiobookDetailId?.let { id ->
+                state.audiobooks.firstOrNull { it.id == id }
+            }
+
+            val openSettings: () -> Unit = {
+                viewModel.refreshBatteryStatus()
+                viewModel.refreshCacheSize()
+                viewModel.refreshShizukuStatus()
+                showSettingsScreen = true
+            }
+            val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
+                selectedAudiobookDetailId = null
+                selectedAlbumDetail = group
+                viewModel.loadAlbumRichInfo(group)
+            }
+            val openAudiobookDetail: (pl.radiodrive.app.model.Audiobook) -> Unit = { book ->
+                selectedAlbumDetail = null
+                selectedAudiobookDetailId = book.id
+                viewModel.loadBookRichInfo(book)
+            }
+            val openCurrentAlbumAction: (() -> Unit)? = if (state.activeSource == PlaybackSource.OFFLINE && state.currentTrack != null) {
+                {
+                    viewModel.findCurrentAlbumGroup()?.let { group ->
+                        isPlayerExpanded = false
+                        openAlbumDetail(group)
+                    }
+                }
+            } else null
+            val openCurrentBookDetailAction: (() -> Unit)? = if (state.activeSource == PlaybackSource.AUDIOBOOK && state.currentAudiobook != null) {
+                {
+                    state.currentAudiobook?.let { book ->
+                        isPlayerExpanded = false
+                        openAudiobookDetail(book)
+                    }
+                }
+            } else null
+            val toggleCurrentFavoriteAction: (() -> Unit)? = when (state.activeSource) {
+                PlaybackSource.RADIO -> state.currentStation?.id?.let { id -> { viewModel.toggleFavoriteStation(id) } }
+                PlaybackSource.OFFLINE -> state.currentTrack?.uriString?.let { uri -> { viewModel.toggleFavoriteTrack(uri) } }
+                PlaybackSource.AUDIOBOOK -> null
+            }
+
+            // Handle system Back gesture gracefully across Car Mode, Unified Player, Album & Book Detail
+            BackHandler(enabled = state.isCarMode || isPlayerExpanded || selectedAlbumDetail != null || selectedAudiobookDetailId != null) {
+                when {
+                    state.isCarMode -> viewModel.setCarMode(false)
+                    isPlayerExpanded -> isPlayerExpanded = false
+                    selectedAlbumDetail != null -> selectedAlbumDetail = null
+                    selectedAudiobookDetailId != null -> selectedAudiobookDetailId = null
+                }
+            }
+
+            DisposableEffect(state.isCarMode, state.settings.carModeKeepScreenOn) {
+                val keepOn = state.isCarMode && state.settings.carModeKeepScreenOn
+                if (keepOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
+            val musicFolderPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { uri ->
+                if (uri != null) {
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    viewModel.addFolderUri(uri.toString())
+                }
+            }
+
+            val audiobookFolderPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { uri ->
+                if (uri != null) {
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    viewModel.addAudiobookFolderUri(uri.toString())
+                }
+            }
+
+            val galleryCoverPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.GetContent()
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.loadGalleryCoverForCrop(uri)
+                }
+            }
+
+            val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { }
+
+            val optionsAudiobook = optionsAudiobookId?.let { id ->
+                state.audiobooks.firstOrNull { it.id == id }
+            }
+            val coverEditAudiobook = coverEditAudiobookId?.let { id ->
+                state.audiobooks.firstOrNull { it.id == id }
+            }
+
+            RadioDriveTheme(
+                themeMode = state.settings.themeMode,
+                palette = state.settings.colorPalette,
+                amoledPureBlack = state.settings.amoledPureBlack
+            ) {
+                // Keep MainScreen persistently mounted at the base so active tab, scroll position,
+                // search query, and filters are 100% preserved across Album / Player / Settings overlays!
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MainScreen(
+                        state = state,
+                        remoteSearch = remoteSearch,
+                        feedbackMessage = userFeedback,
+                        onConsumeFeedback = viewModel::consumeUserFeedback,
+                        onExpandUnifiedPlayer = { isPlayerExpanded = true },
+                        onOpenEqualizer = { showEqualizerSheet = true },
+                        onOpenLyrics = viewModel::openLyricsForCurrent,
+                        onOpenAlbumDetail = openAlbumDetail,
+                        onOpenCurrentAlbum = openCurrentAlbumAction,
+                        onQuickBookmark = { viewModel.addBookmarkAtCurrentPosition("Szybka zakładka") },
+                        onClearRadioHistory = viewModel::clearRadioHistory,
+                        onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
+                        onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,
+                        onOpenLyricsForRawTitle = viewModel::openLyricsForRawTitle,
+                        onToggleFavoriteStation = viewModel::toggleFavoriteStation,
+                        onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
+                        onPlayStation = viewModel::playStation,
+                        onPlayFolder = viewModel::playOfflineFolder,
+                        onPlayQueue = viewModel::playOfflineQueue,
+                        onPlayRadioLibraryMatch = viewModel::playOfflineTrackFromRadioMatch,
+                        onOpenAudiobookDetail = openAudiobookDetail,
+                        onPlayAudiobookQuick = { book ->
+                            viewModel.playAudiobook(book, book.currentChapterIndex, book.currentPositionMs, true)
+                        },
+                        onOpenAudiobookOptions = { book -> optionsAudiobookId = book.id },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipNext,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSeekTo = viewModel::seekTo,
+                        onSeekDelta = viewModel::seekByDelta,
+                        onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
+                        onCancelAdSkip = viewModel::cancelAdSkipAndReturn,
+                        onAddFolderClick = { musicFolderPicker.launch(null) },
+                        onRemoveFolder = viewModel::removeFolderUri,
+                        onRefreshMusicLibrary = viewModel::refreshMusicLibrary,
+                        onAddAudiobookFolderClick = { audiobookFolderPicker.launch(null) },
+                        onRemoveAudiobookFolder = viewModel::removeAudiobookFolderUri,
+                        onRefreshAudiobooksLibrary = viewModel::refreshAudiobooksLibrary,
+                        onSearchRemoteStations = viewModel::searchRemoteStations,
+                        onAddRemoteStation = viewModel::addRemoteStation,
+                        onAddCustomStation = viewModel::addCustomStation,
+                        onRemoveStation = viewModel::removeStation,
+                        onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
+                        onOpenSettings = openSettings,
+                        onEnterCarMode = { viewModel.setCarMode(true) }
+                    )
+
+                    // Layer 2: Full-Screen Album / Artist Detail (slides horizontally)
+                    AnimatedVisibility(
+                        visible = selectedAlbumDetail != null,
+                        enter = slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220)),
+                        exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
+                    ) {
+                        selectedAlbumDetail?.let { group ->
+                            AlbumDetailScreen(
+                                group = group,
+                                albumInfo = albumDetailState.second,
+                                isLoadingInfo = albumDetailState.first,
+                                state = state,
+                                onBack = { selectedAlbumDetail = null },
+                                onPlayTrack = { idx -> viewModel.playOfflineQueue(group.title, group.tracks, idx) },
+                                onShufflePlay = {
+                                    if (group.tracks.isNotEmpty()) {
+                                        viewModel.setShuffleOffline(true)
+                                        viewModel.playOfflineQueue(group.title, group.tracks.shuffled(), 0)
+                                    }
+                                },
+                                onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
+                                onOpenTrackLyrics = { track -> viewModel.openLyricsForTrack(track) },
+                                onExpandPlayer = { isPlayerExpanded = true }
+                            )
+                        }
+                    }
+
+                    // Layer 2B: Full-Screen Audiobook Detail (description, chapters, bookmarks)
+                    AnimatedVisibility(
+                        visible = selectedAudiobookDetail != null,
+                        enter = slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220)),
+                        exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
+                    ) {
+                        selectedAudiobookDetail?.let { book ->
+                            AudiobookDetailScreen(
+                                book = book,
+                                bookInfo = bookDetailState.second,
+                                isLoadingInfo = bookDetailState.first,
+                                state = state,
+                                onBack = { selectedAudiobookDetailId = null },
+                                onPlayOrResume = {
+                                    val isCurrent = state.activeSource == PlaybackSource.AUDIOBOOK &&
+                                        state.currentAudiobook?.id == book.id
+                                    if (isCurrent) {
+                                        viewModel.togglePlayPause()
+                                    } else if (book.isCompleted) {
+                                        viewModel.playAudiobook(book, 0, 0L, applyAutoRewind = false)
+                                    } else {
+                                        viewModel.playAudiobook(book, book.currentChapterIndex, book.currentPositionMs, true)
+                                    }
+                                },
+                                onPlayChapter = { chIdx, posMs ->
+                                    viewModel.playAudiobook(book, chIdx, posMs, applyAutoRewind = false)
+                                },
+                                onOpenFullPlayer = {
+                                    if (state.activeSource != PlaybackSource.AUDIOBOOK || state.currentAudiobook?.id != book.id) {
+                                        viewModel.playAudiobook(book, book.currentChapterIndex, book.currentPositionMs, true)
+                                    }
+                                    isPlayerExpanded = true
+                                },
+                                onOpenBookOptions = { optionsAudiobookId = book.id }
+                            )
+                        }
+                    }
+
+                    // Layer 3: Unified Full-Screen Player (slides up like Spotify / Apple Music)
+                    AnimatedVisibility(
+                        visible = isPlayerExpanded,
+                        enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(220)),
+                        exit = slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180))
+                    ) {
+                        UnifiedPlayerScreen(
+                            state = state,
+                            inlineSyncedLyrics = inlineSyncedLyrics,
+                            liveSpectrum = liveSpectrum,
+                            radioLibraryMatch = activeRadioLibraryMatch,
+                            onPlayRadioLibraryMatch = viewModel::playOfflineTrackFromRadioMatch,
+                            onCycleAbLoop = viewModel::cycleAbLoop,
+                            onCollapse = { isPlayerExpanded = false },
+                            onEnterCarMode = { viewModel.setCarMode(true) },
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipNext = viewModel::skipNext,
+                            onSkipPrevious = viewModel::skipPrevious,
+                            onSeekTo = viewModel::seekTo,
+                            onSeekDelta = viewModel::seekByDelta,
+                            onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
+                            onCycleRepeatMode = viewModel::cycleRepeatMode,
+                            onJumpToQueueIndex = viewModel::jumpToQueueIndex,
+                            onOpenEqualizer = { showEqualizerSheet = true },
+                            onOpenLyrics = viewModel::openLyricsForCurrent,
+                            onOpenCurrentAlbum = openCurrentAlbumAction,
+                            onOpenCurrentBookDetail = openCurrentBookDetailAction,
+                            onToggleCurrentFavorite = toggleCurrentFavoriteAction,
+                            onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
+                            onCancelAdSkip = viewModel::cancelAdSkipAndReturn,
+                            onPlayAudiobookChapter = { book, chIdx, posMs ->
+                                viewModel.playAudiobook(book, chIdx, posMs, applyAutoRewind = false)
+                            },
+                            onSetAudiobookSpeed = viewModel::setAudiobookPlaybackSpeed,
+                            onSetAudiobookAudioFx = viewModel::setAudiobookAudioFx,
+                            onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes,
+                            onAddBookmark = viewModel::addBookmarkAtCurrentPosition,
+                            onDeleteBookmark = viewModel::deleteAudiobookBookmark,
+                            onOpenBookOptions = { book -> optionsAudiobookId = book.id },
+                            onOpenSettings = openSettings
+                        )
+                    }
+
+                    // Layer 4: Full-Screen Categorized Settings (slides horizontally)
+                    AnimatedVisibility(
+                        visible = showSettingsScreen,
+                        enter = slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220)),
+                        exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
+                    ) {
+                        SettingsScreen(
+                            state = state,
+                            cacheSizeBytes = cachedSizeBytes,
+                            shizukuStatus = shizukuStatus,
+                            onClose = { showSettingsScreen = false },
+                            onOpenEqualizer = { showEqualizerSheet = true },
+                            onAutoSourceEqChange = viewModel::setAutoSourceEqEnabled,
+                            onBitPerfectDirectChange = viewModel::setBitPerfectDirect,
+                            onPsychoacousticContourChange = viewModel::setPsychoacousticContourEnabled,
+                            onPerDeviceAudioProfilesChange = viewModel::setPerDeviceAudioProfilesEnabled,
+                            onResumeLastSessionChange = viewModel::setResumeLastSessionOnStart,
+                            onAutoPlayOnStartupChange = viewModel::setAutoPlayOnStartup,
+                            onCarCompressorChange = viewModel::setCarCompressorEnabled,
+                            onLimiterChange = viewModel::setLimiterEnabled,
+                            onAutoParkingBookmarkChange = viewModel::setAutoParkingBookmarkEnabled,
+                            onCrossfadeSecondsChange = viewModel::setCrossfadeSeconds,
+                            onSelectEqPreset = viewModel::applyEqPreset,
+                            onCycleRepeatMode = viewModel::cycleRepeatMode,
+                            onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
+                            onThemeModeChange = viewModel::setThemeMode,
+                            onColorPaletteChange = viewModel::setColorPalette,
+                            onAmoledPureBlackChange = viewModel::setAmoledPureBlack,
+                            onTabOrderChange = viewModel::setTabOrder,
+                            onStartupTabChange = viewModel::setStartupTab,
+                            onDefaultMusicCategoryChange = viewModel::setDefaultMusicCategory,
+                            onDefaultAudiobookFilterChange = viewModel::setDefaultAudiobookFilter,
+                            onGridColumnsChange = viewModel::setGridColumns,
+                            onAdSkipEnabledChange = viewModel::setAdSkipEnabled,
+                            onAcousticAdDetectionChange = viewModel::setAcousticAdDetectionEnabled,
+                            onAdSkipActionChange = viewModel::setAdSkipAction,
+                            onAdSkipSecondsChange = viewModel::setAdManualSkipSeconds,
+                            onAdKeywordsChange = viewModel::setAdKeywords,
+                            onPatronUrlChange = viewModel::setPatron357Url,
+                            onFallbackFolderChange = viewModel::setFallbackFolderUri,
+                            onCarKeepScreenOnChange = viewModel::setCarModeKeepScreenOn,
+                            onBluetoothAutoPlayChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.BLUETOOTH_CONNECT
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (!granted) {
+                                        bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                    }
+                                }
+                                viewModel.setBluetoothAutoPlay(enabled)
+                            },
+                            onFetchCoversOnlineChange = viewModel::setFetchCoversOnline,
+                            onAudiobookAutoRewindChange = viewModel::setAudiobookAutoRewindSec,
+                            onAddMusicFolder = { musicFolderPicker.launch(null) },
+                            onRemoveMusicFolder = viewModel::removeFolderUri,
+                            onAddAudiobookFolder = { audiobookFolderPicker.launch(null) },
+                            onRemoveAudiobookFolder = viewModel::removeAudiobookFolderUri,
+                            onRestoreDefaultStations = viewModel::restoreDefaultStations,
+                            onRefreshAllLibraries = {
+                                viewModel.refreshMusicLibrary()
+                                viewModel.refreshAudiobooksLibrary()
+                            },
+                            onClearMetadataCache = viewModel::clearOnlineMetadataCaches,
+                            onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
+                            onRefreshShizuku = viewModel::refreshShizukuStatus,
+                            onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                            onApplyShizukuOemGuard = viewModel::applyOemGuardWithShizuku,
+                            onInspectShizukuAudio = viewModel::inspectAudioOutputWithShizuku
+                        )
+                    }
+
+                    // Layer 5: Car Mode Cockpit (highest priority overlay)
+                    AnimatedVisibility(
+                        visible = state.isCarMode,
+                        enter = fadeIn(tween(220)),
+                        exit = fadeOut(tween(180))
+                    ) {
+                        CarModeScreen(
+                            state = state,
+                            feedbackMessage = userFeedback,
+                            onConsumeFeedback = viewModel::consumeUserFeedback,
+                            onExitCarMode = { viewModel.setCarMode(false) },
+                            onToggleNightDimmer = viewModel::setCarNightDimmer,
+                            onSaveCarTiles = viewModel::setCarTiles,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipNext = viewModel::skipNext,
+                            onSkipPrevious = viewModel::skipPrevious,
+                            onSeekDelta = viewModel::seekByDelta,
+                            onPlayStation = viewModel::playStation,
+                            onPlayFolder = { folder -> viewModel.playOfflineFolder(folder, 0) },
+                            onPlayAlbum = { album -> viewModel.playOfflineQueue(album.title, album.tracks, 0) },
+                            onPlayFavoritesMusic = viewModel::playFavoriteTracks,
+                            onPlayAudiobook = { book ->
+                                viewModel.playAudiobook(book, book.currentChapterIndex, book.currentPositionMs, true)
+                            },
+                            onQuickBookmark = { viewModel.addBookmarkAtCurrentPosition("Zapisano w Trybie Auta") },
+                            onSaveRadioTrackRadar = viewModel::saveCurrentRadioTrackToRadar,
+                            onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
+                            onCancelAdSkip = viewModel::cancelAdSkipAndReturn
+                        )
+                    }
+                }
+
+                // Shared modal sheets available from both MainScreen and UnifiedPlayerScreen
+                optionsAudiobook?.let { book ->
+                    AudiobookOptionsSheet(
+                        book = book,
+                        onDismiss = { optionsAudiobookId = null },
+                        onSearchCoverOnline = {
+                            viewModel.resetCoverSearchState()
+                            coverEditAudiobookId = book.id
+                        },
+                        onPickCoverGallery = {
+                            viewModel.resetCoverSearchState()
+                            coverEditAudiobookId = book.id
+                            galleryCoverPicker.launch("image/*")
+                        },
+                        onToggleCompleted = { viewModel.setAudiobookCompleted(book.id, !book.isCompleted) },
+                        onRenameBook = { t, a -> viewModel.renameAudiobook(book.id, t, a) },
+                        onResetProgress = { viewModel.resetAudiobookProgress(book.id) },
+                        onClearCover = { viewModel.clearAudiobookCover(book.id) }
+                    )
+                }
+
+                coverEditAudiobook?.let { book ->
+                    CoverSearchAndCropDialog(
+                        book = book,
+                        searchState = coverSearch,
+                        pendingCropBitmap = coverSearch.pendingCropBitmap,
+                        isLoadingBitmap = coverSearch.isLoadingBitmap,
+                        onSearch = viewModel::searchBookCovers,
+                        onPickGallery = { galleryCoverPicker.launch("image/*") },
+                        onSelectCandidate = viewModel::downloadCoverForCrop,
+                        onSelectRawImageUrl = viewModel::downloadRawImageUrlForCrop,
+                        onBackToSearch = viewModel::clearPendingCropBitmap,
+                        onSaveCropped = { bmp, l, t, w, h ->
+                            viewModel.saveCroppedBookCover(book.id, bmp, l, t, w, h)
+                            coverEditAudiobookId = null
+                        },
+                        onDismiss = {
+                            viewModel.resetCoverSearchState()
+                            coverEditAudiobookId = null
+                        }
+                    )
+                }
+
+                if (showEqualizerSheet) {
+                    EqualizerSheet(
+                        settings = state.settings,
+                        audioFormat = state.audioFormat,
+                        outputRoute = shizukuStatus.outputRoute,
+                        activeDeviceProfileLabel = state.activeDeviceProfileLabel,
+                        onDismiss = { showEqualizerSheet = false },
+                        onToggleBitPerfect = viewModel::setBitPerfectDirect,
+                        onToggleEq = viewModel::setEqEnabled,
+                        onSelectPreset = viewModel::applyEqPreset,
+                        onChangeBands = viewModel::setEqCustomBands,
+                        onChangeBassBoost = viewModel::setBassBoostStrength,
+                        onToggleAutoHeadroom = viewModel::setAutoHeadroomEnabled,
+                        onTogglePsychoacousticContour = viewModel::setPsychoacousticContourEnabled,
+                        onChangeStereoWidth = viewModel::setStereoWidthPercent,
+                        onToggleCrossfeed = viewModel::setCrossfeedEnabled,
+                        onChangeTubeWarmth = viewModel::setTubeWarmthPercent,
+                        onToggleCarCompressor = viewModel::setCarCompressorEnabled,
+                        onToggleLimiter = viewModel::setLimiterEnabled,
+                        onRefreshOutputRoute = viewModel::inspectAudioOutputWithShizuku
+                    )
+                }
+
+                if (lyricsState.isOpen) {
+                    LyricsSheet(
+                        lyricsState = lyricsState,
+                        currentPositionMs = state.positionMs,
+                        onDismiss = viewModel::closeLyrics,
+                        onRetrySearch = viewModel::retryLyricsSearch,
+                        onSeekToMs = viewModel::seekTo,
+                        onCopiedNotice = viewModel::showFeedback
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshBatteryStatus()
+        viewModel.refreshShizukuStatus()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+}

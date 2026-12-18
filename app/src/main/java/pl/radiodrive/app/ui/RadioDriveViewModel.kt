@@ -1,0 +1,997 @@
+package pl.radiodrive.app.ui
+
+import android.app.Application
+import android.content.ComponentName
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.audio.RadioMediaService
+import pl.radiodrive.app.data.AlbumInfoRepository
+import pl.radiodrive.app.data.AlbumRichInfo
+import pl.radiodrive.app.data.BookInfoRepository
+import pl.radiodrive.app.data.BookRichInfo
+import pl.radiodrive.app.data.DefaultStations
+import pl.radiodrive.app.data.LrcParser
+import pl.radiodrive.app.data.LyricLine
+import pl.radiodrive.app.data.LyricsRepository
+import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.model.AdSkipAction
+import pl.radiodrive.app.model.AppColorPalette
+import pl.radiodrive.app.model.AppThemeMode
+import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.AudiobookFilter
+import pl.radiodrive.app.model.CarTileItem
+import pl.radiodrive.app.model.CoverImageCandidate
+import pl.radiodrive.app.model.EqPreset
+import pl.radiodrive.app.model.LibrarySyncSummary
+import pl.radiodrive.app.model.MainTab
+import pl.radiodrive.app.model.OfflineCategory
+import pl.radiodrive.app.model.OfflineFolder
+import pl.radiodrive.app.model.OfflineGroup
+import pl.radiodrive.app.model.OfflineSortOrder
+import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.model.PlayerUiState
+import pl.radiodrive.app.model.RadioHistoryEntry
+import pl.radiodrive.app.model.RadioStation
+import pl.radiodrive.app.model.RemoteStationResult
+import pl.radiodrive.app.model.RepeatModeOption
+import pl.radiodrive.app.model.SavedRadioTrack
+import pl.radiodrive.app.model.StartupTabChoice
+import pl.radiodrive.app.system.BatteryGuardHelper
+import pl.radiodrive.app.system.ShizukuBridgeManager
+import pl.radiodrive.app.system.ShizukuStatusSnapshot
+import pl.radiodrive.app.ui.screens.LyricsUiState
+import pl.radiodrive.app.util.TimeFormatters
+
+data class RemoteSearchUiState(
+    val isLoading: Boolean = false,
+    val results: List<RemoteStationResult> = emptyList(),
+    val error: String? = null
+)
+
+data class CoverSearchUiState(
+    val isLoading: Boolean = false,
+    val candidates: List<CoverImageCandidate> = emptyList(),
+    val pendingCropBitmap: Bitmap? = null,
+    val isLoadingBitmap: Boolean = false,
+    val errorMessage: String? = null
+)
+
+class RadioDriveViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as RadioDriveApp
+    private val prefs = app.preferencesRepository
+    private val indexer = app.libraryIndexer
+    private val db = app.libraryDatabase
+    private val artworkCache = app.artworkCache
+    private val radioBrowser = app.radioBrowserClient
+    private val lyricsRepository = LyricsRepository(application)
+    private val albumInfoRepository = AlbumInfoRepository(application)
+    private val bookInfoRepository = BookInfoRepository(application)
+    private val shizukuBridge = ShizukuBridgeManager(application)
+
+    val shizukuStatus: StateFlow<ShizukuStatusSnapshot> = shizukuBridge.snapshot
+    val liveSpectrum: StateFlow<FloatArray> = PlaybackEngineBridge.liveSpectrum
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+
+    private val _isCarMode = MutableStateFlow(false)
+    private val _musicSync = MutableStateFlow(LibrarySyncSummary())
+    private val musicSyncMutex = Mutex()
+    private val audiobookSyncMutex = Mutex()
+    private val _audiobookSync = MutableStateFlow(LibrarySyncSummary())
+    private val _isBatteryUnrestricted = MutableStateFlow(
+        BatteryGuardHelper.isIgnoringBatteryOptimizations(application)
+    )
+    private val _offlineFolders = MutableStateFlow<List<OfflineFolder>>(emptyList())
+    private val _audiobooks = MutableStateFlow<List<Audiobook>>(emptyList())
+    private val _audiobookRootUris = MutableStateFlow<Set<String>>(emptySet())
+
+    private val _remoteSearch = MutableStateFlow(RemoteSearchUiState())
+    val remoteSearch: StateFlow<RemoteSearchUiState> = _remoteSearch.asStateFlow()
+
+    private val _coverSearch = MutableStateFlow(CoverSearchUiState())
+    val coverSearch: StateFlow<CoverSearchUiState> = _coverSearch.asStateFlow()
+
+    private val _userFeedback = MutableStateFlow<String?>(null)
+    val userFeedback: StateFlow<String?> = _userFeedback.asStateFlow()
+
+    private val _lyricsState = MutableStateFlow(LyricsUiState())
+    val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+
+    private val _inlineSyncedLyrics = MutableStateFlow<List<LyricLine>>(emptyList())
+    val inlineSyncedLyrics: StateFlow<List<LyricLine>> = _inlineSyncedLyrics.asStateFlow()
+
+    private var lastAutoLyricsTrackUri: String? = null
+
+    private val _albumDetailInfo = MutableStateFlow<Pair<Boolean, AlbumRichInfo?>>(false to null)
+    val albumDetailInfo: StateFlow<Pair<Boolean, AlbumRichInfo?>> = _albumDetailInfo.asStateFlow()
+
+    private val _bookDetailInfo = MutableStateFlow<Pair<Boolean, BookRichInfo?>>(false to null)
+    val bookDetailInfo: StateFlow<Pair<Boolean, BookRichInfo?>> = _bookDetailInfo.asStateFlow()
+
+    private val _cacheSizeBytes = MutableStateFlow(0L)
+    val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
+
+    fun consumeUserFeedback() {
+        _userFeedback.value = null
+    }
+
+    fun showFeedback(message: String) {
+        _userFeedback.value = message
+    }
+
+    // ==================== LYRICS (SYNCED LRC + LIVE RADIO ICY) ====================
+
+    fun openLyricsForCurrent() {
+        val st = uiState.value
+        when (st.activeSource) {
+            PlaybackSource.OFFLINE -> {
+                val track = st.currentTrack
+                if (track != null) {
+                    openLyricsForTrack(track, canSeek = true)
+                } else {
+                    _userFeedback.value = "Najpierw włącz utwór, aby pobrać jego tekst."
+                }
+            }
+            PlaybackSource.RADIO -> {
+                val rawTitle = st.liveTitle.trim()
+                val stationName = st.currentStation?.name.orEmpty()
+                if (rawTitle.isBlank() || rawTitle.equals(stationName, ignoreCase = true)) {
+                    _lyricsState.value = LyricsUiState(
+                        isOpen = true,
+                        isLoading = false,
+                        queryTitle = "",
+                        queryArtist = "",
+                        canSeekToLine = false,
+                        error = "Stacja nie przesłała jeszcze tytułu granego utworu (ICY). Możesz wpisać go ręcznie poniżej."
+                    )
+                } else {
+                    val (artist, title) = LrcParser.parseArtistAndTitle(rawTitle)
+                    launchLyricsFetch(artist = artist, title = title, album = "", durationMs = 0L, canSeek = false)
+                }
+            }
+            PlaybackSource.AUDIOBOOK -> {
+                _userFeedback.value = "Teksty piosenek są dostępne dla radia i muzyki."
+            }
+        }
+    }
+
+    fun openLyricsForTrack(track: OfflineTrack, canSeek: Boolean = false) {
+        val isCurrentlyPlayingTrack = uiState.value.activeSource == PlaybackSource.OFFLINE &&
+            uiState.value.currentTrack?.uriString == track.uriString
+        val (artist, title) = LrcParser.parseArtistAndTitle(track.title, track.artist)
+        launchLyricsFetch(
+            artist = artist,
+            title = title,
+            album = track.album,
+            durationMs = track.durationMs,
+            canSeek = canSeek || isCurrentlyPlayingTrack
+        )
+    }
+
+    fun retryLyricsSearch(artist: String, title: String) {
+        val canSeek = _lyricsState.value.canSeekToLine
+        launchLyricsFetch(artist = artist, title = title, album = "", durationMs = 0L, canSeek = canSeek)
+    }
+
+    fun openLyricsForRawTitle(rawTitle: String) {
+        val (artist, title) = LrcParser.parseArtistAndTitle(rawTitle)
+        launchLyricsFetch(artist = artist, title = title, album = "", durationMs = 0L, canSeek = false)
+    }
+
+    fun closeLyrics() {
+        _lyricsState.value = _lyricsState.value.copy(isOpen = false)
+    }
+
+    private fun launchLyricsFetch(
+        artist: String,
+        title: String,
+        album: String,
+        durationMs: Long,
+        canSeek: Boolean
+    ) {
+        _lyricsState.value = LyricsUiState(
+            isOpen = true,
+            isLoading = true,
+            queryTitle = title,
+            queryArtist = artist,
+            canSeekToLine = canSeek,
+            result = null,
+            error = null
+        )
+        viewModelScope.launch {
+            val res = lyricsRepository.fetchLyrics(
+                rawTitle = title,
+                rawArtist = artist,
+                albumName = album,
+                durationMs = durationMs
+            )
+            _lyricsState.value = _lyricsState.value.copy(
+                isLoading = false,
+                result = res,
+                error = if (res == null) "Nie znaleziono tekstu dla „$title”. Spróbuj poprawić tytuł lub artystę." else null
+            )
+        }
+    }
+
+    // ==================== ALBUM DETAIL & RICH METADATA ====================
+
+    fun loadAlbumRichInfo(group: OfflineGroup) {
+        val immediateLocal = albumInfoRepository.buildLocalInfo(group)
+        _albumDetailInfo.value = true to immediateLocal
+        viewModelScope.launch {
+            val enriched = albumInfoRepository.fetchEnrichedInfo(group)
+            _albumDetailInfo.value = false to enriched
+        }
+    }
+
+    fun loadBookRichInfo(book: Audiobook) {
+        val immediateLocal = bookInfoRepository.buildLocalInfo(book)
+        _bookDetailInfo.value = true to immediateLocal
+        viewModelScope.launch {
+            val enriched = bookInfoRepository.fetchEnrichedInfo(book)
+            _bookDetailInfo.value = false to enriched
+        }
+    }
+
+    fun findCurrentAlbumGroup(): OfflineGroup? {
+        val st = uiState.value
+        val track = st.currentTrack ?: return null
+        val allTracks = OfflineLibraryOrganizer.allTracks(st.offlineFolders)
+        if (track.album.isNotBlank()) {
+            val albumGroup = OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
+                .firstOrNull { it.title.equals(track.album.trim(), ignoreCase = true) }
+            if (albumGroup != null) return albumGroup
+        }
+        val artistGroup = OfflineLibraryOrganizer.groupByArtists(allTracks, OfflineSortOrder.NAME_ASC)
+            .firstOrNull { it.title.equals(track.artist.trim(), ignoreCase = true) }
+        if (artistGroup != null) return artistGroup
+        if (st.currentQueueTracks.isNotEmpty()) {
+            return OfflineGroup(
+                id = "queue:${st.currentQueueTitle}",
+                title = st.currentQueueTitle.ifBlank { track.album.ifBlank { track.folderName } },
+                subtitle = "${st.currentQueueTracks.size} utworów",
+                tracks = st.currentQueueTracks,
+                artworkPath = track.artworkPath
+            )
+        }
+        return null
+    }
+
+    private val resolvedStationsFlow = combine(
+        prefs.settingsFlow,
+        prefs.customStationsFlow
+    ) { settings, custom ->
+        DefaultStations.resolveStations(settings.patron357Url, custom, settings.hiddenDefaultStationIds)
+    }
+
+    private data class LibraryBundle(
+        val folders: List<OfflineFolder>,
+        val audiobooks: List<Audiobook>,
+        val audiobookUris: Set<String>,
+        val musicSync: LibrarySyncSummary,
+        val audiobookSync: LibrarySyncSummary
+    )
+
+    private val libraryBundleFlow = combine(
+        _offlineFolders,
+        _audiobooks,
+        _audiobookRootUris,
+        _musicSync,
+        _audiobookSync
+    ) { folders, books, bookUris, mSync, aSync ->
+        LibraryBundle(folders, books, bookUris, mSync, aSync)
+    }
+
+    private data class UiMetaBundle(
+        val isCarMode: Boolean,
+        val isBatteryUnrestricted: Boolean,
+        val radioHistory: List<RadioHistoryEntry>,
+        val savedRadioTracks: List<SavedRadioTrack>
+    )
+
+    val uiState: StateFlow<PlayerUiState> = combine(
+        resolvedStationsFlow,
+        libraryBundleFlow,
+        PlaybackEngineBridge.snapshot,
+        prefs.settingsFlow,
+        combine(
+            _isCarMode,
+            _isBatteryUnrestricted,
+            PlaybackEngineBridge.radioHistory,
+            prefs.savedRadioTracksFlow
+        ) { car, batt, hist, saved ->
+            UiMetaBundle(car, batt, hist, saved)
+        }
+    ) { stations, lib, snap, settings, meta ->
+        val defaultStation = snap.currentStation
+            ?: stations.firstOrNull { it.id == settings.defaultStationId }
+            ?: stations.firstOrNull()
+
+        val activeBook = snap.currentAudiobook?.let { current ->
+            lib.audiobooks.firstOrNull { it.id == current.id } ?: current
+        }
+
+        PlayerUiState(
+            stations = stations,
+            offlineFolders = lib.folders,
+            audiobooks = lib.audiobooks,
+            audiobookFolderUris = lib.audiobookUris,
+            radioHistory = meta.radioHistory,
+            savedRadioTracks = meta.savedRadioTracks,
+            activeSource = snap.activeSource,
+            currentStation = defaultStation,
+            currentQueueTitle = snap.currentQueueTitle,
+            currentQueueTracks = snap.currentQueueTracks,
+            currentQueueIndex = snap.currentQueueIndex,
+            currentFolder = snap.currentFolder,
+            currentTrack = snap.currentTrack,
+            currentAudiobook = activeBook,
+            currentChapterIndex = snap.currentChapterIndex,
+            playbackSpeed = snap.playbackSpeed,
+            skipSilence = snap.skipSilence,
+            loudnessGainDb = snap.loudnessGainDb,
+            audioFormat = snap.audioFormat,
+            liveTitle = snap.liveTitle.ifBlank { defaultStation?.name ?: "Radio 357" },
+            liveSubtitle = snap.liveSubtitle.ifBlank { defaultStation?.subtitle ?: "Gotowe do odtwarzania" },
+            liveArtworkPath = snap.liveArtworkPath.ifBlank { defaultStation?.faviconUrl ?: "" },
+            isPlaying = snap.isPlaying,
+            isBuffering = snap.isBuffering,
+            musicSync = lib.musicSync,
+            audiobookSync = lib.audiobookSync,
+            positionMs = snap.positionMs,
+            durationMs = snap.durationMs,
+            abLoopStartMs = snap.abLoopStartMs,
+            abLoopEndMs = snap.abLoopEndMs,
+            activeDeviceProfileLabel = snap.activeDeviceProfileLabel,
+            sleepTimerRemainingSec = snap.sleepTimerRemainingSec,
+            errorMessage = snap.errorMessage,
+            adGuard = snap.adGuard.copy(
+                enabled = settings.adSkipEnabled,
+                action = settings.adSkipAction
+            ),
+            settings = settings,
+            isCarMode = meta.isCarMode,
+            isBatteryUnrestricted = meta.isBatteryUnrestricted
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = PlayerUiState(
+            stations = DefaultStations.list,
+            currentStation = DefaultStations.list.first(),
+            liveTitle = DefaultStations.list.first().name,
+            liveSubtitle = DefaultStations.list.first().subtitle,
+            liveArtworkPath = DefaultStations.list.first().faviconUrl,
+            isBatteryUnrestricted = _isBatteryUnrestricted.value
+        )
+    )
+
+    init {
+        connectToService()
+        observeMusicFolders()
+        observeAudiobookFolders()
+        observeBridgeAudiobooks()
+        observeAutoInlineLyrics()
+    }
+
+    private fun observeAutoInlineLyrics() {
+        viewModelScope.launch {
+            PlaybackEngineBridge.snapshot.collect { snap ->
+                if (snap.activeSource == PlaybackSource.OFFLINE && snap.currentTrack != null) {
+                    val track = snap.currentTrack
+                    if (track.uriString != lastAutoLyricsTrackUri) {
+                        lastAutoLyricsTrackUri = track.uriString
+                        _inlineSyncedLyrics.value = emptyList()
+                        launch {
+                            val res = lyricsRepository.fetchLyrics(
+                                rawTitle = track.title,
+                                rawArtist = track.artist,
+                                albumName = track.album,
+                                durationMs = track.durationMs
+                            )
+                            if (lastAutoLyricsTrackUri == track.uriString) {
+                                _inlineSyncedLyrics.value = res?.syncedLines.orEmpty()
+                            }
+                        }
+                    }
+                } else {
+                    lastAutoLyricsTrackUri = null
+                    _inlineSyncedLyrics.value = emptyList()
+                }
+            }
+        }
+    }
+
+    private fun connectToService() {
+        val token = SessionToken(app, ComponentName(app, RadioMediaService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
+        controllerFuture = future
+        future.addListener({ }, MoreExecutors.directExecutor())
+    }
+
+    private fun observeBridgeAudiobooks() {
+        viewModelScope.launch {
+            PlaybackEngineBridge.cachedAudiobooks.collect { updated ->
+                if (updated.isNotEmpty() && _audiobooks.value.isNotEmpty()) {
+                    _audiobooks.value = updated
+                }
+            }
+        }
+    }
+
+    private fun observeMusicFolders() {
+        viewModelScope.launch {
+            prefs.folderUrisFlow.collect { uris ->
+                if (uris.isEmpty()) {
+                    indexer.pruneRemovedMusicFolders(emptySet())
+                    _offlineFolders.value = emptyList()
+                    PlaybackEngineBridge.updateCachedFolders(emptyList())
+                    _musicSync.value = LibrarySyncSummary(false, "")
+                    return@collect
+                }
+                indexer.pruneRemovedMusicFolders(uris)
+                val cached = indexer.loadCachedMusic(uris)
+                _offlineFolders.value = cached
+                PlaybackEngineBridge.updateCachedFolders(cached)
+
+                val cachedFolderUris = indexer.getCachedMusicFolderUris()
+                val unindexedUris = uris - cachedFolderUris
+                if (unindexedUris.isNotEmpty()) {
+                    runMusicIncrementalSync(uris)
+                } else {
+                    val totalTracks = cached.sumOf { it.tracks.size }
+                    _musicSync.value = LibrarySyncSummary(false, "Z pamięci cache ($totalTracks utworów)")
+                }
+            }
+        }
+    }
+
+    private fun observeAudiobookFolders() {
+        viewModelScope.launch {
+            prefs.audiobookFolderUrisFlow.collect { uris ->
+                _audiobookRootUris.value = uris
+                if (uris.isEmpty()) {
+                    indexer.pruneRemovedAudiobookRoots(emptySet())
+                    _audiobooks.value = emptyList()
+                    PlaybackEngineBridge.updateCachedAudiobooks(emptyList())
+                    _audiobookSync.value = LibrarySyncSummary(false, "")
+                    return@collect
+                }
+                indexer.pruneRemovedAudiobookRoots(uris)
+                val cached = indexer.loadCachedAudiobooks(uris)
+                _audiobooks.value = cached
+                PlaybackEngineBridge.updateCachedAudiobooks(cached)
+
+                val cachedRootUris = indexer.getCachedAudiobookRootUris()
+                val unindexedRoots = uris - cachedRootUris
+                if (unindexedRoots.isNotEmpty()) {
+                    runAudiobookIncrementalSync(uris)
+                } else {
+                    _audiobookSync.value = LibrarySyncSummary(false, "Z pamięci cache (${cached.size} książek)")
+                }
+            }
+        }
+    }
+
+    fun refreshMusicLibrary() {
+        viewModelScope.launch { runMusicIncrementalSync(prefs.folderUrisFlow.first()) }
+    }
+
+    fun refreshAudiobooksLibrary() {
+        viewModelScope.launch { runAudiobookIncrementalSync(prefs.audiobookFolderUrisFlow.first()) }
+    }
+
+    private suspend fun runMusicIncrementalSync(uris: Set<String>) = musicSyncMutex.withLock {
+        if (uris.isEmpty()) {
+            _musicSync.value = LibrarySyncSummary(false, "")
+            return@withLock
+        }
+        _musicSync.value = LibrarySyncSummary(true, "Sprawdzam zmiany w folderach...")
+        val fetchOnline = prefs.settingsFlow.first().fetchCoversOnline
+        val outcome = indexer.syncMusicIncremental(uris, fetchOnlineCovers = fetchOnline)
+        _offlineFolders.value = outcome.folders
+        PlaybackEngineBridge.updateCachedFolders(outcome.folders)
+        val msg = when {
+            outcome.addedOrUpdated == 0 && outcome.removed == 0 ->
+                "Cache aktualny (${outcome.unchanged} utworów bez zmian)"
+            else ->
+                "Zaktualizowano: +${outcome.addedOrUpdated} / -${outcome.removed} (z cache: ${outcome.unchanged})"
+        }
+        _musicSync.value = LibrarySyncSummary(false, msg)
+    }
+
+    private suspend fun runAudiobookIncrementalSync(uris: Set<String>) = audiobookSyncMutex.withLock {
+        if (uris.isEmpty()) {
+            _audiobookSync.value = LibrarySyncSummary(false, "")
+            return@withLock
+        }
+        _audiobookSync.value = LibrarySyncSummary(true, "Indeksuję przyrostowo audiobooki...")
+        val fetchOnline = prefs.settingsFlow.first().fetchCoversOnline
+        val outcome = indexer.syncAudiobooksIncremental(uris, fetchOnlineCovers = fetchOnline)
+        _audiobooks.value = outcome.audiobooks
+        PlaybackEngineBridge.updateCachedAudiobooks(outcome.audiobooks)
+        val msg = if (outcome.addedOrUpdatedBooks == 0 && outcome.removedBooks == 0) {
+            "Cache aktualny (${outcome.audiobooks.size} książek)"
+        } else {
+            "Zmiany: +${outcome.addedOrUpdatedBooks} / -${outcome.removedBooks}"
+        }
+        _audiobookSync.value = LibrarySyncSummary(false, msg)
+    }
+
+    // ==================== COVER SEARCH & SQUARE CROPPER (VOICE-STYLE) ====================
+
+    fun searchBookCovers(query: String) {
+        viewModelScope.launch {
+            _coverSearch.value = _coverSearch.value.copy(isLoading = true, pendingCropBitmap = null)
+            val list = artworkCache.searchWebCoverImages(query)
+            _coverSearch.value = _coverSearch.value.copy(isLoading = false, candidates = list)
+        }
+    }
+
+    fun downloadCoverForCrop(candidate: CoverImageCandidate) {
+        viewModelScope.launch {
+            _coverSearch.value = _coverSearch.value.copy(isLoadingBitmap = true, errorMessage = null)
+            val bmp = artworkCache.downloadBitmapForCrop(candidate.url)
+                ?: artworkCache.downloadBitmapForCrop(candidate.thumbnailUrl)
+            _coverSearch.value = _coverSearch.value.copy(
+                isLoadingBitmap = false,
+                pendingCropBitmap = bmp,
+                errorMessage = if (bmp == null) "Nie udało się pobrać tego obrazu. Wybierz inny." else null
+            )
+        }
+    }
+
+    fun downloadRawImageUrlForCrop(urlOrDataUri: String) {
+        viewModelScope.launch {
+            _coverSearch.value = _coverSearch.value.copy(isLoadingBitmap = true, errorMessage = null)
+            val bmp = artworkCache.downloadBitmapForCrop(urlOrDataUri)
+            _coverSearch.value = _coverSearch.value.copy(
+                isLoadingBitmap = false,
+                pendingCropBitmap = bmp,
+                errorMessage = if (bmp == null) "Nie udało się wczytać obrazu z Google Grafika. Spróbuj kliknąć inny." else null
+            )
+        }
+    }
+
+    fun loadGalleryCoverForCrop(uri: Uri) {
+        viewModelScope.launch {
+            _coverSearch.value = _coverSearch.value.copy(isLoadingBitmap = true, errorMessage = null)
+            val bmp = artworkCache.decodeUriBitmapForCrop(uri)
+            _coverSearch.value = _coverSearch.value.copy(
+                isLoadingBitmap = false,
+                pendingCropBitmap = bmp,
+                errorMessage = if (bmp == null) "Nie udało się odczytać wybranego pliku obrazu." else null
+            )
+        }
+    }
+
+    fun clearPendingCropBitmap() {
+        _coverSearch.value = _coverSearch.value.copy(pendingCropBitmap = null, isLoadingBitmap = false)
+    }
+
+    fun resetCoverSearchState() {
+        _coverSearch.value = CoverSearchUiState()
+    }
+
+    fun saveCroppedBookCover(
+        bookId: String,
+        bitmap: Bitmap,
+        leftNorm: Float,
+        topNorm: Float,
+        widthNorm: Float,
+        heightNorm: Float
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedPath = artworkCache.saveCroppedCover(
+                cacheKey = "custom_book_$bookId",
+                source = bitmap,
+                leftNorm = leftNorm,
+                topNorm = topNorm,
+                widthNorm = widthNorm,
+                heightNorm = heightNorm
+            )
+            if (savedPath.isNotBlank()) {
+                db.updateAudiobookArtwork(bookId, savedPath)
+                reloadAudiobooksFromDb()
+                if (PlaybackEngineBridge.snapshot.value.currentAudiobook?.id == bookId) {
+                    PlaybackEngineBridge.updateSnapshot { it.copy(liveArtworkPath = savedPath) }
+                }
+                _userFeedback.value = "Zapisano nową okładkę książki."
+            }
+            _coverSearch.value = CoverSearchUiState()
+        }
+    }
+
+    fun clearAudiobookCover(bookId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.updateAudiobookArtwork(bookId, "")
+            reloadAudiobooksFromDb()
+            _userFeedback.value = "Usunięto przypisaną okładkę."
+        }
+    }
+
+    // ==================== VOICE-STYLE AUDIOBOOK ACTIONS ====================
+
+    fun setAudiobookCompleted(bookId: String, completed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.setAudiobookCompleted(bookId, completed)
+            reloadAudiobooksFromDb()
+            _userFeedback.value = if (completed) "Oznaczono książkę jako przeczytaną." else "Przywrócono książkę do odsłuchu."
+        }
+    }
+
+    fun resetAudiobookProgress(bookId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.resetAudiobookProgress(bookId)
+            reloadAudiobooksFromDb()
+            _userFeedback.value = "Wyzerowano postęp odtwarzania."
+        }
+    }
+
+    fun renameAudiobook(bookId: String, newTitle: String, newAuthor: String) {
+        if (newTitle.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.renameAudiobook(bookId, newTitle, newAuthor)
+            reloadAudiobooksFromDb()
+            _userFeedback.value = "Zapisano zmienione dane książki."
+        }
+    }
+
+    fun setAudiobookAudioFx(bookId: String, skipSilence: Boolean, loudnessGainDb: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.updateAudiobookAudioFx(bookId, skipSilence, loudnessGainDb)
+            reloadAudiobooksFromDb()
+        }
+        if (PlaybackEngineBridge.snapshot.value.currentAudiobook?.id == bookId) {
+            ensureServiceCommand { it.setAudiobookAudioFx(skipSilence, loudnessGainDb) }
+        }
+    }
+
+    private fun reloadAudiobooksFromDb() {
+        val refreshed = db.loadAudiobooks(_audiobookRootUris.value)
+        _audiobooks.value = refreshed
+        PlaybackEngineBridge.updateCachedAudiobooks(refreshed)
+    }
+
+    // ==================== RADIO BROWSER API ====================
+
+    fun searchRemoteStations(query: String, countryCode: String? = "PL", tag: String? = null) {
+        viewModelScope.launch {
+            _remoteSearch.value = _remoteSearch.value.copy(isLoading = true, error = null)
+            val result = radioBrowser.searchStations(query = query, countryCode = countryCode, tag = tag)
+            _remoteSearch.value = result.fold(
+                onSuccess = { RemoteSearchUiState(isLoading = false, results = it, error = null) },
+                onFailure = {
+                    RemoteSearchUiState(
+                        isLoading = false,
+                        results = emptyList(),
+                        error = it.message ?: "Błąd pobierania listy stacji."
+                    )
+                }
+            )
+        }
+    }
+
+    fun addRemoteStation(remote: RemoteStationResult) {
+        val code = remote.name
+            .replace(Regex("[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż]"), "")
+            .take(4)
+            .uppercase()
+            .ifBlank { "RAD" }
+        viewModelScope.launch {
+            prefs.addCustomStation(
+                name = remote.name,
+                code = code,
+                url = remote.streamUrl,
+                isAdFree = false,
+                faviconUrl = remote.faviconUrl
+            )
+            _userFeedback.value = "Dodano stację: ${remote.name}"
+        }
+    }
+
+    // ==================== PLAYBACK & BOOKMARKS ====================
+
+    fun playAudiobook(
+        book: Audiobook,
+        chapterIndex: Int = book.currentChapterIndex,
+        positionMs: Long = book.currentPositionMs,
+        applyAutoRewind: Boolean = true
+    ) {
+        ensureServiceCommand { it.playAudiobook(book, chapterIndex, positionMs, applyAutoRewind) }
+    }
+
+    fun setAudiobookPlaybackSpeed(speed: Float) = ensureServiceCommand { it.setAudiobookPlaybackSpeed(speed) }
+    fun setSleepTimerMinutes(minutes: Int) = ensureServiceCommand { it.setSleepTimerMinutes(minutes) }
+    fun seekByDelta(deltaMs: Long) = ensureServiceCommand { it.seekByDelta(deltaMs) }
+
+    fun addBookmarkAtCurrentPosition(note: String = "") {
+        val snap = PlaybackEngineBridge.snapshot.value
+        val book = snap.currentAudiobook ?: return
+        val chIdx = snap.currentChapterIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
+        val chTitle = book.chapters.getOrNull(chIdx)?.title ?: "Rozdział ${chIdx + 1}"
+        val posMs = snap.positionMs
+
+        viewModelScope.launch(Dispatchers.IO) {
+            db.addAudiobookBookmark(book.id, chIdx, chTitle, posMs, note)
+            reloadAudiobooksFromDb()
+            _userFeedback.value = "Zapisano znacznik: $chTitle · ${TimeFormatters.formatTimestamp(posMs)}"
+        }
+    }
+
+    fun deleteAudiobookBookmark(bookmarkId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.deleteAudiobookBookmark(bookmarkId)
+            reloadAudiobooksFromDb()
+        }
+    }
+
+    fun refreshBatteryStatus() {
+        _isBatteryUnrestricted.value = BatteryGuardHelper.isIgnoringBatteryOptimizations(app)
+    }
+
+    fun playStation(station: RadioStation) = ensureServiceCommand { it.playStation(station) }
+    fun playOfflineFolder(folder: OfflineFolder, trackIndex: Int = 0) =
+        ensureServiceCommand { it.playOfflineFolder(folder, trackIndex) }
+    fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0) =
+        ensureServiceCommand { it.playOfflineQueue(queueTitle, tracks, startTrackIndex) }
+
+    fun togglePlayPause() = ensureServiceCommand { it.togglePlayPause() }
+    fun skipNext() = ensureServiceCommand { it.skipNext() }
+    fun skipPrevious() = ensureServiceCommand { it.skipPrevious() }
+    fun seekTo(positionMs: Long) = ensureServiceCommand { it.seekTo(positionMs) }
+    fun triggerManualAdSkip() = ensureServiceCommand { it.triggerManualAdSkip() }
+    fun cancelAdSkipAndReturn() = ensureServiceCommand { it.cancelAdSkipAndReturn() }
+    fun setCarMode(enabled: Boolean) { _isCarMode.value = enabled }
+
+    fun addFolderUri(uriString: String) { viewModelScope.launch { prefs.addFolderUri(uriString) } }
+    fun removeFolderUri(uriString: String) { viewModelScope.launch { prefs.removeFolderUri(uriString) } }
+    fun addAudiobookFolderUri(uriString: String) { viewModelScope.launch { prefs.addAudiobookFolderUri(uriString) } }
+    fun removeAudiobookFolderUri(uriString: String) { viewModelScope.launch { prefs.removeAudiobookFolderUri(uriString) } }
+
+    fun addCustomStation(name: String, code: String, url: String, isAdFree: Boolean) {
+        viewModelScope.launch { prefs.addCustomStation(name, code, url, isAdFree) }
+    }
+
+    fun removeCustomStation(stationId: String) {
+        viewModelScope.launch { prefs.removeCustomStation(stationId) }
+    }
+
+    fun removeStation(station: RadioStation) {
+        viewModelScope.launch {
+            if (station.isCustom) {
+                prefs.removeCustomStation(station.id)
+                if (station.id in uiState.value.settings.favoriteStationIds) {
+                    prefs.toggleFavoriteStation(station.id)
+                }
+            } else {
+                prefs.hideDefaultStation(station.id)
+            }
+            _userFeedback.value = "Usunięto stację: ${station.name}"
+        }
+    }
+
+    fun restoreDefaultStations() {
+        viewModelScope.launch {
+            prefs.restoreDefaultStations()
+            _userFeedback.value = "Przywrócono wszystkie domyślne polskie stacje."
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) { viewModelScope.launch { prefs.setThemeMode(mode) } }
+    fun setColorPalette(palette: AppColorPalette) { viewModelScope.launch { prefs.setColorPalette(palette) } }
+    fun setAmoledPureBlack(enabled: Boolean) { viewModelScope.launch { prefs.setAmoledPureBlack(enabled) } }
+    fun setTabOrder(order: List<MainTab>) { viewModelScope.launch { prefs.setTabOrder(order) } }
+    fun setStartupTab(choice: StartupTabChoice) { viewModelScope.launch { prefs.setStartupTab(choice) } }
+    fun setDefaultMusicCategory(cat: OfflineCategory) { viewModelScope.launch { prefs.setDefaultMusicCategory(cat) } }
+    fun setDefaultAudiobookFilter(filter: AudiobookFilter) { viewModelScope.launch { prefs.setDefaultAudiobookFilter(filter) } }
+    fun setGridColumns(columns: Int) { viewModelScope.launch { prefs.setGridColumns(columns) } }
+
+    fun setBitPerfectDirect(enabled: Boolean) { viewModelScope.launch { prefs.setBitPerfectDirect(enabled) } }
+    fun setAutoHeadroomEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAutoHeadroomEnabled(enabled) } }
+    fun setPsychoacousticContourEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setPsychoacousticContourEnabled(enabled) } }
+    fun setPerDeviceAudioProfilesEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setPerDeviceAudioProfilesEnabled(enabled) } }
+    fun setResumeLastSessionOnStart(enabled: Boolean) { viewModelScope.launch { prefs.setResumeLastSessionOnStart(enabled) } }
+    fun setAutoPlayOnStartup(enabled: Boolean) { viewModelScope.launch { prefs.setAutoPlayOnStartup(enabled) } }
+    fun setStereoWidthPercent(percent: Int) { viewModelScope.launch { prefs.setStereoWidthPercent(percent) } }
+    fun setCrossfeedEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setCrossfeedEnabled(enabled) } }
+    fun setTubeWarmthPercent(percent: Int) { viewModelScope.launch { prefs.setTubeWarmthPercent(percent) } }
+    fun cycleAbLoop() = ensureServiceCommand { it.cycleAbLoop() }
+    fun setEqEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setEqEnabled(enabled) } }
+    fun setAutoSourceEqEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAutoSourceEqEnabled(enabled) } }
+    fun setCarCompressorEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setCarCompressorEnabled(enabled) } }
+    fun setLimiterEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setLimiterEnabled(enabled) } }
+    fun setAutoParkingBookmarkEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAutoParkingBookmarkEnabled(enabled) } }
+    fun setCrossfadeSeconds(seconds: Int) { viewModelScope.launch { prefs.setCrossfadeSeconds(seconds) } }
+    fun applyEqPreset(preset: EqPreset) { viewModelScope.launch { prefs.applyEqPreset(preset) } }
+    fun setEqCustomBands(bands: List<Float>) { viewModelScope.launch { prefs.setEqCustomBands(bands) } }
+    fun setBassBoostStrength(strength: Int) { viewModelScope.launch { prefs.setBassBoostStrength(strength) } }
+    fun setCarNightDimmer(enabled: Boolean) { viewModelScope.launch { prefs.setCarNightDimmer(enabled) } }
+    fun setCarTiles(tiles: List<CarTileItem>) {
+        viewModelScope.launch {
+            prefs.setCarTiles(tiles)
+            _userFeedback.value = if (tiles.isEmpty()) "Przywrócono domyślne kafle Trybu Auta." else "Zapisano układ kafli Trybu Auta."
+        }
+    }
+
+    fun saveCurrentRadioTrackToRadar() {
+        val st = uiState.value
+        val stationName = st.currentStation?.name ?: "Radio"
+        val title = st.liveTitle.trim()
+        if (title.length < 4 || title.equals(stationName, ignoreCase = true)) {
+            _userFeedback.value = "Stacja nie przesyła teraz tytułu utworu (ICY)."
+            return
+        }
+        viewModelScope.launch {
+            val added = prefs.saveRadioTrack(stationName, title)
+            _userFeedback.value = if (added) "Zapamiętano z radia: $title" else "Ten utwór jest już na liście Radar."
+        }
+    }
+
+    fun saveRadioHistoryEntryToRadar(entry: RadioHistoryEntry) {
+        viewModelScope.launch {
+            val added = prefs.saveRadioTrack(entry.stationName, entry.trackTitle)
+            _userFeedback.value = if (added) "Dodano do Radaru: ${entry.trackTitle}" else "Utwór już jest w Radarze."
+        }
+    }
+
+    fun removeSavedRadioTrack(trackId: String) {
+        viewModelScope.launch { prefs.removeSavedRadioTrack(trackId) }
+    }
+
+    fun playFavoriteTracks() {
+        val st = uiState.value
+        val favUris = st.settings.favoriteTrackUris
+        val tracks = OfflineLibraryOrganizer.allTracks(st.offlineFolders).filter { it.uriString in favUris }
+        if (tracks.isEmpty()) {
+            _userFeedback.value = "Brak ulubionych utworów. Kliknij serce przy ulubionych piosenkach."
+        } else {
+            playOfflineQueue("Ulubione utwory", tracks, 0)
+        }
+    }
+
+    fun cycleRepeatMode() {
+        val current = uiState.value.settings.repeatMode
+        val next = when (current) {
+            RepeatModeOption.OFF -> RepeatModeOption.ALL
+            RepeatModeOption.ALL -> RepeatModeOption.ONE
+            RepeatModeOption.ONE -> RepeatModeOption.OFF
+        }
+        viewModelScope.launch {
+            prefs.setRepeatMode(next)
+            PlaybackEngineBridge.commandReceiver?.setRepeatMode(next)
+            _userFeedback.value = "Powtarzanie: ${next.labelPl}"
+        }
+    }
+
+    fun jumpToQueueIndex(index: Int) = ensureServiceCommand { it.jumpToQueueIndex(index) }
+    fun clearRadioHistory() { PlaybackEngineBridge.clearRadioHistory() }
+    fun setBluetoothAutoPlay(enabled: Boolean) { viewModelScope.launch { prefs.setBluetoothAutoPlay(enabled) } }
+    fun setAdSkipEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAdSkipEnabled(enabled) } }
+    fun setAcousticAdDetectionEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAcousticAdDetectionEnabled(enabled) } }
+    fun setAdSkipAction(action: AdSkipAction) { viewModelScope.launch { prefs.setAdSkipAction(action) } }
+    fun setAdManualSkipSeconds(seconds: Int) { viewModelScope.launch { prefs.setAdManualSkipSeconds(seconds) } }
+    fun setAdKeywords(keywords: String) { viewModelScope.launch { prefs.setAdKeywords(keywords) } }
+    fun setPatron357Url(url: String) { viewModelScope.launch { prefs.setPatron357Url(url) } }
+    fun setFallbackFolderUri(uri: String) { viewModelScope.launch { prefs.setFallbackFolderUri(uri) } }
+    fun setCarModeKeepScreenOn(keepOn: Boolean) { viewModelScope.launch { prefs.setCarModeKeepScreenOn(keepOn) } }
+    fun setFetchCoversOnline(enabled: Boolean) { viewModelScope.launch { prefs.setFetchCoversOnline(enabled) } }
+    fun setAudiobookAutoRewindSec(sec: Int) { viewModelScope.launch { prefs.setAudiobookAutoRewindSec(sec) } }
+    fun toggleFavoriteStation(stationId: String) { viewModelScope.launch { prefs.toggleFavoriteStation(stationId) } }
+    fun toggleFavoriteTrack(trackUri: String) { viewModelScope.launch { prefs.toggleFavoriteTrack(trackUri) } }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _cacheSizeBytes.value = computeMetadataCacheSizeBytes()
+        }
+    }
+
+    private fun computeMetadataCacheSizeBytes(): Long {
+        val dirs = listOf(
+            java.io.File(app.cacheDir, "lyrics_cache"),
+            java.io.File(app.cacheDir, "album_info_cache"),
+            java.io.File(app.cacheDir, "book_info_cache"),
+            java.io.File(app.filesDir, "artwork_cache")
+        )
+        return dirs.sumOf { dir ->
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+    }
+
+    fun clearOnlineMetadataCaches() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { java.io.File(app.cacheDir, "lyrics_cache").deleteRecursively() }
+            runCatching { java.io.File(app.cacheDir, "album_info_cache").deleteRecursively() }
+            runCatching { java.io.File(app.cacheDir, "book_info_cache").deleteRecursively() }
+            artworkCache.clearNegativeLookupCache()
+            _cacheSizeBytes.value = computeMetadataCacheSizeBytes()
+            _userFeedback.value = "Wyczyszczono pamięć podręczną tekstów i opisów."
+        }
+    }
+
+    fun playOfflineTrackFromRadioMatch(track: OfflineTrack) {
+        val folders = _offlineFolders.value
+        val all = OfflineLibraryOrganizer.allTracks(folders)
+        val sameAlbum = if (track.album.isNotBlank()) {
+            all.filter { it.album.equals(track.album, ignoreCase = true) }
+        } else emptyList()
+        val queue = if (sameAlbum.size >= 2) sameAlbum else listOf(track)
+        val idx = queue.indexOfFirst { it.uriString == track.uriString }.coerceAtLeast(0)
+        val queueTitle = track.album.ifBlank { track.title }
+        playOfflineQueue(queueTitle, queue, idx)
+        _userFeedback.value = "Przełączono na lokalne Hi-Fi: ${track.title}"
+    }
+
+    fun refreshShizukuStatus() {
+        shizukuBridge.refreshStatus()
+    }
+
+    fun requestShizukuPermission() {
+        val requested = shizukuBridge.requestPermission()
+        if (!requested) {
+            _userFeedback.value = shizukuBridge.snapshot.value.state.labelPl
+        }
+    }
+
+    fun applyOemGuardWithShizuku() {
+        viewModelScope.launch {
+            val summary = shizukuBridge.applyOemGuardViaShizuku()
+            refreshBatteryStatus()
+            _userFeedback.value = summary
+        }
+    }
+
+    fun inspectAudioOutputWithShizuku() {
+        viewModelScope.launch {
+            val route = shizukuBridge.inspectAudioRoute()
+            _userFeedback.value = "Wyjście audio: ${route.toCompactBadge()}"
+        }
+    }
+
+    fun setShuffleOffline(shuffle: Boolean) {
+        viewModelScope.launch {
+            prefs.setShuffleOffline(shuffle)
+            PlaybackEngineBridge.commandReceiver?.setShuffle(shuffle)
+        }
+    }
+
+    private fun ensureServiceCommand(block: (pl.radiodrive.app.audio.ServiceCommandReceiver) -> Unit) {
+        val receiver = PlaybackEngineBridge.commandReceiver
+        if (receiver != null) {
+            block(receiver)
+        } else {
+            connectToService()
+            controllerFuture?.addListener({
+                PlaybackEngineBridge.commandReceiver?.let(block)
+            }, MoreExecutors.directExecutor())
+        }
+    }
+
+    override fun onCleared() {
+        shizukuBridge.release()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        super.onCleared()
+    }
+}

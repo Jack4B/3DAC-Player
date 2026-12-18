@@ -1,0 +1,2061 @@
+package pl.radiodrive.app.audio
+
+import android.app.PendingIntent
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.metadata.icy.IcyInfo
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import pl.radiodrive.app.MainActivity
+import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.data.DefaultStations
+import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.SmartLibraryEngine
+import pl.radiodrive.app.model.AdGuardStatus
+import pl.radiodrive.app.model.AdSkipAction
+import pl.radiodrive.app.model.AppSettings
+import pl.radiodrive.app.model.AudioFormatBadge
+import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.DeviceAudioProfile
+import pl.radiodrive.app.model.LastSessionState
+import pl.radiodrive.app.model.OfflineFolder
+import pl.radiodrive.app.model.OfflineSortOrder
+import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.model.RadioStation
+import pl.radiodrive.app.model.RepeatModeOption
+
+@OptIn(UnstableApi::class)
+class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var app: RadioDriveApp
+    private lateinit var radioPlayer: ExoPlayer
+    private lateinit var localPlayer: ExoPlayer
+    private lateinit var adFallbackPlayer: ExoPlayer
+    private lateinit var acousticAnalyzer: AcousticAdAnalyzerProcessor
+
+    private lateinit var icyDataSourceFactory: AdStrippingIcyDataSource.Factory
+    private lateinit var fallbackIcyDataSourceFactory: AdStrippingIcyDataSource.Factory
+    private lateinit var hlsHttpFactory: DefaultHttpDataSource.Factory
+
+    private var mediaLibrarySession: MediaLibrarySession? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val radioDsp = AudioDspController()
+    private val localDsp = AudioDspController()
+    private val audiophileProcessor = SonoraAudiophileProcessor()
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
+                val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
+                if (state == BluetoothProfile.STATE_CONNECTED) {
+                    if (currentSettings.bluetoothAutoPlay && !radioPlayer.isPlaying && !localPlayer.isPlaying) {
+                        togglePlayPause()
+                    }
+                } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                    saveAutoParkingSnapshotIfAudiobook()
+                }
+            }
+        }
+    }
+
+    private var lastAutoParkingBookmarkMs: Long = 0L
+
+    private fun saveAutoParkingSnapshotIfAudiobook() {
+        if (!currentSettings.autoParkingBookmarkEnabled) return
+        val snap = PlaybackEngineBridge.snapshot.value
+        if (snap.activeSource != PlaybackSource.AUDIOBOOK) return
+        val book = currentAudiobook ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoParkingBookmarkMs < 60_000L) return
+        lastAutoParkingBookmarkMs = now
+
+        val chIdx = localPlayer.currentMediaItemIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
+        val posMs = localPlayer.currentPosition.coerceAtLeast(0L)
+        val chTitle = book.chapters.getOrNull(chIdx)?.title ?: "Rozdział ${chIdx + 1}"
+        persistCurrentAudiobookProgress(force = true)
+
+        serviceScope.launch(Dispatchers.IO) {
+            app.libraryDatabase.addAudiobookBookmark(
+                audiobookId = book.id,
+                chapterIndex = chIdx,
+                chapterTitle = chTitle,
+                positionMs = posMs,
+                note = "Postój (Bluetooth)"
+            )
+            val refreshed = app.libraryDatabase.loadAudiobooks(
+                app.preferencesRepository.audiobookFolderUrisFlow.first()
+            )
+            PlaybackEngineBridge.updateCachedAudiobooks(refreshed)
+            refreshed.firstOrNull { it.id == book.id }?.let { updated ->
+                currentAudiobook = updated
+                PlaybackEngineBridge.updateSnapshot { it.copy(currentAudiobook = updated) }
+            }
+        }
+    }
+
+    private val adDetector = AdDetector()
+
+    private var currentSettings: AppSettings = AppSettings()
+    private var resolvedStations: List<RadioStation> = DefaultStations.list
+    private var currentStation: RadioStation? = DefaultStations.list.first()
+    private var usingBackupUrl = false
+    private var currentFolder: OfflineFolder? = null
+    private var currentOfflineQueue: List<OfflineTrack> = emptyList()
+    private var currentQueueTitle: String = ""
+    private var currentAudiobook: Audiobook? = null
+    private var currentAudiobookSpeed: Float = 1.0f
+    private var currentSkipSilence: Boolean = false
+    private var currentLoudnessGainDb: Int = 0
+
+    private var adCountdownJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var progressJob: Job? = null
+    private var reconnectAttempt = 0
+    private var offlineFallbackCursor = 0
+    private var isAdOverrideActive = false
+    private var isManualAdOverride = false
+    private var sleepAtEndOfChapter = false
+    private var lastPersistedBookPosMs = -1L
+    private var lastPersistedBookChapter = -1
+    private var lastPersistedSessionKey: String = ""
+    private var hasUserInitiatedPlayback = false
+    private var hasRestoredLastSession = false
+
+    private var abLoopStartMs: Long? = null
+    private var abLoopEndMs: Long? = null
+
+    private var activeDeviceKey: String = "SPEAKER"
+    private var activeDeviceLabel: String = "Głośnik telefonu"
+    private var savedDeviceProfiles: Map<String, DeviceAudioProfile> = emptyMap()
+    private var isApplyingDeviceProfile = false
+    private var lastSystemVolumeFraction: Double = 1.0
+    private var audioManager: AudioManager? = null
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            mainHandler.post { handleAudioOutputDeviceChanged() }
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            mainHandler.post { handleAudioOutputDeviceChanged() }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        app = application as RadioDriveApp
+        PlaybackEngineBridge.commandReceiver = this
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        // Layer 3: Real-time PCM acoustic ad classifier (active on commercial music stations)
+        acousticAnalyzer = AcousticAdAnalyzerProcessor(
+            isAnalysisEnabled = {
+                val st = currentStation
+                PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO &&
+                    currentSettings.adSkipEnabled &&
+                    currentSettings.acousticAdDetectionEnabled &&
+                    st != null &&
+                    !st.isAdFree &&
+                    !st.isTalkHeavy
+            },
+            onAcousticSignal = { signal ->
+                mainHandler.post { handleAcousticSignal(signal) }
+            }
+        )
+
+        icyDataSourceFactory = AdStrippingIcyDataSource.Factory(
+            stripPreRoll = { currentSettings.adSkipEnabled },
+            listener = object : IcyStreamEventListener {
+                override fun onPreRollSkipState(
+                    isSkipping: Boolean,
+                    reason: String?,
+                    estimatedDurationMs: Long?
+                ) {
+                    mainHandler.post {
+                        PlaybackEngineBridge.updateSnapshot { snap ->
+                            snap.copy(
+                                isBuffering = isSkipping || snap.isBuffering,
+                                adGuard = snap.adGuard.copy(
+                                    isStrippingPreRoll = isSkipping,
+                                    reason = if (isSkipping) reason else snap.adGuard.reason
+                                )
+                            )
+                        }
+                    }
+                }
+
+                override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {
+                    mainHandler.post {
+                        handleIncomingRadioMetadata(
+                            rawTitle = streamTitle,
+                            rawArtist = null,
+                            rawIcyMetadata = rawMetadata
+                        )
+                    }
+                }
+            }
+        )
+
+        fallbackIcyDataSourceFactory = AdStrippingIcyDataSource.Factory(
+            stripPreRoll = { true },
+            listener = object : IcyStreamEventListener {
+                override fun onPreRollSkipState(isSkipping: Boolean, reason: String?, estimatedDurationMs: Long?) {}
+                override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {}
+            }
+        )
+
+        hlsHttpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Android) 3DACPlayer/2.1")
+            .setAllowCrossProtocolRedirects(true)
+
+        val radioRenderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(acousticAnalyzer))
+                    .build()
+            }
+        }
+
+        // Flagship Hi-Res FLAC + Audiobook RenderersFactory:
+        // - Uses AudiophileAudioProcessorChain placing SilenceSkipping & Sonic BEFORE SonoraAudiophileProcessor
+        //   so Audiobook speed (0.6x..2.5x) & Skip Silence work 100% cleanly on PCM_16BIT without exceptions!
+        // - Forces 32-bit Float PCM output for stereo CD/Hi-Res FLAC (24-bit/44.1..192kHz) and 16-bit PCM
+        //   for mono/low-rate audiobooks (22/24/32kHz M4B/MP3) for universal OEM AudioTrack compatibility.
+        val localAudiophileRenderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioProcessorChain(AudiophileAudioProcessorChain(audiophileProcessor))
+                    .build()
+            }
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val hiResLocalLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(20_000, 60_000, 1_000, 2_500)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+
+        val radioLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 45_000, 1_500, 3_500)
+            .build()
+
+        radioPlayer = ExoPlayer.Builder(this, radioRenderersFactory)
+            .setLoadControl(radioLoadControl)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        radioPlayer.addListener(radioPlayerListener)
+
+        localPlayer = ExoPlayer.Builder(this, localAudiophileRenderersFactory)
+            .setLoadControl(hiResLocalLoadControl)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        localPlayer.addListener(localPlayerListener)
+
+        adFallbackPlayer = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, false)
+            .setHandleAudioBecomingNoisy(false)
+            .build()
+
+        initWifiLock()
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        mediaLibrarySession = MediaLibrarySession.Builder(this, radioPlayer, libraryCallback)
+            .setSessionActivity(sessionActivity)
+            .build()
+
+        audiophileProcessor.dspCore.onSpectrumFrame = { bands ->
+            PlaybackEngineBridge.updateLiveSpectrum(bands)
+        }
+
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val (initKey, initLabel) = detectActiveAudioDeviceIdentity()
+        activeDeviceKey = initKey
+        activeDeviceLabel = initLabel
+        PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = initLabel) }
+        runCatching { audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
+
+        observePreferences()
+        observeAndRestoreLastSession()
+        startProgressTicker()
+        runCatching {
+            val filter = IntentFilter(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(bluetoothReceiver, filter, RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(bluetoothReceiver, filter)
+            }
+        }
+    }
+
+    private fun applyLoudnessGain(gainDb: Int) {
+        currentLoudnessGainDb = gainDb.coerceIn(0, 9)
+        localDsp.attachToSession(localPlayer.audioSessionId)
+        localDsp.updateLoudnessGain(currentLoudnessGainDb)
+    }
+
+    private fun extractAudioFormatBadge(tracks: Tracks): AudioFormatBadge {
+        for (group in tracks.groups) {
+            if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
+                for (i in 0 until group.length) {
+                    val fmt = group.getTrackFormat(i)
+                    val codec = when (fmt.sampleMimeType) {
+                        MimeTypes.AUDIO_FLAC -> "FLAC"
+                        MimeTypes.AUDIO_ALAC -> "ALAC"
+                        MimeTypes.AUDIO_MPEG -> "MP3"
+                        MimeTypes.AUDIO_AAC -> "AAC"
+                        MimeTypes.AUDIO_OPUS -> "OPUS"
+                        MimeTypes.AUDIO_VORBIS -> "OGG"
+                        MimeTypes.AUDIO_RAW -> "WAV/PCM"
+                        else -> fmt.sampleMimeType?.substringAfter('/')?.uppercase() ?: "AUDIO"
+                    }
+                    val bitrateKbps = if (fmt.bitrate > 0) fmt.bitrate / 1000 else 0
+                    val sr = if (fmt.sampleRate > 0) fmt.sampleRate else 0
+                    val ch = if (fmt.channelCount > 0) fmt.channelCount else 0
+                    val bitDepth = when (fmt.pcmEncoding) {
+                        C.ENCODING_PCM_8BIT -> 8
+                        C.ENCODING_PCM_16BIT -> 16
+                        C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+                        C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
+                        else -> {
+                            // Infer lossless bit-depth cleanly for FLAC/ALAC when container omits pcmEncoding
+                            if (codec in setOf("FLAC", "ALAC") && sr > 0 && ch > 0 && bitrateKbps > 0) {
+                                val rawBitrate16 = (sr * ch * 16) / 1000
+                                if (sr > 48_000 || bitrateKbps > (rawBitrate16 * 0.92).toInt()) 24 else 16
+                            } else 0
+                        }
+                    }
+                    return AudioFormatBadge(
+                        codec = codec,
+                        sampleRateHz = sr,
+                        bitrateKbps = bitrateKbps,
+                        channelCount = ch,
+                        bitDepth = bitDepth
+                    )
+                }
+            }
+        }
+        return AudioFormatBadge()
+    }
+
+    private fun initWifiLock() {
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+        val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = wm.createWifiLock(lockMode, "3DACPlayer:StreamWifiLock").apply {
+            setReferenceCounted(false)
+        }
+    }
+
+    private fun updateWifiLock(shouldHold: Boolean) {
+        val lock = wifiLock ?: return
+        runCatching {
+            if (shouldHold && !lock.isHeld) lock.acquire()
+            else if (!shouldHold && lock.isHeld) lock.release()
+        }
+    }
+
+    private fun observePreferences() {
+        serviceScope.launch {
+            app.preferencesRepository.deviceProfilesFlow.collect { map ->
+                savedDeviceProfiles = map
+            }
+        }
+        serviceScope.launch {
+            combine(
+                app.preferencesRepository.settingsFlow,
+                app.preferencesRepository.customStationsFlow
+            ) { settings, customStations ->
+                settings to DefaultStations.resolveStations(
+                    settings.patron357Url,
+                    customStations,
+                    settings.hiddenDefaultStationIds
+                )
+            }.collect { (settings, stations) ->
+                val prevSettings = currentSettings
+                currentSettings = settings
+                resolvedStations = stations
+                if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
+                    localPlayer.shuffleModeEnabled = settings.shuffleOffline
+                    localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
+                }
+
+                if (currentStation == null) {
+                    currentStation = stations.firstOrNull { it.id == settings.defaultStationId }
+                        ?: stations.firstOrNull()
+                } else {
+                    val refreshed = stations.firstOrNull { it.id == currentStation?.id }
+                    if (refreshed != null) {
+                        currentStation = refreshed
+                    } else if (!radioPlayer.isPlaying) {
+                        currentStation = stations.firstOrNull()
+                    }
+                }
+
+                applyEffectiveDspForActiveSource()
+
+                // Auto-save DSP profile for the active output device when user tweaks DSP settings
+                if (settings.perDeviceAudioProfilesEnabled && !isApplyingDeviceProfile && hasDspSettingsChanged(prevSettings, settings)) {
+                    val profile = buildDeviceProfileFromSettings(activeDeviceKey, activeDeviceLabel, settings)
+                    serviceScope.launch(Dispatchers.IO) {
+                        app.preferencesRepository.saveDeviceAudioProfile(profile)
+                    }
+                }
+
+                PlaybackEngineBridge.updateSnapshot { snap ->
+                    snap.copy(
+                        currentStation = currentStation,
+                        activeDeviceProfileLabel = activeDeviceLabel,
+                        adGuard = snap.adGuard.copy(
+                            enabled = settings.adSkipEnabled,
+                            action = settings.adSkipAction
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun hasDspSettingsChanged(a: AppSettings, b: AppSettings): Boolean =
+        a.bitPerfectDirect != b.bitPerfectDirect ||
+            a.eqEnabled != b.eqEnabled ||
+            a.eqPreset != b.eqPreset ||
+            a.eqBandGainsDb != b.eqBandGainsDb ||
+            a.bassBoostStrength != b.bassBoostStrength ||
+            a.stereoWidthPercent != b.stereoWidthPercent ||
+            a.crossfeedEnabled != b.crossfeedEnabled ||
+            a.tubeWarmthPercent != b.tubeWarmthPercent ||
+            a.carCompressorEnabled != b.carCompressorEnabled ||
+            a.limiterEnabled != b.limiterEnabled ||
+            a.psychoacousticContourEnabled != b.psychoacousticContourEnabled
+
+    private fun buildDeviceProfileFromSettings(key: String, label: String, s: AppSettings) =
+        DeviceAudioProfile(
+            deviceKey = key,
+            deviceLabel = label,
+            bitPerfectDirect = s.bitPerfectDirect,
+            eqEnabled = s.eqEnabled,
+            eqPreset = s.eqPreset,
+            eqBandGainsDb = s.eqBandGainsDb,
+            bassBoostStrength = s.bassBoostStrength,
+            stereoWidthPercent = s.stereoWidthPercent,
+            crossfeedEnabled = s.crossfeedEnabled,
+            tubeWarmthPercent = s.tubeWarmthPercent,
+            carCompressorEnabled = s.carCompressorEnabled,
+            limiterEnabled = s.limiterEnabled,
+            psychoacousticContourEnabled = s.psychoacousticContourEnabled
+        )
+
+    private fun detectActiveAudioDeviceIdentity(): Pair<String, String> {
+        val am = audioManager ?: return "SPEAKER" to "Głośnik telefonu"
+        val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val preferred = outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+        } ?: outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+        } ?: outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+        } ?: outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        }
+        if (preferred == null) return "SPEAKER" to "Głośnik telefonu"
+        val name = preferred.productName?.toString()?.trim().orEmpty()
+        return when (preferred.type) {
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY -> {
+                val lbl = name.ifBlank { "USB DAC" }
+                "USB:$lbl" to lbl
+            }
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> {
+                val lbl = name.ifBlank { "Bluetooth Audio" }
+                "BT:$lbl" to lbl
+            }
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "WIRED" to "Słuchawki przewodowe"
+            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                preferred.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            ) {
+                val lbl = name.ifBlank { "Bluetooth LE" }
+                "BT:$lbl" to lbl
+            } else {
+                "SPEAKER" to "Głośnik telefonu"
+            }
+        }
+    }
+
+    private fun handleAudioOutputDeviceChanged() {
+        val (newKey, newLabel) = detectActiveAudioDeviceIdentity()
+        if (newKey == activeDeviceKey) return
+        activeDeviceKey = newKey
+        activeDeviceLabel = newLabel
+        PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = newLabel) }
+
+        if (!currentSettings.perDeviceAudioProfilesEnabled) return
+        val saved = savedDeviceProfiles[newKey] ?: return
+        serviceScope.launch {
+            isApplyingDeviceProfile = true
+            try {
+                app.preferencesRepository.applyDeviceAudioProfileToSettings(saved)
+            } finally {
+                delay(250L)
+                isApplyingDeviceProfile = false
+            }
+        }
+    }
+
+    private fun readSystemMusicVolumeFraction(): Double {
+        val am = audioManager ?: return 1.0
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        return curVol.toDouble() / maxVol.toDouble()
+    }
+
+    /**
+     * Restores the exact last listening state (Radio station, Offline FLAC/MP3 track + position,
+     * or Audiobook chapter + position) on cold app launch so the user picks up right where they left off.
+     */
+    private fun observeAndRestoreLastSession() {
+        serviceScope.launch {
+            combine(
+                app.preferencesRepository.lastSessionFlow,
+                PlaybackEngineBridge.cachedFolders,
+                PlaybackEngineBridge.cachedAudiobooks
+            ) { session, folders, books ->
+                Triple(session, folders, books)
+            }.collect { (session, folders, books) ->
+                if (hasRestoredLastSession || hasUserInitiatedPlayback) return@collect
+                if (session == null) return@collect
+                val settings = app.preferencesRepository.settingsFlow.first()
+                if (!settings.resumeLastSessionOnStart) {
+                    hasRestoredLastSession = true
+                    return@collect
+                }
+
+                when (session.source) {
+                    PlaybackSource.RADIO -> {
+                        val st = resolvedStations.firstOrNull { it.id == session.stationId }
+                            ?: resolvedStations.firstOrNull() ?: return@collect
+                        hasRestoredLastSession = true
+                        currentStation = st
+                        PlaybackEngineBridge.updateSnapshot { snap ->
+                            snap.copy(
+                                activeSource = PlaybackSource.RADIO,
+                                currentStation = st,
+                                liveTitle = st.name,
+                                liveSubtitle = st.subtitle,
+                                liveArtworkPath = st.faviconUrl
+                            )
+                        }
+                        if (settings.autoPlayOnStartup) {
+                            playStation(st)
+                        }
+                    }
+                    PlaybackSource.OFFLINE -> {
+                        if (folders.isEmpty()) return@collect // Wait for SQLite cache load (<15ms)
+                        val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+                        val targetTrack = allTracks.firstOrNull { it.uriString == session.trackUri }
+                            ?: return@collect
+                        hasRestoredLastSession = true
+
+                        val sameAlbum = if (targetTrack.album.isNotBlank()) {
+                            allTracks.filter { it.album.equals(targetTrack.album, ignoreCase = true) }
+                        } else emptyList()
+                        val folderTracks = folders.firstOrNull { it.uriString == targetTrack.folderUriString }?.tracks.orEmpty()
+                        val queue = when {
+                            sameAlbum.size >= 2 && (session.queueTitle.isBlank() || session.queueTitle.equals(targetTrack.album, ignoreCase = true)) -> sameAlbum
+                            folderTracks.isNotEmpty() -> folderTracks
+                            else -> listOf(targetTrack)
+                        }
+                        val safeIdx = queue.indexOfFirst { it.uriString == targetTrack.uriString }.coerceAtLeast(0)
+                        val safePos = session.positionMs.coerceIn(0L, targetTrack.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+                        val queueTitle = session.queueTitle.ifBlank { targetTrack.album.ifBlank { targetTrack.folderName } }
+
+                        currentQueueTitle = queueTitle
+                        currentOfflineQueue = queue
+                        mediaLibrarySession?.player = localPlayer
+                        PlaybackEngineBridge.updateSnapshot { snap ->
+                            snap.copy(
+                                activeSource = PlaybackSource.OFFLINE,
+                                currentQueueTitle = queueTitle,
+                                currentQueueTracks = queue,
+                                currentQueueIndex = safeIdx,
+                                currentFolder = folders.firstOrNull { it.uriString == targetTrack.folderUriString },
+                                currentTrack = targetTrack,
+                                liveTitle = targetTrack.title,
+                                liveSubtitle = buildTrackSubtitle(targetTrack, queueTitle),
+                                liveArtworkPath = targetTrack.artworkPath,
+                                positionMs = safePos,
+                                durationMs = targetTrack.durationMs
+                            )
+                        }
+                        applyEffectiveDspForActiveSource()
+                        localPlayer.setMediaItems(queue.map { trackToMediaItem(it) }, safeIdx, safePos)
+                        localPlayer.prepare()
+                        if (settings.autoPlayOnStartup) {
+                            localPlayer.play()
+                        }
+                    }
+                    PlaybackSource.AUDIOBOOK -> {
+                        if (books.isEmpty()) return@collect // Wait for SQLite cache load (<15ms)
+                        val book = books.firstOrNull { it.id == session.audiobookId }
+                            ?: books.firstOrNull { it.isStarted }
+                            ?: return@collect
+                        if (book.chapters.isEmpty()) return@collect
+                        hasRestoredLastSession = true
+
+                        val safeIdx = session.chapterIndex.coerceIn(0, book.chapters.lastIndex)
+                        val activeChapter = book.chapters[safeIdx]
+                        val safePos = session.positionMs.coerceIn(0L, activeChapter.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+
+                        currentAudiobook = book
+                        currentAudiobookSpeed = book.playbackSpeed.coerceIn(0.6f, 2.5f)
+                        currentSkipSilence = book.skipSilence
+                        currentLoudnessGainDb = book.loudnessGainDb
+                        mediaLibrarySession?.player = localPlayer
+                        PlaybackEngineBridge.updateSnapshot { snap ->
+                            snap.copy(
+                                activeSource = PlaybackSource.AUDIOBOOK,
+                                currentAudiobook = book,
+                                currentChapterIndex = safeIdx,
+                                playbackSpeed = currentAudiobookSpeed,
+                                skipSilence = currentSkipSilence,
+                                loudnessGainDb = currentLoudnessGainDb,
+                                liveTitle = book.title,
+                                liveSubtitle = "${book.author} · ${activeChapter.title}",
+                                liveArtworkPath = book.artworkPath,
+                                positionMs = safePos,
+                                durationMs = activeChapter.durationMs
+                            )
+                        }
+                        applyEffectiveDspForActiveSource()
+                        localPlayer.shuffleModeEnabled = false
+                        localPlayer.repeatMode = Player.REPEAT_MODE_OFF
+                        localPlayer.skipSilenceEnabled = currentSkipSilence
+                        localPlayer.playbackParameters = PlaybackParameters(currentAudiobookSpeed)
+                        val items = book.chapters.map { ch ->
+                            MediaItem.Builder()
+                                .setMediaId("book:${book.id}:${ch.chapterIndex}")
+                                .setUri(Uri.parse(ch.uriString))
+                                .setMediaMetadata(
+                                    MediaMetadata.Builder()
+                                        .setTitle(ch.title)
+                                        .setArtist(book.author)
+                                        .setAlbumTitle(book.title)
+                                        .setIsPlayable(true)
+                                        .setIsBrowsable(false)
+                                        .build()
+                                )
+                                .build()
+                        }
+                        localPlayer.setMediaItems(items, safeIdx, safePos)
+                        localPlayer.prepare()
+                        applyLoudnessGain(currentLoudnessGainDb)
+                        if (settings.autoPlayOnStartup) {
+                            localPlayer.play()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun persistLastSessionSnapshot(force: Boolean = false) {
+        val snap = PlaybackEngineBridge.snapshot.value
+        val state = when (snap.activeSource) {
+            PlaybackSource.RADIO -> {
+                val stId = currentStation?.id ?: snap.currentStation?.id ?: return
+                LastSessionState(source = PlaybackSource.RADIO, stationId = stId)
+            }
+            PlaybackSource.OFFLINE -> {
+                val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) ?: snap.currentTrack ?: return
+                val pos = localPlayer.currentPosition.coerceAtLeast(0L)
+                LastSessionState(
+                    source = PlaybackSource.OFFLINE,
+                    queueTitle = currentQueueTitle.ifBlank { snap.currentQueueTitle },
+                    trackUri = track.uriString,
+                    positionMs = pos
+                )
+            }
+            PlaybackSource.AUDIOBOOK -> {
+                val book = currentAudiobook ?: snap.currentAudiobook ?: return
+                val chIdx = localPlayer.currentMediaItemIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
+                val pos = localPlayer.currentPosition.coerceAtLeast(0L)
+                LastSessionState(
+                    source = PlaybackSource.AUDIOBOOK,
+                    audiobookId = book.id,
+                    chapterIndex = chIdx,
+                    positionMs = pos
+                )
+            }
+        }
+        val key = "${state.source}:${state.stationId}:${state.trackUri}:${state.audiobookId}:${state.chapterIndex}:${state.positionMs / 2000L}"
+        if (!force && key == lastPersistedSessionKey) return
+        lastPersistedSessionKey = key
+        serviceScope.launch(Dispatchers.IO) {
+            app.preferencesRepository.saveLastSession(state)
+        }
+    }
+
+    private fun applyEffectiveDspForActiveSource() {
+        val pureDirect = currentSettings.bitPerfectDirect
+        val radioProfile = AudioDspController.resolveEffectiveProfile(
+            source = PlaybackSource.RADIO,
+            isTalkHeavyStation = currentStation?.isTalkHeavy == true,
+            settings = currentSettings
+        )
+        radioDsp.updateEqualizer(
+            enabled = !pureDirect && radioProfile.eqEnabled,
+            gainsDb = radioProfile.bandGainsDb,
+            bassBoostStrength = if (pureDirect) 0 else radioProfile.bassBoostStrength
+        )
+        radioDsp.updateDynamics(
+            carCompressor = !pureDirect && currentSettings.carCompressorEnabled,
+            antiClipLimiter = !pureDirect && currentSettings.limiterEnabled
+        )
+
+        val activeSrc = PlaybackEngineBridge.snapshot.value.activeSource
+        val localSource = if (activeSrc == PlaybackSource.AUDIOBOOK) PlaybackSource.AUDIOBOOK else PlaybackSource.OFFLINE
+        val localProfile = AudioDspController.resolveEffectiveProfile(
+            source = localSource,
+            isTalkHeavyStation = false,
+            settings = currentSettings
+        )
+
+        // Feed our custom 64-bit Float Audiophile DSP processor directly on localPlayer (FLAC / MP3 / Audiobooks)
+        val isAudiobook = localSource == PlaybackSource.AUDIOBOOK
+        val subBassShelfDb = if (pureDirect || !localProfile.eqEnabled || isAudiobook) {
+            0.0
+        } else {
+            (localProfile.bassBoostStrength / 1000.0) * 5.0
+        }
+        lastSystemVolumeFraction = readSystemMusicVolumeFraction()
+        audiophileProcessor.updateConfig(
+            AudiophileDspConfig(
+                bitPerfectDirect = pureDirect,
+                eqEnabled = !pureDirect && localProfile.eqEnabled,
+                tenBandGainsDb = SonoraAudiophileDspCore.expandFiveBandsToTen(localProfile.bandGainsDb),
+                subBassShelfDb = subBassShelfDb,
+                autoHeadroomEnabled = currentSettings.autoHeadroomEnabled,
+                stereoWidth = if (isAudiobook) 1.0 else currentSettings.stereoWidthPercent / 100.0,
+                crossfeedEnabled = !isAudiobook && currentSettings.crossfeedEnabled,
+                tubeWarmth = if (isAudiobook) 0.0 else currentSettings.tubeWarmthPercent / 100.0,
+                psychoacousticContourEnabled = !isAudiobook && currentSettings.psychoacousticContourEnabled,
+                systemVolumeFraction = lastSystemVolumeFraction,
+                truePeakLimiterEnabled = currentSettings.limiterEnabled
+            )
+        )
+
+        // Disable Android's 16-bit OEM Equalizer/BassBoost on localPlayer so our 64-bit Float engine
+        // stays 100% pure with zero double-EQ coloration! Keep only optional Car Cabin Compressor + Audiobook Gain.
+        localDsp.updateEqualizer(enabled = false, gainsDb = listOf(0f, 0f, 0f, 0f, 0f), bassBoostStrength = 0)
+        localDsp.updateDynamics(
+            carCompressor = !pureDirect && currentSettings.carCompressorEnabled,
+            antiClipLimiter = false // Handled with superior 64-bit tanh true-peak precision inside SonoraAudiophileProcessor
+        )
+    }
+
+    private fun startProgressTicker() {
+        progressJob?.cancel()
+        progressJob = serviceScope.launch {
+            var tickCount = 0
+            while (isActive) {
+                val src = PlaybackEngineBridge.snapshot.value.activeSource
+                if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
+                    val pos = localPlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = localPlayer.duration.takeIf { it > 0L } ?: 0L
+                    val chIdx = localPlayer.currentMediaItemIndex.coerceAtLeast(0)
+
+                    // A-B Repeat Loop check (auto-loops smoothly between A and B)
+                    val loopStart = abLoopStartMs
+                    val loopEnd = abLoopEndMs
+                    if (loopStart != null && loopEnd != null && localPlayer.isPlaying && pos >= loopEnd) {
+                        localPlayer.seekTo(loopStart)
+                    }
+
+                    // ISO-226 Psychoacoustic Contour live volume tracking
+                    if (currentSettings.psychoacousticContourEnabled && !currentSettings.bitPerfectDirect) {
+                        val volFrac = readSystemMusicVolumeFraction()
+                        if (kotlin.math.abs(volFrac - lastSystemVolumeFraction) > 0.02) {
+                            applyEffectiveDspForActiveSource()
+                        }
+                    }
+
+                    PlaybackEngineBridge.updateSnapshot {
+                        it.copy(
+                            positionMs = pos,
+                            durationMs = if (dur > 0L) dur else it.durationMs,
+                            currentChapterIndex = if (src == PlaybackSource.AUDIOBOOK) chIdx else it.currentChapterIndex
+                        )
+                    }
+                    // Smooth Crossfade envelope for Offline Music (disabled during Bit-Perfect Direct or active Sleep Fade!)
+                    val inSleepFade = PlaybackEngineBridge.snapshot.value.sleepTimerRemainingSec in 1..30
+                    if (!inSleepFade && !currentSettings.bitPerfectDirect && src == PlaybackSource.OFFLINE &&
+                        currentSettings.crossfadeSeconds > 0 && dur > 15_000L && localPlayer.isPlaying
+                    ) {
+                        val fadeMs = currentSettings.crossfadeSeconds * 1000L
+                        val remainingMs = (dur - pos).coerceAtLeast(0L)
+                        val targetVol = when {
+                            remainingMs in 1L..fadeMs -> (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0.12f, 1f)
+                            pos < 1_500L -> (0.25f + 0.75f * (pos.toFloat() / 1_500f)).coerceIn(0.25f, 1f)
+                            else -> 1f
+                        }
+                        if (kotlin.math.abs(localPlayer.volume - targetVol) > 0.03f) {
+                            localPlayer.volume = targetVol
+                        }
+                    } else if (!inSleepFade && src == PlaybackSource.OFFLINE && localPlayer.volume < 0.99f) {
+                        localPlayer.volume = 1f
+                    }
+                    if (src == PlaybackSource.AUDIOBOOK && tickCount % 6 == 0) {
+                        persistCurrentAudiobookProgress(force = false)
+                    }
+                    if (tickCount % 10 == 0 && localPlayer.isPlaying) {
+                        persistLastSessionSnapshot(force = false)
+                    }
+                }
+                tickCount++
+                delay(250L)
+            }
+        }
+    }
+
+    private fun persistCurrentAudiobookProgress(force: Boolean) {
+        val book = currentAudiobook ?: return
+        val chapterIdx = localPlayer.currentMediaItemIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
+        val posMs = localPlayer.currentPosition.coerceAtLeast(0L)
+        if (!force && chapterIdx == lastPersistedBookChapter && kotlin.math.abs(posMs - lastPersistedBookPosMs) < 1500L) {
+            return
+        }
+        lastPersistedBookChapter = chapterIdx
+        lastPersistedBookPosMs = posMs
+
+        val now = System.currentTimeMillis()
+        val updatedBook = book.copy(
+            currentChapterIndex = chapterIdx,
+            currentPositionMs = posMs,
+            playbackSpeed = currentAudiobookSpeed,
+            skipSilence = currentSkipSilence,
+            loudnessGainDb = currentLoudnessGainDb,
+            lastPlayedAtMs = now
+        )
+        currentAudiobook = updatedBook
+
+        val list = PlaybackEngineBridge.cachedAudiobooks.value.map {
+            if (it.id == updatedBook.id) updatedBook else it
+        }
+        PlaybackEngineBridge.updateCachedAudiobooks(list)
+        PlaybackEngineBridge.updateSnapshot { it.copy(currentAudiobook = updatedBook) }
+
+        serviceScope.launch(Dispatchers.IO) {
+            app.libraryDatabase.updateAudiobookProgress(
+                audiobookId = updatedBook.id,
+                chapterIndex = chapterIdx,
+                positionMs = posMs,
+                playbackSpeed = currentAudiobookSpeed,
+                lastPlayedAtMs = now
+            )
+        }
+    }
+
+    private fun handleAcousticSignal(signal: AdSignal) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+        if (!currentSettings.adSkipEnabled || !currentSettings.acousticAdDetectionEnabled) return
+
+        when (signal) {
+            AdSignal.AD_START -> {
+                if (!isAdOverrideActive) {
+                    startMidRollAdOverride(
+                        reason = "Analiza akustyczna: wykryto blok spotów reklamowych",
+                        durationSeconds = currentSettings.adManualSkipSeconds,
+                        manual = false
+                    )
+                }
+            }
+            AdSignal.AD_END -> {
+                if (isAdOverrideActive && !isManualAdOverride) {
+                    cancelAdSkipAndReturn()
+                }
+            }
+            AdSignal.NEUTRAL -> {}
+        }
+    }
+
+    private val radioPlayerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            updateWifiLock(isPlaying)
+
+            if (isAdOverrideActive && adFallbackPlayer.mediaItemCount > 0) {
+                if (isPlaying && !adFallbackPlayer.isPlaying) adFallbackPlayer.play()
+                else if (!isPlaying && adFallbackPlayer.isPlaying) adFallbackPlayer.pause()
+            }
+
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(
+                    isPlaying = isPlaying,
+                    errorMessage = if (isPlaying) null else it.errorMessage
+                )
+            }
+            if (isPlaying) {
+                reconnectAttempt = 0
+                reconnectJob?.cancel()
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            val buffering = playbackState == Player.STATE_BUFFERING
+            if (playbackState == Player.STATE_READY) {
+                radioDsp.attachToSession(radioPlayer.audioSessionId)
+            }
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(isBuffering = buffering || it.adGuard.isStrippingPreRoll)
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            val badge = extractAudioFormatBadge(tracks)
+            if (badge.codec.isNotBlank()) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
+            }
+        }
+
+        override fun onMetadata(metadata: Metadata) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            for (i in 0 until metadata.length()) {
+                val entry = metadata[i]
+                if (entry is IcyInfo) {
+                    val raw = runCatching { String(entry.rawMetadata, Charsets.UTF_8) }.getOrNull()
+                    handleIncomingRadioMetadata(entry.title, null, raw)
+                }
+            }
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            val title = mediaMetadata.title?.toString()
+            val artist = mediaMetadata.artist?.toString()
+            if (!title.isNullOrBlank() || !artist.isNullOrBlank()) {
+                handleIncomingRadioMetadata(title, artist, null)
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            val st = currentStation
+            // Instant automatic failover to backup stream URL (e.g. RedCDN -> Revma)
+            if (st != null && !usingBackupUrl && st.backupStreamUrl.isNotBlank()) {
+                usingBackupUrl = true
+                playStationUrl(st, st.backupStreamUrl)
+                return
+            }
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(
+                    isBuffering = false,
+                    adGuard = it.adGuard.copy(isStrippingPreRoll = false),
+                    errorMessage = "Chwilowy brak zasięgu (${error.errorCodeName}). Ponawiam połączenie..."
+                )
+            }
+            scheduleReconnect()
+        }
+    }
+
+    private val localPlayerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val src = PlaybackEngineBridge.snapshot.value.activeSource
+            if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+            updateWifiLock(false)
+            if (!isPlaying) {
+                PlaybackEngineBridge.clearLiveSpectrum()
+                if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+                persistLastSessionSnapshot(force = true)
+            }
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(isPlaying = isPlaying, errorMessage = if (isPlaying) null else it.errorMessage)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val src = PlaybackEngineBridge.snapshot.value.activeSource
+            if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+            PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            if (playbackState == Player.STATE_READY) {
+                localDsp.attachToSession(localPlayer.audioSessionId)
+                if (src == PlaybackSource.AUDIOBOOK) {
+                    applyLoudnessGain(currentLoudnessGainDb)
+                }
+            }
+            if (src == PlaybackSource.AUDIOBOOK && playbackState == Player.STATE_ENDED) {
+                val book = currentAudiobook ?: return
+                serviceScope.launch(Dispatchers.IO) {
+                    app.libraryDatabase.setAudiobookCompleted(book.id, true)
+                }
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val src = PlaybackEngineBridge.snapshot.value.activeSource
+            if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+            val badge = extractAudioFormatBadge(tracks)
+            if (badge.codec.isNotBlank()) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            clearAbLoop()
+            val src = PlaybackEngineBridge.snapshot.value.activeSource
+            if (src == PlaybackSource.OFFLINE) {
+                val idx = localPlayer.currentMediaItemIndex
+                val track = currentOfflineQueue.getOrNull(idx)
+                PlaybackEngineBridge.updateSnapshot {
+                    it.copy(
+                        currentTrack = track,
+                        currentQueueIndex = idx.coerceAtLeast(0),
+                        liveTitle = track?.title ?: currentQueueTitle,
+                        liveSubtitle = buildTrackSubtitle(track, currentQueueTitle),
+                        liveArtworkPath = track?.artworkPath ?: "",
+                        positionMs = 0L,
+                        durationMs = localPlayer.duration.takeIf { d -> d > 0L } ?: (track?.durationMs ?: 0L)
+                    )
+                }
+            } else if (src == PlaybackSource.AUDIOBOOK) {
+                val book = currentAudiobook ?: return
+                val idx = localPlayer.currentMediaItemIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
+                val ch = book.chapters.getOrNull(idx)
+                if (sleepAtEndOfChapter && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    sleepAtEndOfChapter = false
+                    localPlayer.pause()
+                    PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+                }
+                persistCurrentAudiobookProgress(force = true)
+                PlaybackEngineBridge.updateSnapshot {
+                    it.copy(
+                        currentChapterIndex = idx,
+                        liveTitle = book.title,
+                        liveSubtitle = ch?.title ?: "Rozdział ${idx + 1}",
+                        liveArtworkPath = book.artworkPath,
+                        positionMs = localPlayer.currentPosition.coerceAtLeast(0L),
+                        durationMs = localPlayer.duration.takeIf { d -> d > 0L } ?: (ch?.durationMs ?: 0L)
+                    )
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val src = PlaybackEngineBridge.snapshot.value.activeSource
+            if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+
+            // Safe 1-shot recovery for audiobook AudioTrack/FX issues (e.g. skipSilence or unusual speed)
+            val isAudioSinkError = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+            if (src == PlaybackSource.AUDIOBOOK && isAudioSinkError && (currentSkipSilence || currentAudiobookSpeed != 1.0f)) {
+                currentSkipSilence = false
+                currentAudiobookSpeed = 1.0f
+                localPlayer.skipSilenceEnabled = false
+                localPlayer.playbackParameters = PlaybackParameters(1.0f)
+                PlaybackEngineBridge.updateSnapshot {
+                    it.copy(skipSilence = false, playbackSpeed = 1.0f, errorMessage = null)
+                }
+                localPlayer.prepare()
+                localPlayer.play()
+                return
+            }
+
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(
+                    isBuffering = false,
+                    errorMessage = "Nie udało się odtworzyć pliku audio (${error.errorCodeName})."
+                )
+            }
+        }
+    }
+
+    private fun handleIncomingRadioMetadata(
+        rawTitle: String?,
+        rawArtist: String?,
+        rawIcyMetadata: String?
+    ) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+        val station = currentStation ?: return
+
+        val verdict = adDetector.evaluate(
+            stationName = station.name,
+            isStationAdFree = station.isAdFree,
+            rawTitle = rawTitle,
+            rawArtist = rawArtist,
+            keywordsCsv = currentSettings.adKeywords,
+            rawIcyMetadata = rawIcyMetadata
+        )
+
+        val displayLine = listOfNotNull(rawArtist, rawTitle)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
+
+        // Hide internal technical markers like STOP_AD_BREAK / START_AD_BREAK from UI subtitle
+        if (displayLine.isNotBlank() && !verdict.isExplicitMarker && !verdict.isAd) {
+            PlaybackEngineBridge.recordRadioHistory(station.name, displayLine)
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(liveTitle = station.name, liveSubtitle = displayLine)
+            }
+        }
+
+        if (!currentSettings.adSkipEnabled) return
+
+        when (verdict.signal) {
+            AdSignal.AD_START -> {
+                if (!isAdOverrideActive) {
+                    val sec = verdict.durationMs
+                        ?.let { ((it + 999L) / 1000L).toInt().coerceIn(10, 300) }
+                        ?: currentSettings.adManualSkipSeconds
+                    startMidRollAdOverride(
+                        reason = verdict.reason ?: "Wykryto reklamę w strumieniu",
+                        durationSeconds = sec,
+                        manual = false
+                    )
+                }
+            }
+            AdSignal.AD_END -> {
+                if (isAdOverrideActive && !isManualAdOverride) {
+                    cancelAdSkipAndReturn()
+                }
+            }
+            AdSignal.NEUTRAL -> {}
+        }
+    }
+
+    private fun scheduleReconnect() {
+        reconnectJob?.cancel()
+        if (reconnectAttempt >= 6) {
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(errorMessage = "Brak sieci. Przełącz na Muzykę lub Audiobooki offline.")
+            }
+            return
+        }
+        val delayMs = (2000L * (1 shl reconnectAttempt.coerceAtMost(3))).coerceAtMost(16_000L)
+        reconnectAttempt++
+        reconnectJob = serviceScope.launch {
+            delay(delayMs)
+            val station = currentStation ?: return@launch
+            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
+                playStation(station)
+            }
+        }
+    }
+
+    override fun playStation(station: RadioStation) {
+        hasUserInitiatedPlayback = true
+        clearAbLoop()
+        PlaybackEngineBridge.clearLiveSpectrum()
+        usingBackupUrl = false
+        playStationUrl(station, station.streamUrl)
+        applyEffectiveDspForActiveSource()
+        persistLastSessionSnapshot(force = true)
+    }
+
+    private fun playStationUrl(station: RadioStation, url: String) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+            persistCurrentAudiobookProgress(force = true)
+        }
+        reconnectJob?.cancel()
+        stopAdOverrideInternal()
+        localPlayer.stop()
+        applyLoudnessGain(0)
+        mediaLibrarySession?.player = radioPlayer
+
+        currentStation = station
+        adDetector.reset()
+        acousticAnalyzer.resetAnalyzer()
+        radioPlayer.volume = 1f
+
+        val mediaItem = MediaItem.Builder()
+            .setMediaId("radio:${station.id}")
+            .setUri(url)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(station.name)
+                    .setArtist(station.subtitle)
+                    .setIsPlayable(true)
+                    .setIsBrowsable(false)
+                    .build()
+            )
+            .build()
+
+        val mediaSource = if (url.contains(".m3u8", ignoreCase = true)) {
+            HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
+        } else {
+            ProgressiveMediaSource.Factory(icyDataSourceFactory).createMediaSource(mediaItem)
+        }
+
+        radioPlayer.setMediaSource(mediaSource)
+        radioPlayer.prepare()
+        radioPlayer.play()
+
+        PlaybackEngineBridge.updateSnapshot { snap ->
+            snap.copy(
+                activeSource = PlaybackSource.RADIO,
+                currentStation = station,
+                liveTitle = station.name,
+                liveSubtitle = station.subtitle,
+                liveArtworkPath = station.faviconUrl,
+                isBuffering = true,
+                positionMs = 0L,
+                durationMs = 0L,
+                errorMessage = null,
+                adGuard = snap.adGuard.copy(
+                    isStrippingPreRoll = false,
+                    isSkippingAd = false,
+                    reason = null,
+                    secondsRemaining = 0,
+                    returnStationName = null
+                )
+            )
+        }
+        applyEffectiveDspForActiveSource()
+    }
+
+    override fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int) {
+        currentFolder = folder
+        playOfflineQueue(folder.displayName, folder.tracks, startTrackIndex)
+    }
+
+    override fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int) {
+        hasUserInitiatedPlayback = true
+        clearAbLoop()
+        if (tracks.isEmpty()) {
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(errorMessage = "Lista „$queueTitle” nie zawiera plików audio.")
+            }
+            return
+        }
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+            persistCurrentAudiobookProgress(force = true)
+        }
+
+        reconnectJob?.cancel()
+        stopAdOverrideInternal()
+        radioPlayer.stop()
+        updateWifiLock(false)
+        mediaLibrarySession?.player = localPlayer
+
+        currentQueueTitle = queueTitle
+        currentOfflineQueue = tracks
+        localPlayer.volume = 1f
+        localPlayer.skipSilenceEnabled = false
+        applyLoudnessGain(0)
+        localPlayer.playbackParameters = PlaybackParameters(1.0f)
+        localPlayer.shuffleModeEnabled = currentSettings.shuffleOffline
+        localPlayer.repeatMode = mapRepeatMode(currentSettings.repeatMode)
+
+        val safeIndex = startTrackIndex.coerceIn(0, tracks.lastIndex)
+        val selected = tracks[safeIndex]
+        PlaybackEngineBridge.updateSnapshot { snap ->
+            snap.copy(
+                activeSource = PlaybackSource.OFFLINE,
+                currentQueueTitle = queueTitle,
+                currentQueueTracks = tracks,
+                currentQueueIndex = safeIndex,
+                currentFolder = PlaybackEngineBridge.cachedFolders.value
+                    .firstOrNull { it.uriString == selected.folderUriString } ?: currentFolder,
+                currentTrack = selected,
+                liveTitle = selected.title,
+                liveSubtitle = buildTrackSubtitle(selected, queueTitle),
+                liveArtworkPath = selected.artworkPath,
+                playbackSpeed = 1.0f,
+                skipSilence = false,
+                loudnessGainDb = 0,
+                positionMs = 0L,
+                durationMs = selected.durationMs,
+                errorMessage = null,
+                adGuard = snap.adGuard.copy(
+                    isStrippingPreRoll = false,
+                    isSkippingAd = false,
+                    reason = null,
+                    secondsRemaining = 0,
+                    returnStationName = null
+                )
+            )
+        }
+        applyEffectiveDspForActiveSource()
+
+        val items = tracks.map { track ->
+            MediaItem.Builder()
+                .setMediaId("offline:${track.uriString}")
+                .setUri(Uri.parse(track.uriString))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.title)
+                        .setArtist(track.artist)
+                        .setAlbumTitle(track.album.ifBlank { track.folderName })
+                        .setIsPlayable(true)
+                        .setIsBrowsable(false)
+                        .build()
+                )
+                .build()
+        }
+
+        localPlayer.setMediaItems(items, safeIndex, 0L)
+        localPlayer.prepare()
+        localPlayer.play()
+        persistLastSessionSnapshot(force = true)
+    }
+
+    override fun jumpToQueueIndex(index: Int) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE &&
+            index in currentOfflineQueue.indices
+        ) {
+            localPlayer.seekTo(index, 0L)
+            localPlayer.play()
+        }
+    }
+
+    override fun setRepeatMode(mode: RepeatModeOption) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
+            localPlayer.repeatMode = mapRepeatMode(mode)
+        }
+    }
+
+    private fun mapRepeatMode(mode: RepeatModeOption): Int = when (mode) {
+        RepeatModeOption.OFF -> Player.REPEAT_MODE_OFF
+        RepeatModeOption.ALL -> Player.REPEAT_MODE_ALL
+        RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
+    }
+
+    override fun playAudiobook(
+        audiobook: Audiobook,
+        chapterIndex: Int,
+        positionMs: Long,
+        applyAutoRewind: Boolean
+    ) {
+        hasUserInitiatedPlayback = true
+        clearAbLoop()
+        if (audiobook.chapters.isEmpty()) {
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(errorMessage = "Audiobook „${audiobook.title}” nie ma rozdziałów audio.")
+            }
+            return
+        }
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK &&
+            currentAudiobook?.id != audiobook.id
+        ) {
+            persistCurrentAudiobookProgress(force = true)
+        }
+
+        reconnectJob?.cancel()
+        stopAdOverrideInternal()
+        radioPlayer.stop()
+        updateWifiLock(false)
+        mediaLibrarySession?.player = localPlayer
+
+        var safeIdx = chapterIndex.coerceIn(0, audiobook.chapters.lastIndex)
+        val rewindMs = if (applyAutoRewind && positionMs > 3000L) {
+            currentSettings.audiobookAutoRewindSec * 1000L
+        } else 0L
+        var startPos = (positionMs - rewindMs).coerceAtLeast(0L)
+
+        // If book was completed or parked at the very end of the final chapter, cleanly restart from 0:00
+        val lastChapterDur = audiobook.chapters[safeIdx].durationMs
+        val isAtEndOfBook = audiobook.isCompleted ||
+            (safeIdx == audiobook.chapters.lastIndex && lastChapterDur > 2_000L && startPos >= lastChapterDur - 2_000L)
+        val effectiveBook = if (isAtEndOfBook) {
+            safeIdx = 0
+            startPos = 0L
+            serviceScope.launch(Dispatchers.IO) {
+                app.libraryDatabase.setAudiobookCompleted(audiobook.id, false)
+            }
+            audiobook.copy(isCompleted = false, currentChapterIndex = 0, currentPositionMs = 0L)
+        } else {
+            audiobook
+        }
+
+        currentAudiobook = effectiveBook
+        currentAudiobookSpeed = effectiveBook.playbackSpeed.coerceIn(0.6f, 2.5f)
+        currentSkipSilence = effectiveBook.skipSilence
+        currentLoudnessGainDb = effectiveBook.loudnessGainDb
+        lastPersistedBookChapter = -1
+        lastPersistedBookPosMs = -1L
+
+        val activeChapter = effectiveBook.chapters[safeIdx]
+        // Publish activeSource = AUDIOBOOK BEFORE prepare()/play() so localPlayerListener never ignores early callbacks!
+        PlaybackEngineBridge.updateSnapshot { snap ->
+            snap.copy(
+                activeSource = PlaybackSource.AUDIOBOOK,
+                currentAudiobook = effectiveBook,
+                currentChapterIndex = safeIdx,
+                playbackSpeed = currentAudiobookSpeed,
+                skipSilence = currentSkipSilence,
+                loudnessGainDb = currentLoudnessGainDb,
+                liveTitle = effectiveBook.title,
+                liveSubtitle = "${effectiveBook.author} · ${activeChapter.title}",
+                liveArtworkPath = effectiveBook.artworkPath,
+                positionMs = startPos,
+                durationMs = activeChapter.durationMs,
+                errorMessage = null,
+                adGuard = snap.adGuard.copy(
+                    isStrippingPreRoll = false,
+                    isSkippingAd = false,
+                    reason = null,
+                    secondsRemaining = 0,
+                    returnStationName = null
+                )
+            )
+        }
+        applyEffectiveDspForActiveSource()
+
+        localPlayer.volume = 1f
+        localPlayer.shuffleModeEnabled = false
+        localPlayer.repeatMode = Player.REPEAT_MODE_OFF
+        localPlayer.skipSilenceEnabled = currentSkipSilence
+        localPlayer.playbackParameters = PlaybackParameters(currentAudiobookSpeed)
+
+        val items = effectiveBook.chapters.map { ch ->
+            MediaItem.Builder()
+                .setMediaId("book:${effectiveBook.id}:${ch.chapterIndex}")
+                .setUri(Uri.parse(ch.uriString))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(ch.title)
+                        .setArtist(effectiveBook.author)
+                        .setAlbumTitle(effectiveBook.title)
+                        .setIsPlayable(true)
+                        .setIsBrowsable(false)
+                        .build()
+                )
+                .build()
+        }
+
+        localPlayer.setMediaItems(items, safeIdx, startPos)
+        localPlayer.prepare()
+        localPlayer.play()
+        applyLoudnessGain(currentLoudnessGainDb)
+        persistCurrentAudiobookProgress(force = true)
+        persistLastSessionSnapshot(force = true)
+    }
+
+    override fun setAudiobookPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.6f, 2.5f)
+        currentAudiobookSpeed = clamped
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+            localPlayer.playbackParameters = PlaybackParameters(clamped)
+            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = clamped) }
+            persistCurrentAudiobookProgress(force = true)
+        }
+    }
+
+    override fun setAudiobookAudioFx(skipSilence: Boolean, loudnessGainDb: Int) {
+        currentSkipSilence = skipSilence
+        currentLoudnessGainDb = loudnessGainDb.coerceIn(0, 9)
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+            localPlayer.skipSilenceEnabled = skipSilence
+            applyLoudnessGain(currentLoudnessGainDb)
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(skipSilence = skipSilence, loudnessGainDb = currentLoudnessGainDb)
+            }
+            val book = currentAudiobook
+            if (book != null) {
+                serviceScope.launch(Dispatchers.IO) {
+                    app.libraryDatabase.updateAudiobookAudioFx(book.id, skipSilence, currentLoudnessGainDb)
+                }
+            }
+        }
+    }
+
+    override fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepAtEndOfChapter = false
+        // Always restore full volume if cancelling/changing an active fade-out
+        localPlayer.volume = 1f
+        if (!isAdOverrideActive) radioPlayer.volume = 1f
+
+        if (minutes == -1) {
+            // Voice-style "End of Chapter" sleep timer (represented by -1 in UI state)
+            sleepAtEndOfChapter = true
+            PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = -1) }
+            return
+        }
+        if (minutes <= 0) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+            return
+        }
+        sleepTimerJob = serviceScope.launch {
+            var remaining = minutes * 60
+            val fadeWindowSec = 30
+            while (remaining > 0 && isActive) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = remaining) }
+                if (remaining <= fadeWindowSec) {
+                    val vol = SmartLibraryEngine.computeSleepFadeVolume(remaining, fadeWindowSec)
+                    val src = PlaybackEngineBridge.snapshot.value.activeSource
+                    if (src == PlaybackSource.RADIO) {
+                        if (!isAdOverrideActive) radioPlayer.volume = vol else adFallbackPlayer.volume = vol
+                    } else {
+                        localPlayer.volume = vol
+                    }
+                }
+                delay(1000L)
+                remaining--
+            }
+            if (isActive) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+                val src = PlaybackEngineBridge.snapshot.value.activeSource
+                if (src == PlaybackSource.AUDIOBOOK) {
+                    // Gently rewind 15s so the listener resumes right before drifting off
+                    val rewound = (localPlayer.currentPosition - 15_000L).coerceAtLeast(0L)
+                    localPlayer.seekTo(rewound)
+                    persistCurrentAudiobookProgress(force = true)
+                    localPlayer.pause()
+                    localPlayer.volume = 1f
+                } else if (src == PlaybackSource.OFFLINE) {
+                    localPlayer.pause()
+                    localPlayer.volume = 1f
+                } else {
+                    radioPlayer.pause()
+                    if (!isAdOverrideActive) radioPlayer.volume = 1f else adFallbackPlayer.volume = 1f
+                }
+            }
+        }
+    }
+
+    override fun seekByDelta(deltaMs: Long) {
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
+            val dur = localPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+            val target = (localPlayer.currentPosition + deltaMs).coerceIn(0L, dur)
+            localPlayer.seekTo(target)
+            if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+        }
+    }
+
+    override fun togglePlayPause() {
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
+            if (localPlayer.isPlaying) {
+                localPlayer.pause()
+                if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+            } else {
+                if (localPlayer.playbackState == Player.STATE_ENDED) {
+                    localPlayer.seekTo(0, 0L)
+                } else if (src == PlaybackSource.AUDIOBOOK && currentSettings.audiobookAutoRewindSec > 0) {
+                    val back = (localPlayer.currentPosition - currentSettings.audiobookAutoRewindSec * 1000L)
+                        .coerceAtLeast(0L)
+                    localPlayer.seekTo(back)
+                }
+                if (localPlayer.playbackState == Player.STATE_IDLE) localPlayer.prepare()
+                localPlayer.play()
+            }
+        } else {
+            if (radioPlayer.isPlaying) {
+                radioPlayer.pause()
+                if (isAdOverrideActive) adFallbackPlayer.pause()
+            } else {
+                if (radioPlayer.mediaItemCount == 0) {
+                    val defaultStation = currentStation
+                        ?: resolvedStations.firstOrNull { it.id == currentSettings.defaultStationId }
+                        ?: resolvedStations.first()
+                    playStation(defaultStation)
+                } else {
+                    if (radioPlayer.playbackState == Player.STATE_IDLE) radioPlayer.prepare()
+                    radioPlayer.play()
+                    if (isAdOverrideActive && adFallbackPlayer.mediaItemCount > 0) {
+                        adFallbackPlayer.play()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun skipNext() {
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
+            if (localPlayer.hasNextMediaItem()) localPlayer.seekToNextMediaItem()
+            else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) localPlayer.seekTo(0, 0L)
+        } else {
+            val idx = resolvedStations.indexOfFirst { it.id == currentStation?.id }.coerceAtLeast(0)
+            playStation(resolvedStations[(idx + 1) % resolvedStations.size])
+        }
+    }
+
+    override fun skipPrevious() {
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
+            if (localPlayer.currentPosition > 4000L) localPlayer.seekTo(0L)
+            else if (localPlayer.hasPreviousMediaItem()) localPlayer.seekToPreviousMediaItem()
+            else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) {
+                localPlayer.seekTo(localPlayer.mediaItemCount - 1, 0L)
+            }
+        } else {
+            val idx = resolvedStations.indexOfFirst { it.id == currentStation?.id }.coerceAtLeast(0)
+            playStation(resolvedStations[(idx - 1 + resolvedStations.size) % resolvedStations.size])
+        }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
+            localPlayer.seekTo(positionMs.coerceAtLeast(0L))
+            if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+        }
+    }
+
+    override fun triggerManualAdSkip() {
+        if (isAdOverrideActive) {
+            cancelAdSkipAndReturn()
+            return
+        }
+        startMidRollAdOverride(
+            reason = "Ręczne pominięcie reklamy",
+            durationSeconds = currentSettings.adManualSkipSeconds,
+            manual = true
+        )
+    }
+
+    private fun startMidRollAdOverride(reason: String, durationSeconds: Int, manual: Boolean) {
+        val originStation = currentStation ?: resolvedStations.first()
+        isAdOverrideActive = true
+        isManualAdOverride = manual
+        radioPlayer.volume = 0f
+
+        val action = currentSettings.adSkipAction
+        val folders = PlaybackEngineBridge.cachedFolders.value
+        val fallbackFolder = folders.firstOrNull {
+            it.uriString == currentSettings.fallbackFolderUri && it.tracks.isNotEmpty()
+        } ?: folders.firstOrNull { it.tracks.isNotEmpty() }
+
+        var fallbackSubtitle: String? = null
+
+        when (action) {
+            AdSkipAction.SWITCH_TO_OFFLINE -> {
+                if (fallbackFolder != null) {
+                    val idx = offlineFallbackCursor % fallbackFolder.tracks.size
+                    offlineFallbackCursor++
+                    val track = fallbackFolder.tracks[idx]
+                    val items = fallbackFolder.tracks.map { MediaItem.fromUri(Uri.parse(it.uriString)) }
+                    adFallbackPlayer.setMediaItems(items, idx, 0L)
+                    adFallbackPlayer.volume = 1f
+                    adFallbackPlayer.prepare()
+                    adFallbackPlayer.play()
+                    fallbackSubtitle = "Reklama pominięta · Offline: ${track.title}"
+                } else {
+                    fallbackSubtitle = startRadio357FallbackOrMute(originStation)
+                }
+            }
+            AdSkipAction.SWITCH_TO_RADIO_357 -> {
+                fallbackSubtitle = startRadio357FallbackOrMute(originStation)
+            }
+            AdSkipAction.MUTE -> {
+                adFallbackPlayer.stop()
+                fallbackSubtitle = "Reklama wyciszona · czekam na powrót muzyki"
+            }
+        }
+
+        adCountdownJob?.cancel()
+        adCountdownJob = serviceScope.launch {
+            var remaining = durationSeconds
+            while (remaining > 0 && isActive) {
+                PlaybackEngineBridge.updateSnapshot { snap ->
+                    snap.copy(
+                        liveSubtitle = fallbackSubtitle ?: snap.liveSubtitle,
+                        adGuard = AdGuardStatus(
+                            enabled = currentSettings.adSkipEnabled,
+                            action = action,
+                            isStrippingPreRoll = false,
+                            isSkippingAd = true,
+                            reason = reason,
+                            secondsRemaining = remaining,
+                            returnStationName = originStation.name
+                        )
+                    )
+                }
+                delay(1000L)
+                remaining--
+            }
+            if (isActive) cancelAdSkipAndReturn()
+        }
+    }
+
+    private fun startRadio357FallbackOrMute(originStation: RadioStation): String {
+        val r357 = resolvedStations.firstOrNull { it.id == DefaultStations.RADIO_357_ID }
+        return if (r357 != null && originStation.id != r357.id) {
+            val item = MediaItem.fromUri(r357.streamUrl)
+            val src = ProgressiveMediaSource.Factory(fallbackIcyDataSourceFactory).createMediaSource(item)
+            adFallbackPlayer.setMediaSource(src)
+            adFallbackPlayer.volume = 1f
+            adFallbackPlayer.prepare()
+            adFallbackPlayer.play()
+            "Reklama pominięta · gra chwilowo Radio 357"
+        } else {
+            adFallbackPlayer.stop()
+            "Reklama wyciszona · czekam na powrót audycji"
+        }
+    }
+
+    override fun cancelAdSkipAndReturn() {
+        stopAdOverrideInternal()
+        radioPlayer.volume = 1f
+        val station = currentStation
+        if (station != null) {
+            PlaybackEngineBridge.updateSnapshot { snap ->
+                snap.copy(liveTitle = station.name, liveSubtitle = station.subtitle)
+            }
+        }
+    }
+
+    private fun stopAdOverrideInternal() {
+        adCountdownJob?.cancel()
+        adCountdownJob = null
+        isAdOverrideActive = false
+        isManualAdOverride = false
+        adFallbackPlayer.stop()
+        adFallbackPlayer.clearMediaItems()
+        radioPlayer.volume = 1f
+        PlaybackEngineBridge.updateSnapshot { snap ->
+            snap.copy(
+                adGuard = snap.adGuard.copy(
+                    isSkippingAd = false,
+                    reason = null,
+                    secondsRemaining = 0,
+                    returnStationName = null
+                )
+            )
+        }
+    }
+
+    override fun setShuffle(enabled: Boolean) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
+            localPlayer.shuffleModeEnabled = enabled
+        }
+    }
+
+    override fun cycleAbLoop() {
+        val src = PlaybackEngineBridge.snapshot.value.activeSource
+        if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+        val pos = localPlayer.currentPosition.coerceAtLeast(0L)
+        val curA = abLoopStartMs
+        val curB = abLoopEndMs
+        when {
+            curA == null -> {
+                abLoopStartMs = pos
+                abLoopEndMs = null
+            }
+            curB == null -> {
+                if (pos > curA + 1000L) {
+                    abLoopEndMs = pos
+                    localPlayer.seekTo(curA)
+                } else {
+                    // Too close to A: shift A forward or clear
+                    abLoopStartMs = null
+                    abLoopEndMs = null
+                }
+            }
+            else -> {
+                abLoopStartMs = null
+                abLoopEndMs = null
+            }
+        }
+        PlaybackEngineBridge.updateSnapshot {
+            it.copy(abLoopStartMs = abLoopStartMs, abLoopEndMs = abLoopEndMs)
+        }
+    }
+
+    override fun clearAbLoop() {
+        if (abLoopStartMs == null && abLoopEndMs == null) return
+        abLoopStartMs = null
+        abLoopEndMs = null
+        PlaybackEngineBridge.updateSnapshot {
+            it.copy(abLoopStartMs = null, abLoopEndMs = null)
+        }
+    }
+
+    private fun buildTrackSubtitle(track: OfflineTrack?, fallbackQueue: String): String {
+        if (track == null) return fallbackQueue
+        return listOf(track.artist, track.album.ifBlank { track.folderName })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" · ")
+    }
+
+    // ==================== ANDROID AUTO / MEDIA BROWSER TREE ====================
+
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            return Futures.immediateFuture(LibraryResult.ofItem(browsableNode(NODE_ROOT, "3DAC Player"), params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val folders = PlaybackEngineBridge.cachedFolders.value
+            val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+            val books = PlaybackEngineBridge.cachedAudiobooks.value
+
+            val items: List<MediaItem> = when {
+                parentId == NODE_ROOT -> listOf(
+                    browsableNode(NODE_RADIO, "Polskie Radio (357)"),
+                    browsableNode(NODE_AUDIOBOOKS, "Audiobooki (${books.size})"),
+                    browsableNode(NODE_ALBUMS, "Albumy"),
+                    browsableNode(NODE_ARTISTS, "Artyści"),
+                    browsableNode(NODE_FOLDERS, "Foldery"),
+                    browsableNode(NODE_SINGLES, "Single")
+                )
+                parentId == NODE_RADIO -> resolvedStations.map { station ->
+                    MediaItem.Builder()
+                        .setMediaId("radio:${station.id}")
+                        .setUri(station.streamUrl)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(station.name)
+                                .setSubtitle(station.subtitle)
+                                .setIsBrowsable(false)
+                                .setIsPlayable(true)
+                                .build()
+                        )
+                        .build()
+                }
+                parentId == NODE_AUDIOBOOKS -> books.map { book ->
+                    MediaItem.Builder()
+                        .setMediaId("audiobook:${book.id}")
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(book.title)
+                                .setSubtitle("${book.author} · ${(book.progressFraction * 100).toInt()}%")
+                                .setIsBrowsable(false)
+                                .setIsPlayable(true)
+                                .build()
+                        )
+                        .build()
+                }
+                parentId == NODE_FOLDERS -> folders.map { folder ->
+                    browsableNode("folder:${folder.uriString}", "${folder.displayName} (${folder.trackCount})")
+                }
+                parentId == NODE_ARTISTS -> OfflineLibraryOrganizer.groupByArtists(allTracks, OfflineSortOrder.NAME_ASC)
+                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
+                parentId == NODE_ALBUMS -> OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
+                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
+                parentId == NODE_SINGLES -> OfflineLibraryOrganizer.extractSingles(allTracks, OfflineSortOrder.NAME_ASC)
+                    .map { trackToMediaItem(it) }
+                parentId.startsWith("folder:") -> {
+                    val uri = parentId.removePrefix("folder:")
+                    folders.firstOrNull { it.uriString == uri }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
+                }
+                parentId.startsWith("artist:") -> {
+                    OfflineLibraryOrganizer.groupByArtists(allTracks, OfflineSortOrder.NAME_ASC)
+                        .firstOrNull { it.id == parentId }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
+                }
+                parentId.startsWith("album:") -> {
+                    OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
+                        .firstOrNull { it.id == parentId }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
+                }
+                else -> emptyList()
+            }
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val first = mediaItems.firstOrNull()
+            if (first != null) {
+                when {
+                    first.mediaId.startsWith("radio:") -> {
+                        val stId = first.mediaId.removePrefix("radio:")
+                        resolvedStations.firstOrNull { it.id == stId }?.let { st ->
+                            mainHandler.post { playStation(st) }
+                        }
+                    }
+                    first.mediaId.startsWith("audiobook:") -> {
+                        val bookId = first.mediaId.removePrefix("audiobook:")
+                        PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId }?.let { book ->
+                            mainHandler.post { playAudiobook(book) }
+                        }
+                    }
+                    first.mediaId.startsWith("offline:") -> {
+                        val uriStr = first.mediaId.removePrefix("offline:")
+                        val allTracks = OfflineLibraryOrganizer.allTracks(PlaybackEngineBridge.cachedFolders.value)
+                        val idx = allTracks.indexOfFirst { it.uriString == uriStr }.coerceAtLeast(0)
+                        if (allTracks.isNotEmpty()) {
+                            mainHandler.post { playOfflineQueue("Biblioteka", allTracks, idx) }
+                        }
+                    }
+                }
+            }
+            return Futures.immediateFuture(mediaItems)
+        }
+    }
+
+    private fun trackToMediaItem(track: OfflineTrack): MediaItem =
+        MediaItem.Builder()
+            .setMediaId("offline:${track.uriString}")
+            .setUri(Uri.parse(track.uriString))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album.ifBlank { track.folderName })
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+            .build()
+
+    private fun browsableNode(id: String, title: String): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .build()
+            )
+            .build()
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+        return mediaLibrarySession
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+            persistCurrentAudiobookProgress(force = true)
+        }
+        persistLastSessionSnapshot(force = true)
+        if (!radioPlayer.playWhenReady && !localPlayer.playWhenReady) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+            persistCurrentAudiobookProgress(force = true)
+        }
+        persistLastSessionSnapshot(force = true)
+        audiophileProcessor.dspCore.onSpectrumFrame = null
+        PlaybackEngineBridge.clearLiveSpectrum()
+        runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        PlaybackEngineBridge.commandReceiver = null
+        updateWifiLock(false)
+        runCatching { unregisterReceiver(bluetoothReceiver) }
+        radioDsp.release()
+        localDsp.release()
+        adCountdownJob?.cancel()
+        sleepTimerJob?.cancel()
+        reconnectJob?.cancel()
+        progressJob?.cancel()
+        serviceScope.cancel()
+        mediaLibrarySession?.release()
+        mediaLibrarySession = null
+        radioPlayer.removeListener(radioPlayerListener)
+        localPlayer.removeListener(localPlayerListener)
+        radioPlayer.release()
+        localPlayer.release()
+        adFallbackPlayer.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val NODE_ROOT = "radiodrive_root"
+        private const val NODE_RADIO = "radiodrive_radio"
+        private const val NODE_AUDIOBOOKS = "radiodrive_audiobooks"
+        private const val NODE_FOLDERS = "radiodrive_folders"
+        private const val NODE_ARTISTS = "radiodrive_artists"
+        private const val NODE_ALBUMS = "radiodrive_albums"
+        private const val NODE_SINGLES = "radiodrive_singles"
+    }
+}

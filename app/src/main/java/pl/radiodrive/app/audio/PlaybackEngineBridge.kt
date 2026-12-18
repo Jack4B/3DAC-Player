@@ -1,0 +1,123 @@
+package pl.radiodrive.app.audio
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import pl.radiodrive.app.model.AdGuardStatus
+import pl.radiodrive.app.model.AudioFormatBadge
+import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.OfflineFolder
+import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.model.RadioHistoryEntry
+import pl.radiodrive.app.model.RadioStation
+import pl.radiodrive.app.model.RepeatModeOption
+
+data class ServicePlaybackSnapshot(
+    val activeSource: PlaybackSource = PlaybackSource.RADIO,
+    val currentStation: RadioStation? = null,
+    val currentQueueTitle: String = "",
+    val currentQueueTracks: List<OfflineTrack> = emptyList(),
+    val currentQueueIndex: Int = 0,
+    val currentFolder: OfflineFolder? = null,
+    val currentTrack: OfflineTrack? = null,
+    val currentAudiobook: Audiobook? = null,
+    val currentChapterIndex: Int = 0,
+    val playbackSpeed: Float = 1.0f,
+    val skipSilence: Boolean = false,
+    val loudnessGainDb: Int = 0,
+    val audioFormat: AudioFormatBadge = AudioFormatBadge(),
+    val liveTitle: String = "",
+    val liveSubtitle: String = "",
+    val liveArtworkPath: String = "",
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val abLoopStartMs: Long? = null,
+    val abLoopEndMs: Long? = null,
+    val activeDeviceProfileLabel: String = "",
+    val sleepTimerRemainingSec: Int = 0,
+    val errorMessage: String? = null,
+    val adGuard: AdGuardStatus = AdGuardStatus()
+)
+
+interface ServiceCommandReceiver {
+    fun playStation(station: RadioStation)
+    fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int = 0)
+    fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0)
+    fun jumpToQueueIndex(index: Int)
+    fun playAudiobook(
+        audiobook: Audiobook,
+        chapterIndex: Int = audiobook.currentChapterIndex,
+        positionMs: Long = audiobook.currentPositionMs,
+        applyAutoRewind: Boolean = true
+    )
+    fun setAudiobookPlaybackSpeed(speed: Float)
+    fun setAudiobookAudioFx(skipSilence: Boolean, loudnessGainDb: Int)
+    fun setRepeatMode(mode: RepeatModeOption)
+    fun setSleepTimerMinutes(minutes: Int)
+    fun seekByDelta(deltaMs: Long)
+    fun togglePlayPause()
+    fun skipNext()
+    fun skipPrevious()
+    fun seekTo(positionMs: Long)
+    fun triggerManualAdSkip()
+    fun cancelAdSkipAndReturn()
+    fun setShuffle(enabled: Boolean)
+    fun cycleAbLoop()
+    fun clearAbLoop()
+}
+
+object PlaybackEngineBridge {
+    private val _snapshot = MutableStateFlow(ServicePlaybackSnapshot())
+    val snapshot: StateFlow<ServicePlaybackSnapshot> = _snapshot.asStateFlow()
+
+    private val _cachedFolders = MutableStateFlow<List<OfflineFolder>>(emptyList())
+    val cachedFolders: StateFlow<List<OfflineFolder>> = _cachedFolders.asStateFlow()
+
+    private val _cachedAudiobooks = MutableStateFlow<List<Audiobook>>(emptyList())
+    val cachedAudiobooks: StateFlow<List<Audiobook>> = _cachedAudiobooks.asStateFlow()
+
+    private val _radioHistory = MutableStateFlow<List<RadioHistoryEntry>>(emptyList())
+    val radioHistory: StateFlow<List<RadioHistoryEntry>> = _radioHistory.asStateFlow()
+
+    private val _liveSpectrum = MutableStateFlow(FloatArray(16))
+    val liveSpectrum: StateFlow<FloatArray> = _liveSpectrum.asStateFlow()
+
+    @Volatile
+    var commandReceiver: ServiceCommandReceiver? = null
+
+    fun updateLiveSpectrum(bands: FloatArray) {
+        _liveSpectrum.value = bands.copyOf()
+    }
+
+    fun clearLiveSpectrum() {
+        _liveSpectrum.value = FloatArray(16)
+    }
+
+    fun updateSnapshot(transform: (ServicePlaybackSnapshot) -> ServicePlaybackSnapshot) {
+        _snapshot.value = transform(_snapshot.value)
+    }
+
+    fun updateCachedFolders(folders: List<OfflineFolder>) {
+        _cachedFolders.value = folders
+    }
+
+    fun updateCachedAudiobooks(books: List<Audiobook>) {
+        _cachedAudiobooks.value = books
+    }
+
+    fun recordRadioHistory(stationName: String, trackTitle: String) {
+        val clean = trackTitle.trim()
+        if (clean.length < 5 || clean.equals(stationName, ignoreCase = true)) return
+        val current = _radioHistory.value
+        if (current.firstOrNull()?.trackTitle.equals(clean, ignoreCase = true)) return
+        val entry = RadioHistoryEntry(stationName = stationName, trackTitle = clean, timestampMs = System.currentTimeMillis())
+        _radioHistory.value = (listOf(entry) + current).take(50)
+    }
+
+    fun clearRadioHistory() {
+        _radioHistory.value = emptyList()
+    }
+}

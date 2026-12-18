@@ -1,0 +1,61 @@
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="128" height="128" alt="3DAC Player icon" />
+</p>
+
+<h1 align="center">3DAC Player</h1>
+
+<p align="center">
+  <b>3-w-1 odtwarzacz audio dla Androida (Polskie Radio · Muzyka FLAC/MP3 · Audiobooki) z autorskim 64-bitowym silnikiem DSP i Trybem Auta.</b>
+</p>
+
+<p align="center">
+  Kotlin 2.1 · Jetpack Compose (Material 3) · Haze GPU Glassmorphism · Media3 ExoPlayer · 64-bit Float DSP · SQLite WAL
+</p>
+
+---
+
+## Najważniejsze funkcje
+
+### 1. Autorski silnik audio 64-bit Float DSP (Hi-Res FLAC)
+- **Wewnętrzne przetwarzanie 64-bit `Double` → wyjście `32-bit Float PCM`** na natywnej częstotliwości próbkowania (`44.1 / 48 / 88.2 / 96 / 192 kHz`, zachowanie pełnej 24-bitowej dynamiki FLAC).
+- **Bit-Perfect Pure Direct** — 1-klikowe fizyczne ominięcie całego DSP prosto na DAC / USB DAC / LDAC.
+- **10-pasmowy korektor parametryczny RBJ Biquad** + **Sub-Bas Analog Shelf (55 Hz)** + **Auto-Headroom** (`0,00%` cyfrowego clippingu) + **True-Peak Soft Limiter (`-0.5 dBFS`, krzywa `tanh`)**.
+- **Ocieplenie lampowe Klasy A** (subtelna 2. harmoniczna + DC-Blocker 10 Hz), **Scena 3D Mid/Side z Bass Mono-Lock (120 Hz)**, **BS2B Crossfeed (700 Hz)** na słuchawki oraz **Kontur cichego odsłuchu ISO-226 (Fletcher-Munson)**.
+- **Auto-Profile DSP per urządzenie** (`AudioDeviceCallback`) — osobne zapamiętane ustawienia dla Bluetooth w aucie, słuchawek, USB DAC i głośnika telefonu.
+- **Prawdziwy 16-pasmowy analizator widma 64-bit FFT** liczony na żywo z próbek PCM.
+
+### 2. Polskie Radio z 3-warstwową blokadą reklam (Ad-Guard)
+- Domyślne polskie stacje (m.in. Radio 357 z `?preroll=0` + failover RedCDN/Revma, Radio Nowy Świat, Antyradio, TOK FM i inne) + dodawanie stacji z otwartego **Radio Browser API** i własnych URL.
+- **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
+- **Historia & Radar Radiowy** z eksportem listy oraz **mostkiem Radio → Biblioteka Hi-Fi** (1-klikowe przełączenie na własny plik FLAC, jeśli posiadasz grany w radiu utwór lokalnie).
+
+### 3. Muzyka offline (FLAC/MP3) & Audiobooki (w stylu Voice / Audioteka)
+- **Natychmiastowy start z pamięci SQLite WAL** + 20–50x szybsze skanowanie przyrostowe (`DocumentsContract` w 1 zapytaniu IPC na katalog) + trwały cache brakujących okładek.
+- **Muzyka:** kafelki okładek (2–3 kolumny), widoki Albumy / Artyści / Foldery / Ulubione / Single / Utwory, zsynchronizowane teksty karaoke (LRCLIB), opisy płyt, **Pętla A–B**.
+- **Audiobooki:** pamięć pozycji co do sekundy, auto-cofnięcie przy wznowieniu, rozdziały, zakładki (w tym **Auto-Postój Bluetooth**), prędkość `0.6x–2.5x`, pomijanie ciszy (*Skip Silence*), wzmocnienie głosu, wyszukiwanie i kadrowanie okładek.
+- **Pełna pamięć ostatniej sesji** — przywraca po starcie ostatnią stację, dokładny utwór FLAC i sekundę lub rozdział audiobooka.
+
+### 4. Tryb Auta, gesty i opcjonalny Shizuku Pro Bridge
+- **Tryb Auta** z edytowalnymi kafelkami szybkiego dostępu, nocnym trybem AMOLED Dimmer, obsługą **Android Auto** oraz **Smart Commute „Dojazd”** (dopasowanie rozdziałów/płyt do 15–90 min jazdy).
+- **Intuicyjne gesty:** przesunięcie w dół zwija pełnoekranowy odtwarzacz, mini-player obsługuje gesty w górę / lewo / prawo, a okładka dwuklik (`-10/-15 s`, Play/Pauza, `+10/+30 s`).
+- **Opcjonalny Shizuku Pro Bridge:** 1-klikowa ochrona przed ubijaniem tła na Realme / Xiaomi / OPPO (`deviceidle` + `appops`) oraz podgląd aktywnego kodeka Bluetooth (`LDAC / aptX HD / AAC`) i AudioFlingera.
+
+---
+
+## Pobieranie (APK)
+
+Najnowszą gotową paczkę **`3DAC Player.apk`** (Android 8.0+, API 26+) pobierzesz z zakładki **[Releases](../../releases)**.
+
+---
+
+## Budowanie ze źródeł
+
+Wymagania: **JDK 17**, **Android SDK (API 36)**.
+
+```bash
+# Uruchomienie pełnego zestawu testów jednostkowych (75 testów)
+./gradlew testDebugUnitTest
+
+# Zbudowanie paczki debug APK -> app/build/outputs/apk/debug/3DAC Player.apk
+./gradlew assembleDebug
+```
