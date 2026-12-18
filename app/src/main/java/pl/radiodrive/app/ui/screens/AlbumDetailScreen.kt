@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +113,7 @@ fun AlbumDetailScreen(
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val isDark = bgColor.luminance() < 0.5f
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hasArt = group.artworkPath.isNotBlank() && (
         group.artworkPath.startsWith("http") || File(group.artworkPath).exists()
     )
@@ -502,23 +505,27 @@ fun AlbumDetailScreen(
 
                 // ==================== 5. SUB-ALBUMS GRID (FOR COLLECTIONS) OR TRACKLIST ====================
                 if (group.isCollection) {
-                    val subRows = group.subGroups.chunked(2)
-                    itemsIndexed(subRows, key = { idx, _ -> "sub_row_$idx" }) { _, rowItems ->
+                    val subCols = if (isLandscape) 4 else 2
+                    val subRows = group.subGroups.chunked(subCols)
+                    itemsIndexed(subRows, key = { idx, _ -> "sub_row_${subCols}_$idx" }) { _, rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp)
                         ) {
                             for (sub in rowItems) {
                                 val subDurMs = sub.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
                                 val subBadge = if (subDurMs > 0L) {
                                     "${sub.trackCount} · ${TimeFormatters.formatCompactRemaining(subDurMs)}"
                                 } else "${sub.trackCount} utw."
+                                val isSubActive = state.activeSource == PlaybackSource.OFFLINE &&
+                                    state.currentTrack?.uriString?.let { cur -> sub.tracks.any { it.uriString == cur } } == true
                                 MediaCoverTileCard(
                                     title = sub.title,
                                     subtitle = sub.subtitle,
                                     artworkPath = sub.artworkPath,
-                                    isActive = state.activeSource == PlaybackSource.OFFLINE &&
-                                        state.currentTrack?.uriString?.let { cur -> sub.tracks.any { it.uriString == cur } } == true,
+                                    isActive = isSubActive,
+                                    isPlaying = state.isPlaying,
+                                    compact = isLandscape,
                                     badgeText = subBadge,
                                     onCardClick = { onOpenSubGroup(sub) },
                                     onLongClick = { onOpenAlbumOptions(sub) },
@@ -526,7 +533,7 @@ fun AlbumDetailScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            repeat(subCols - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
                 } else {

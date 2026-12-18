@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -328,279 +331,437 @@ fun CarModeScreen(
                     }
                 }
 
-                // ==================== 2. GLANCEABLE NOW PLAYING STAGE ====================
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = cardColor,
-                    border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 10.dp)
-                ) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val artSize = minOf(maxHeight * 0.42f, maxWidth * 0.46f, 132.dp).coerceAtLeast(64.dp)
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(modifier = Modifier.alpha(if (nightDimmer) 0.55f else 1f)) {
-                                CoverArtworkBox(
-                                    artworkPathOrUrl = state.liveArtworkPath,
-                                    fallbackLabel = when (state.activeSource) {
-                                        PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
-                                        PlaybackSource.AUDIOBOOK -> state.currentAudiobook?.title ?: "BOOK"
-                                        PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { "FLAC" }
-                                    },
-                                    fallbackIcon = when (state.activeSource) {
-                                        PlaybackSource.RADIO -> Icons.Rounded.Radio
-                                        PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
-                                        PlaybackSource.OFFLINE -> Icons.Rounded.Album
-                                    },
-                                    cornerRadius = 22.dp,
-                                    brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
-                                    isLogoMode = isRadio,
-                                    modifier = Modifier.size(artSize)
-                                )
-                            }
+                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = when (state.activeSource) {
-                                    PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
-                                    PlaybackSource.AUDIOBOOK -> {
-                                        val rem = state.currentAudiobook?.let { b ->
-                                            val before = b.chapters.take(state.currentChapterIndex).sumOf { it.durationMs.coerceAtLeast(0L) }
-                                            (b.totalDurationMs - (before + state.positionMs)).coerceAtLeast(0L)
-                                        } ?: 0L
-                                        "ROZDZ. ${state.currentChapterIndex + 1} · ${TimeFormatters.formatTimestamp(state.positionMs)} · -${TimeFormatters.formatRemainingHms(rem, state.playbackSpeed)}"
-                                    }
-                                    PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { state.currentFolder?.displayName ?: "OFFLINE" }.uppercase()
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accentColor,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = state.liveTitle.ifBlank { state.currentStation?.name ?: "3DAC Player" },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = mainTextColor,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = when {
-                                    state.adGuard.isStrippingPreRoll -> "Blokuję reklamę pre-roll z serwera..."
-                                    state.isBuffering -> "Łączenie ze strumieniem..."
-                                    else -> state.liveSubtitle
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = subTextColor,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                val isTileActive: (CarTileItem) -> Boolean = { tile ->
+                    when (tile.type) {
+                        CarTileType.STATION -> isRadio && state.currentStation?.id == tile.targetId
+                        CarTileType.AUDIOBOOK -> isBook && state.currentAudiobook?.id == tile.targetId
+                        CarTileType.FOLDER -> state.activeSource == PlaybackSource.OFFLINE && state.currentFolder?.uriString == tile.targetId
+                        CarTileType.ALBUM -> state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == tile.label
+                        CarTileType.FAVORITES_MUSIC -> state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == "Ulubione utwory"
+                    }
+                }
+                val onTileClick: (CarTileItem) -> Unit = { tile ->
+                    when (tile.type) {
+                        CarTileType.STATION -> state.stations.firstOrNull { it.id == tile.targetId }?.let(onPlayStation)
+                        CarTileType.AUDIOBOOK -> state.audiobooks.firstOrNull { it.id == tile.targetId }?.let(onPlayAudiobook)
+                        CarTileType.FOLDER -> state.offlineFolders.firstOrNull { it.uriString == tile.targetId }?.let(onPlayFolder)
+                        CarTileType.ALBUM -> allAlbums.firstOrNull { it.id == tile.targetId || it.title == tile.label }?.let(onPlayAlbum)
+                        CarTileType.FAVORITES_MUSIC -> onPlayFavoritesMusic()
                     }
                 }
 
-                // ==================== 3. EDITABLE CAR QUICK TILES ====================
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp)
-                ) {
-                    itemsIndexed(effectiveTiles, key = { idx, t -> "${t.type.id}_${t.targetId}_$idx" }) { _, tile ->
-                        val isActive = when (tile.type) {
-                            CarTileType.STATION -> isRadio && state.currentStation?.id == tile.targetId
-                            CarTileType.AUDIOBOOK -> isBook && state.currentAudiobook?.id == tile.targetId
-                            CarTileType.FOLDER -> state.activeSource == PlaybackSource.OFFLINE && state.currentFolder?.uriString == tile.targetId
-                            CarTileType.ALBUM -> state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == tile.label
-                            CarTileType.FAVORITES_MUSIC -> state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == "Ulubione utwory"
-                        }
-                        CarCustomTileChip(
-                            tile = tile,
-                            active = isActive,
-                            isPlaying = isActive && state.isPlaying,
-                            nightDimmer = nightDimmer,
-                            accentColor = accentColor,
-                            onAccentColor = onAccentColor,
-                            mainTextColor = mainTextColor,
-                            onClick = {
-                                when (tile.type) {
-                                    CarTileType.STATION -> state.stations.firstOrNull { it.id == tile.targetId }?.let(onPlayStation)
-                                    CarTileType.AUDIOBOOK -> state.audiobooks.firstOrNull { it.id == tile.targetId }?.let(onPlayAudiobook)
-                                    CarTileType.FOLDER -> state.offlineFolders.firstOrNull { it.uriString == tile.targetId }?.let(onPlayFolder)
-                                    CarTileType.ALBUM -> allAlbums.firstOrNull { it.id == tile.targetId || it.title == tile.label }?.let(onPlayAlbum)
-                                    CarTileType.FAVORITES_MUSIC -> onPlayFavoritesMusic()
+                // ==================== 2. GLANCEABLE NOW PLAYING STAGE ====================
+                val nowPlayingCard: @Composable (Modifier) -> Unit = { cardModifier ->
+                    Surface(
+                        shape = RoundedCornerShape(if (isLandscape) 24.dp else 30.dp),
+                        color = cardColor,
+                        border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)) else null,
+                        modifier = cardModifier
+                    ) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = if (isLandscape) 14.dp else 20.dp, vertical = if (isLandscape) 10.dp else 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val badgeText = when (state.activeSource) {
+                                PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
+                                PlaybackSource.AUDIOBOOK -> {
+                                    val rem = state.currentAudiobook?.let { b ->
+                                        val before = b.chapters.take(state.currentChapterIndex).sumOf { it.durationMs.coerceAtLeast(0L) }
+                                        (b.totalDurationMs - (before + state.positionMs)).coerceAtLeast(0L)
+                                    } ?: 0L
+                                    "ROZDZ. ${state.currentChapterIndex + 1} · ${TimeFormatters.formatTimestamp(state.positionMs)} · -${TimeFormatters.formatRemainingHms(rem, state.playbackSpeed)}"
+                                }
+                                PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { state.currentFolder?.displayName ?: "OFFLINE" }.uppercase()
+                            }
+                            val subtitleText = when {
+                                state.adGuard.isStrippingPreRoll -> "Blokuję reklamę pre-roll z serwera..."
+                                state.isBuffering -> "Łączenie ze strumieniem..."
+                                else -> state.liveSubtitle
+                            }
+
+                            if (isLandscape) {
+                                val artSize = minOf(maxHeight * 0.86f, 108.dp).coerceAtLeast(60.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Box(modifier = Modifier.alpha(if (nightDimmer) 0.55f else 1f)) {
+                                        CoverArtworkBox(
+                                            artworkPathOrUrl = state.liveArtworkPath,
+                                            fallbackLabel = when (state.activeSource) {
+                                                PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
+                                                PlaybackSource.AUDIOBOOK -> state.currentAudiobook?.title ?: "BOOK"
+                                                PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { "FLAC" }
+                                            },
+                                            fallbackIcon = when (state.activeSource) {
+                                                PlaybackSource.RADIO -> Icons.Rounded.Radio
+                                                PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
+                                                PlaybackSource.OFFLINE -> Icons.Rounded.Album
+                                            },
+                                            cornerRadius = 18.dp,
+                                            brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
+                                            isLogoMode = isRadio,
+                                            modifier = Modifier.size(artSize)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = badgeText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = accentColor,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = state.liveTitle.ifBlank { state.currentStation?.name ?: "3DAC Player" },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = mainTextColor,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = subtitleText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = subTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            } else {
+                                val artSize = minOf(maxHeight * 0.42f, maxWidth * 0.46f, 132.dp).coerceAtLeast(64.dp)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(modifier = Modifier.alpha(if (nightDimmer) 0.55f else 1f)) {
+                                        CoverArtworkBox(
+                                            artworkPathOrUrl = state.liveArtworkPath,
+                                            fallbackLabel = when (state.activeSource) {
+                                                PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
+                                                PlaybackSource.AUDIOBOOK -> state.currentAudiobook?.title ?: "BOOK"
+                                                PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { "FLAC" }
+                                            },
+                                            fallbackIcon = when (state.activeSource) {
+                                                PlaybackSource.RADIO -> Icons.Rounded.Radio
+                                                PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
+                                                PlaybackSource.OFFLINE -> Icons.Rounded.Album
+                                            },
+                                            cornerRadius = 22.dp,
+                                            brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
+                                            isLogoMode = isRadio,
+                                            modifier = Modifier.size(artSize)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = accentColor,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = state.liveTitle.ifBlank { state.currentStation?.name ?: "3DAC Player" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = mainTextColor,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = subTextColor,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
-                        )
-                    }
-
-                    // Trailing "+ Edytuj" tile
-                    item(key = "car_edit_shortcut") {
-                        Surface(
-                            onClick = { showTilesEditor = true },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (nightDimmer) Color(0xFF140D06) else MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                            modifier = Modifier.height(58.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Rounded.Edit, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-                                Text("Edytuj", style = MaterialTheme.typography.titleMedium, color = accentColor)
-                            }
                         }
                     }
                 }
 
-                // ==================== 4. OVERSIZED CAR TRANSPORT + CONTEXTUAL ACTIONS ====================
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = mainTextColor
-                            ),
-                            modifier = Modifier.weight(1f).height(82.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
-                                contentDescription = if (isBook) "Cofnij 15s" else "Poprzedni",
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-
-                        Button(
-                            onClick = onTogglePlayPause,
-                            shape = RoundedCornerShape(26.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = onAccentColor
-                            ),
-                            modifier = Modifier.weight(1.7f).height(82.dp)
-                        ) {
-                            if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
-                                CircularProgressIndicator(
-                                    color = onAccentColor,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (state.isPlaying) "Pauza" else "Graj",
-                                    modifier = Modifier.size(44.dp)
-                                )
-                            }
-                        }
-
-                        FilledTonalButton(
-                            onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = mainTextColor
-                            ),
-                            modifier = Modifier.weight(1f).height(82.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
-                                contentDescription = if (isBook) "Do przodu 30s" else "Następny",
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                    }
-
-                    if (isBook) {
-                        Button(
-                            onClick = onQuickBookmark,
-                            shape = RoundedCornerShape(22.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = mainTextColor
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(62.dp)
-                        ) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("ZAPISZ ZNACZNIK (${formatMs(state.positionMs)})", style = MaterialTheme.typography.titleMedium)
-                        }
-                    } else {
+                // ==================== 3. OVERSIZED CAR TRANSPORT + CONTEXTUAL ACTIONS ====================
+                val transportAndActions: @Composable () -> Unit = {
+                    val mainTransportHeight = if (isLandscape) 66.dp else 82.dp
+                    val secondaryActionHeight = if (isLandscape) 50.dp else 62.dp
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Button(
-                                onClick = {
-                                    if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
-                                },
+                            FilledTonalButton(
+                                onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
                                 shape = RoundedCornerShape(22.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = when {
-                                        isAdBusy -> MaterialTheme.colorScheme.tertiary
-                                        nightDimmer -> Color(0xFF1A1108)
-                                        else -> MaterialTheme.colorScheme.secondaryContainer
-                                    },
-                                    contentColor = if (isAdBusy) MaterialTheme.colorScheme.onTertiary else mainTextColor
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = mainTextColor
                                 ),
-                                modifier = Modifier.weight(1.45f).height(62.dp)
+                                modifier = Modifier.weight(1f).height(mainTransportHeight)
                             ) {
-                                Icon(Icons.Rounded.FastForward, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = when {
-                                        state.adGuard.isStrippingPreRoll -> "PRE-ROLL..."
-                                        state.adGuard.isSkippingAd -> "WRÓĆ (${formatSeconds(state.adGuard.secondsRemaining)})"
-                                        else -> "POMIŃ REKLAMĘ"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                Icon(
+                                    imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
+                                    contentDescription = if (isBook) "Cofnij 15s" else "Poprzedni",
+                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
                                 )
                             }
 
-                            if (isRadio) {
-                                FilledTonalButton(
-                                    onClick = onSaveRadioTrackRadar,
-                                    shape = RoundedCornerShape(22.dp),
+                            Button(
+                                onClick = onTogglePlayPause,
+                                shape = RoundedCornerShape(24.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accentColor,
+                                    contentColor = onAccentColor
+                                ),
+                                modifier = Modifier.weight(1.7f).height(mainTransportHeight)
+                            ) {
+                                if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
+                                    CircularProgressIndicator(
+                                        color = onAccentColor,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(if (isLandscape) 26.dp else 32.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (state.isPlaying) "Pauza" else "Graj",
+                                        modifier = Modifier.size(if (isLandscape) 36.dp else 44.dp)
+                                    )
+                                }
+                            }
+
+                            FilledTonalButton(
+                                onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
+                                shape = RoundedCornerShape(22.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = mainTextColor
+                                ),
+                                modifier = Modifier.weight(1f).height(mainTransportHeight)
+                            ) {
+                                Icon(
+                                    imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
+                                    contentDescription = if (isBook) "Do przodu 30s" else "Następny",
+                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
+                                )
+                            }
+                        }
+
+                        if (isBook) {
+                            Button(
+                                onClick = onQuickBookmark,
+                                shape = RoundedCornerShape(20.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = mainTextColor
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(secondaryActionHeight)
+                            ) {
+                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("ZAPISZ ZNACZNIK (${formatMs(state.positionMs)})", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
+                                    },
+                                    shape = RoundedCornerShape(20.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = if (nightDimmer) Color(0xFF241608) else MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = when {
+                                            isAdBusy -> MaterialTheme.colorScheme.tertiary
+                                            nightDimmer -> Color(0xFF1A1108)
+                                            else -> MaterialTheme.colorScheme.secondaryContainer
+                                        },
+                                        contentColor = if (isAdBusy) MaterialTheme.colorScheme.onTertiary else mainTextColor
                                     ),
-                                    modifier = Modifier.weight(0.95f).height(62.dp)
+                                    modifier = Modifier.weight(1.45f).height(secondaryActionHeight)
                                 ) {
-                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text("ZAPISZ", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                                    Icon(Icons.Rounded.FastForward, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = when {
+                                            state.adGuard.isStrippingPreRoll -> "PRE-ROLL..."
+                                            state.adGuard.isSkippingAd -> "WRÓĆ (${formatSeconds(state.adGuard.secondsRemaining)})"
+                                            else -> "POMIŃ REKLAMĘ"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (isRadio) {
+                                    FilledTonalButton(
+                                        onClick = onSaveRadioTrackRadar,
+                                        shape = RoundedCornerShape(20.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = if (nightDimmer) Color(0xFF241608) else MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer
+                                        ),
+                                        modifier = Modifier.weight(0.95f).height(secondaryActionHeight)
+                                    ) {
+                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("ZAPISZ", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }
                     }
+                }
+
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.54f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            nowPlayingCard(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            )
+                            transportAndActions()
+                        }
+
+                        // Right 46%: 2-column infotainment dashboard grid of editable Car Tiles
+                        val tileRows = effectiveTiles.chunked(2)
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(0.46f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            itemsIndexed(tileRows, key = { idx, _ -> "car_grid_row_$idx" }) { _, rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    for (tile in rowItems) {
+                                        val active = isTileActive(tile)
+                                        CarCustomTileChip(
+                                            tile = tile,
+                                            active = active,
+                                            isPlaying = active && state.isPlaying,
+                                            nightDimmer = nightDimmer,
+                                            accentColor = accentColor,
+                                            onAccentColor = onAccentColor,
+                                            mainTextColor = mainTextColor,
+                                            onClick = { onTileClick(tile) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                            item(key = "car_grid_edit") {
+                                Surface(
+                                    onClick = { showTilesEditor = true },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (nightDimmer) Color(0xFF140D06) else MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Edytuj kafle kokpitu", style = MaterialTheme.typography.titleSmall, color = accentColor)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    nowPlayingCard(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(vertical = 10.dp)
+                    )
+
+                    // ==================== 3. EDITABLE CAR QUICK TILES ====================
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 12.dp)
+                    ) {
+                        itemsIndexed(effectiveTiles, key = { idx, t -> "${t.type.id}_${t.targetId}_$idx" }) { _, tile ->
+                            val active = isTileActive(tile)
+                            CarCustomTileChip(
+                                tile = tile,
+                                active = active,
+                                isPlaying = active && state.isPlaying,
+                                nightDimmer = nightDimmer,
+                                accentColor = accentColor,
+                                onAccentColor = onAccentColor,
+                                mainTextColor = mainTextColor,
+                                onClick = { onTileClick(tile) }
+                            )
+                        }
+
+                        // Trailing "+ Edytuj" tile
+                        item(key = "car_edit_shortcut") {
+                            Surface(
+                                onClick = { showTilesEditor = true },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (nightDimmer) Color(0xFF140D06) else MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                                modifier = Modifier.height(58.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                    Text("Edytuj", style = MaterialTheme.typography.titleMedium, color = accentColor)
+                                }
+                            }
+                        }
+                    }
+
+                    transportAndActions()
                 }
             }
         }
@@ -656,7 +817,8 @@ private fun CarCustomTileChip(
     accentColor: Color,
     onAccentColor: Color,
     mainTextColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val icon: ImageVector = when (tile.type) {
         CarTileType.STATION -> Icons.Rounded.Radio
@@ -674,10 +836,10 @@ private fun CarCustomTileChip(
             else -> MaterialTheme.colorScheme.surfaceContainerHigh
         },
         border = if (!active && nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)) else null,
-        modifier = Modifier.height(58.dp)
+        modifier = modifier.height(58.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -696,7 +858,8 @@ private fun CarCustomTileChip(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                 color = if (active) onAccentColor else mainTextColor,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

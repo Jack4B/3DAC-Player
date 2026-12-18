@@ -223,6 +223,31 @@ class AlbumCoverMatchingTest {
 
         val collection = groups.single()
         assertEquals("25 lat Listy Przebojów Trójki", collection.title)
-        assertEquals(listOf("1982 · CD1", "CD2", "1984 · CD03", "CD4"), collection.subGroups.map { it.title })
+        assertEquals(
+            listOf("1982 · CD1", "1983 · CD2", "1984 · CD03", "1985 · CD4"),
+            collection.subGroups.map { it.title }
+        )
+    }
+
+    @Test
+    fun inferMissingSeriesYearsHandlesYearlyBoxsetsWithoutFalsePositives() {
+        // 25-disc yearly boxset where only odd discs have years -> infers every even disc & CD25 cleanly
+        val trojka = listOf("1982 · CD1", "CD2", "1984 · CD03", "CD4", "1986 · CD05", "CD6", "CD25")
+        assertEquals(
+            listOf("1982 · CD1", "1983 · CD2", "1984 · CD03", "1985 · CD4", "1986 · CD05", "1987 · CD6", "2006 · CD25"),
+            OfflineLibraryOrganizer.inferMissingSeriesYears(trojka)
+        )
+
+        // Regular double album with NO years -> never invents years
+        val wall = listOf("CD 1/2", "CD 2/2")
+        assertEquals(wall, OfflineLibraryOrganizer.inferMissingSeriesYears(wall))
+
+        // Only 1 anchored disc -> never assumes 1-year-per-disc (could be 1999 CD1 + 1999 CD2)
+        val singleAnchor = listOf("1999 · CD1", "CD2")
+        assertEquals(singleAnchor, OfflineLibraryOrganizer.inferMissingSeriesYears(singleAnchor))
+
+        // Non-linear year spacing (offsets differ: 1999 vs 2002) -> never guesses
+        val irregular = listOf("2000 · CD1", "CD2", "2005 · CD3")
+        assertEquals(irregular, OfflineLibraryOrganizer.inferMissingSeriesYears(irregular))
     }
 }

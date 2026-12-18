@@ -2,6 +2,7 @@ package pl.radiodrive.app.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -327,7 +328,12 @@ fun MainScreen(
         } else emptyList()
     }
 
-    val gridCols = state.settings.gridColumns.coerceIn(2, 3)
+    val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gridCols = if (isLandscape) {
+        maxOf(state.settings.gridColumns.coerceIn(2, 3) + 2, 4)
+    } else {
+        state.settings.gridColumns.coerceIn(2, 3)
+    }
     val compactTiles = gridCols >= 3
 
     // On Start tab, the big Universal Hero Card is at item 0, so mini-player glides in only when scrolled down.
@@ -823,11 +829,15 @@ fun MainScreen(
                                                     totalDurMs > 0L -> "${group.trackCount} · ${TimeFormatters.formatCompactRemaining(totalDurMs)}"
                                                     else -> "${group.trackCount} utw."
                                                 }
+                                                val isGroupActive = state.activeSource == PlaybackSource.OFFLINE &&
+                                                    (state.currentTrack?.uriString?.let { cur -> group.tracks.any { it.uriString == cur } } == true ||
+                                                        state.currentQueueTitle == group.title)
                                                 MediaCoverTileCard(
                                                     title = group.title,
                                                     subtitle = group.subtitle,
                                                     artworkPath = group.artworkPath,
-                                                    isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == group.title,
+                                                    isActive = isGroupActive,
+                                                    isPlaying = state.isPlaying,
                                                     compact = compactTiles,
                                                     badgeText = badge,
                                                     onCardClick = { onOpenAlbumDetail(group) },
@@ -854,11 +864,15 @@ fun MainScreen(
                                         ) {
                                             for (group in rowItems) {
                                                 val totalDurMs = group.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+                                                val isGroupActive = state.activeSource == PlaybackSource.OFFLINE &&
+                                                    (state.currentTrack?.uriString?.let { cur -> group.tracks.any { it.uriString == cur } } == true ||
+                                                        state.currentQueueTitle == group.title)
                                                 MediaCoverTileCard(
                                                     title = group.title,
                                                     subtitle = group.subtitle,
                                                     artworkPath = group.artworkPath,
-                                                    isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == group.title,
+                                                    isActive = isGroupActive,
+                                                    isPlaying = state.isPlaying,
                                                     compact = compactTiles,
                                                     badgeText = if (totalDurMs > 0L) TimeFormatters.formatCompactRemaining(totalDurMs) else null,
                                                     onCardClick = { onOpenAlbumDetail(group) },
@@ -1147,6 +1161,7 @@ fun MainScreen(
                                             else "-${TimeFormatters.formatCompactRemaining(book.remainingMs, book.playbackSpeed)}",
                                             artworkPath = book.artworkPath,
                                             isActive = isCurrent,
+                                            isPlaying = state.isPlaying,
                                             isBook = true,
                                             compact = compactTiles,
                                             progressFraction = book.progressFraction,
@@ -1182,6 +1197,7 @@ fun MainScreen(
                                         else "${book.author} · -${TimeFormatters.formatCompactRemaining(book.remainingMs, book.playbackSpeed)}",
                                         artworkPath = book.artworkPath,
                                         isActive = isCurrent,
+                                        isPlaying = state.isPlaying,
                                         isBook = true,
                                         compact = compactTiles,
                                         progressFraction = book.progressFraction,

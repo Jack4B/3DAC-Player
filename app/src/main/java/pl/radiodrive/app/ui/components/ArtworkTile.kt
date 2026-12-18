@@ -144,6 +144,7 @@ fun MediaCoverTileCard(
     subtitle: String,
     artworkPath: String,
     isActive: Boolean,
+    isPlaying: Boolean = false,
     isBook: Boolean = false,
     compact: Boolean = false,
     progressFraction: Float? = null,
@@ -240,12 +241,21 @@ fun MediaCoverTileCard(
                         .size(if (compact) 32.dp else 40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Odtwórz $title",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(if (compact) 20.dp else 24.dp)
-                        )
+                        if (isActive && isPlaying) {
+                            AnimatedAudioBars(
+                                isPlaying = true,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxHeight = if (compact) 12.dp else 15.dp,
+                                barWidth = if (compact) 2.2.dp else 2.6.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Odtwórz $title",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(if (compact) 20.dp else 24.dp)
+                            )
+                        }
                     }
                 }
             }

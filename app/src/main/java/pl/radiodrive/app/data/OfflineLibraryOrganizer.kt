@@ -141,6 +141,7 @@ object OfflineLibraryOrganizer {
         """(?:cd|disc|disk|p[łl]yta|vol\.?|cz\.?|part|tom)\s*0*(\d+)""",
         RegexOption.IGNORE_CASE
     )
+    private val YEAR_IN_TEXT_REGEX = Regex("""\b((?:19|20)\d{2})\b""")
     private val YEAR_TOKEN_REGEX = Regex("""^(19|20)\d{2}(\s*[-–]\s*(19|20)?\d{2})?$""")
     private val GENERIC_ROOT_FOLDERS = setOf(
         "music", "muzyka", "audio", "flac", "mp3", "songs", "piosenki", "albums", "albumy",
@@ -238,12 +239,19 @@ object OfflineLibraryOrganizer {
                 }
                 ?: cleanBoxsetSeriesName(entries.first().second.seriesTitle)
 
-            // If most children carry a disc/CD number (e.g. "1982 · CD1", "CD2", "1984 · CD03", "CD4"),
-            // sort numerically by disc number (1, 2, 3, 4 ... 25) so mixed year+CD labels never clump apart!
-            val discNumbers = entries.map { (_, m) -> extractDiscNumber(m.childLabel) }
-            val useDiscOrder = discNumbers.count { it != null } >= (entries.size * 2) / 3
+            // Infer missing years for chronological yearly boxsets (e.g. "1982 · CD1", "CD2", "1984 · CD03", "CD4"
+            // -> "1983 · CD2", "1985 · CD4" ... "2006 · CD25") when >= 2 discs prove a strict 1-year-per-disc invariant.
+            val enrichedLabels = inferMissingSeriesYears(entries.map { it.second.childLabel })
+            val enrichedEntries = entries.mapIndexed { idx, (album, match) ->
+                album to match.copy(childLabel = enrichedLabels[idx])
+            }
 
-            val sortedChildren = entries
+            // If most children carry a disc/CD number (e.g. "1982 · CD1", "1983 · CD2", "1984 · CD03", "1985 · CD4"),
+            // sort numerically by disc number (1, 2, 3, 4 ... 25) so mixed year+CD labels never clump apart!
+            val discNumbers = enrichedEntries.map { (_, m) -> extractDiscNumber(m.childLabel) }
+            val useDiscOrder = discNumbers.count { it != null } >= (enrichedEntries.size * 2) / 3
+
+            val sortedChildren = enrichedEntries
                 .sortedWith { a, b ->
                     if (useDiscOrder) {
                         val da = extractDiscNumber(a.second.childLabel) ?: Int.MAX_VALUE
@@ -276,6 +284,40 @@ object OfflineLibraryOrganizer {
     private fun extractDiscNumber(label: String): Int? =
         DISC_NUMBER_EXTRACT_REGEX.find(label)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
+    private fun extractYear(label: String): Int? =
+        YEAR_IN_TEXT_REGEX.find(label)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+    /**
+     * Infers missing release years on un-yeared discs inside a chronological yearly boxset.
+     * Requires at least 2 distinct anchored discs proving an identical linear offset (`year - discNumber == const`),
+     * e.g. `1982 · CD1`, `1984 · CD03`, `1986 · CD05` -> offset `1981` -> `CD2` becomes `1983 · CD2`, `CD4` -> `1985 · CD4`.
+     * Never invents years on regular multi-disc albums (`CD1`, `CD2`) or non-linear anthologies.
+     */
+    internal fun inferMissingSeriesYears(labels: List<String>): List<String> {
+        if (labels.size < 2) return labels
+        val parsed = labels.map { lbl ->
+            Triple(lbl, extractDiscNumber(lbl), extractYear(lbl))
+        }
+        val anchored = parsed.filter { it.second != null && it.third != null }
+        val distinctAnchoredDiscs = anchored.mapNotNull { it.second }.distinct()
+        if (distinctAnchoredDiscs.size < 2) return labels
+
+        val offsets = anchored.map { it.third!! - it.second!! }.distinct()
+        if (offsets.size != 1) return labels
+
+        val offset = offsets.first()
+        if (offset !in 1900..2030) return labels
+
+        return parsed.map { (lbl, disc, year) ->
+            if (disc != null && year == null && lbl.isNotBlank()) {
+                val inferredYear = disc + offset
+                if (inferredYear in 1950..2035) "$inferredYear · $lbl" else lbl
+            } else {
+                lbl
+            }
+        }
+    }
+
     private fun detectSeriesMatch(album: OfflineGroup): SeriesMatch? {
         val sample = album.tracks.firstOrNull() ?: return null
 
@@ -294,10 +336,16 @@ object OfflineLibraryOrganizer {
             val leaf = subPath.substringAfterLast(pathSep).trim()
             if (cleanParent.length >= 3 && leaf.isNotBlank() && normalizeSeriesKey(cleanParent) !in GENERIC_ROOT_FOLDERS) {
                 val peeled = peelEditionSuffixesFromTitle(album.title)
-                val childLabel = when {
+                val baseLabel = when {
                     peeled != null -> peeled.second
                     ArtworkCacheManager.isGenericOrBareYearAlbumName(album.title) -> leaf
                     else -> extractShortChildLabel(album.title, cleanParent).ifBlank { leaf }
+                }
+                val childLabel = if (extractYear(baseLabel) == null) {
+                    val leafYear = extractYear(leaf)
+                    if (leafYear != null) "$leafYear · $baseLabel" else baseLabel
+                } else {
+                    baseLabel
                 }
                 return SeriesMatch(seriesTitle = cleanParent, childLabel = childLabel)
             }

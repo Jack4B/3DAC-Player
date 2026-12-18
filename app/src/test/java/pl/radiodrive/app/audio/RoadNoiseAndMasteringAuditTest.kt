@@ -384,4 +384,46 @@ class RoadNoiseAndMasteringAuditTest {
         assertEquals(LosslessAuditVerdict.VERIFIED_LOSSLESS, lastTelemetry!!.auditVerdict)
         assertTrue("24-bit FLAC cutoff should exceed 19.5 kHz", lastTelemetry!!.detectedCutoffKhz > 19.5f)
     }
+
+    @Test
+    fun quietDynamicHiRes96kHzFlacAnimatesLive16BandSpectrumAndSilenceStaysZero() {
+        var latestSpectrum: FloatArray? = null
+        val core = SonoraAudiophileDspCore().apply {
+            configureSampleRate(96_000)
+            currentStreamIsLosslessCodec = true
+            onSpectrumFrame = { bands -> latestSpectrum = bands.copyOf() }
+        }
+
+        // Quiet audiophile -24 dBFS 96 kHz Hi-Res FLAC (bass + vocals + crisp 12 kHz cymbal)
+        val frames = 16_000
+        val buf = DoubleArray(frames * 2)
+        for (f in 0 until frames) {
+            val t = f.toDouble() / 96_000.0
+            val s = 0.025 * sin(2.0 * PI * 180.0 * t) +
+                0.020 * sin(2.0 * PI * 1800.0 * t) +
+                0.012 * sin(2.0 * PI * 12_000.0 * t)
+            buf[f * 2] = s
+            buf[f * 2 + 1] = s
+        }
+        core.processStereoFrames(buf, frames)
+
+        val spec = latestSpectrum
+        assertNotNull("96 kHz FLAC must emit live 16-band spectrum frames", spec)
+        assertTrue(
+            "Quiet dynamic Hi-Res FLAC must strongly animate equalizer bars (max=${spec!!.maxOrNull()})",
+            spec.any { it > 0.15f }
+        )
+        assertTrue(
+            "Upper audible bands (12 kHz) must also animate on 96 kHz FLAC instead of sitting in ultrasonic silence",
+            spec.slice(10..15).any { it > 0.10f }
+        )
+
+        // Digital silence must cleanly fall back to 0.0
+        core.resetStates()
+        latestSpectrum = null
+        val silence = DoubleArray(frames * 2)
+        core.processStereoFrames(silence, frames)
+        assertNotNull(latestSpectrum)
+        assertTrue("Digital silence must stay flat at 0.0", latestSpectrum!!.all { it < 0.005f })
+    }
 }

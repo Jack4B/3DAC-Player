@@ -757,27 +757,42 @@ class SonoraAudiophileDspCore {
             len = len shl 1
         }
 
-        // Group 128 positive FFT bins logarithmically into 16 perceptual bands
+        // Group positive FFT bins logarithmically across the audible musical band (20 Hz .. 20 kHz)
+        // so 44.1 / 48 / 96 / 192 kHz Hi-Res FLAC all fill all 16 equalizer bars instead of ultrasonic silence!
         val maxBin = FFT_SIZE / 2 - 1
+        val binHzForSpectrum = (sampleRateHz / FFT_SIZE.toDouble()).coerceAtLeast(1.0)
+        val audibleMaxBin = ((20_000.0 / binHzForSpectrum).toInt()).coerceIn(24, maxBin)
+        val binScale = audibleMaxBin.toDouble() / 127.0
         val binEdges = SPECTRUM_16_BIN_EDGES
         for (b in 0 until 16) {
-            val start = binEdges[b].coerceIn(1, maxBin)
-            val end = binEdges[b + 1].coerceIn(start, maxBin)
+            val start = (binEdges[b] * binScale).toInt().coerceIn(1, audibleMaxBin)
+            val end = (binEdges[b + 1] * binScale).toInt().coerceIn(start, audibleMaxBin)
             var magSum = 0.0
+            var magPeak = 0.0
             for (k in start..end) {
                 val re = fftRe[k]
                 val im = fftIm[k]
-                magSum += sqrt(re * re + im * im)
+                val m = sqrt(re * re + im * im)
+                magSum += m
+                if (m > magPeak) magPeak = m
             }
-            val avgMag = magSum / ((end - start + 1).coerceAtLeast(1) * (FFT_SIZE / 2.0))
-            // Perceptual dB scaling (-54 dB .. -4 dB -> 0.0 .. 1.0) with gentle high-freq tilt
-            val db = 20.0 * log10(avgMag.coerceAtLeast(1e-5)) + b * 0.55
-            val target = ((db + 54.0) / 48.0).toFloat().coerceIn(0f, 1f)
+            val binCount = (end - start + 1).coerceAtLeast(1)
+            // Compensate Hann window coherent gain (* 2.0) and blend peak + mean so narrow musical harmonics
+            // in wide high-frequency bands aren't diluted by empty neighboring bins.
+            val normScale = 2.0 / (FFT_SIZE / 2.0)
+            val avgMag = (magSum / binCount) * normScale
+            val peakMag = magPeak * normScale
+            val bandMag = peakMag * 0.60 + avgMag * 0.40
+            // Wide audiophile dynamic floor (-72 dB .. -8 dB -> 0.0 .. 1.0) so DR14-DR18 FLAC tracks
+            // animate vividly alongside loud pop MP3s while digital silence stays at 0.0.
+            val db = 20.0 * log10(bandMag.coerceAtLeast(1e-6)) + b * 0.45
+            val normalized = ((db + 72.0) / 64.0).coerceIn(0.0, 1.0)
+            val target = if (normalized > 0.0) normalized.pow(0.85).toFloat() else 0f
             val prev = smoothedSpectrum[b]
             smoothedSpectrum[b] = if (target > prev) {
-                prev + (target - prev) * 0.68f
+                prev + (target - prev) * 0.72f
             } else {
-                prev * 0.80f + target * 0.20f
+                prev * 0.78f + target * 0.22f
             }
         }
 

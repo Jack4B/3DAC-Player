@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,8 +38,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -106,6 +110,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -234,6 +239,7 @@ fun UnifiedPlayerScreen(
     }
 
     val density = LocalDensity.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val collapseThresholdPx = with(density) { 120.dp.toPx() }
     val fastFlickDeltaPx = with(density) { 8.dp.toPx() }
     val scope = rememberCoroutineScope()
@@ -447,618 +453,658 @@ fun UnifiedPlayerScreen(
                     }
                 }
 
-                // ==================== 2. ADAPTIVE COVER ART / LOGO (NEVER OVERFLOWS!) ====================
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val coverSize = minOf(maxWidth * 0.78f, maxHeight * 0.94f, 300.dp).coerceAtLeast(110.dp)
-                    Box(
-                        modifier = Modifier
-                            .size(coverSize)
-                            .clip(RoundedCornerShape(24.dp))
-                            .border(
-                                1.5.dp,
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.34f),
-                                        dynamicColors.primaryGlow.copy(alpha = if (state.isPlaying) 0.65f else 0.22f),
-                                        Color.White.copy(alpha = 0.08f)
-                                    )
-                                ),
-                                RoundedCornerShape(24.dp)
-                            )
-                            .pointerInput(state.activeSource) {
-                                var totalDrag = 0f
-                                detectHorizontalDragGestures(
-                                    onDragStart = { totalDrag = 0f },
-                                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
-                                    onDragEnd = {
-                                        if (totalDrag < -90f) {
-                                            if (isBook) onSeekDelta(30_000L) else onSkipNext()
-                                        } else if (totalDrag > 90f) {
-                                            if (isBook) onSeekDelta(-15_000L) else onSkipPrevious()
-                                        }
-                                    }
-                                )
-                            }
-                            .pointerInput(state.activeSource, book?.id) {
-                                detectTapGestures(
-                                    onTap = {
-                                        if (isBook && book != null) onOpenBookOptions(book)
-                                    },
-                                    onDoubleTap = { offset ->
-                                        val w = size.width.coerceAtLeast(1)
-                                        val frac = offset.x / w.toFloat()
-                                        val label = when {
-                                            !isRadio && frac < 0.34f -> {
-                                                val delta = if (isBook) -15_000L else -10_000L
-                                                onSeekDelta(delta)
-                                                if (isBook) "↺ -15 s" else "↺ -10 s"
-                                            }
-                                            !isRadio && frac > 0.66f -> {
-                                                val delta = if (isBook) 30_000L else 10_000L
-                                                onSeekDelta(delta)
-                                                if (isBook) "+30 s ↻" else "+10 s ↻"
-                                            }
-                                            else -> {
-                                                onTogglePlayPause()
-                                                if (state.isPlaying) "Pauza" else "Odtwarzanie"
-                                            }
-                                        }
-                                        tapFeedbackLabel = label
-                                        scope.launch {
-                                            delay(700L)
-                                            if (tapFeedbackLabel == label) tapFeedbackLabel = null
-                                        }
-                                    }
-                                )
-                            }
+                // ==================== 2. ADAPTIVE COVER ART / LOGO + SPECTRUM (PORTRAIT & LANDSCAPE) ====================
+                val coverStage: @Composable (Modifier) -> Unit = { stageModifier ->
+                    BoxWithConstraints(
+                        modifier = stageModifier,
+                        contentAlignment = Alignment.Center
                     ) {
-                        CoverArtworkBox(
-                            artworkPathOrUrl = state.liveArtworkPath,
-                            fallbackLabel = when (state.activeSource) {
-                                PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
-                                PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { "MP3" }
-                                PlaybackSource.AUDIOBOOK -> book?.title ?: "BOOK"
-                            },
-                            fallbackIcon = when (state.activeSource) {
-                                PlaybackSource.RADIO -> Icons.Rounded.Radio
-                                PlaybackSource.OFFLINE -> Icons.Rounded.Album
-                                PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
-                            },
-                            cornerRadius = 24.dp,
-                            brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
-                            isLogoMode = isRadio,
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        // Real-time 64-bit FFT 16-Band Live Audio Spectrum overlay (reacts to actual PCM audio!)
-                        if (!isRadio && state.isPlaying && liveSpectrum.any { it > 0.02f }) {
-                            Canvas(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(42.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.52f))
+                        val widthFactor = if (isLandscape) 0.92f else 0.78f
+                        val coverSize = minOf(maxWidth * widthFactor, maxHeight * 0.94f, 300.dp).coerceAtLeast(100.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(coverSize)
+                                .clip(RoundedCornerShape(24.dp))
+                                .border(
+                                    1.5.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.34f),
+                                            dynamicColors.primaryGlow.copy(alpha = if (state.isPlaying) 0.65f else 0.22f),
+                                            Color.White.copy(alpha = 0.08f)
                                         )
+                                    ),
+                                    RoundedCornerShape(24.dp)
+                                )
+                                .pointerInput(state.activeSource) {
+                                    var totalDrag = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { totalDrag = 0f },
+                                        onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                                        onDragEnd = {
+                                            if (totalDrag < -90f) {
+                                                if (isBook) onSeekDelta(30_000L) else onSkipNext()
+                                            } else if (totalDrag > 90f) {
+                                                if (isBook) onSeekDelta(-15_000L) else onSkipPrevious()
+                                            }
+                                        }
                                     )
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                val count = liveSpectrum.size.coerceAtLeast(1)
-                                val gap = 3.dp.toPx()
-                                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-                                val maxH = size.height
-                                for (i in 0 until count) {
-                                    val mag = liveSpectrum[i].coerceIn(0.06f, 1f)
-                                    val h = maxH * mag
-                                    drawRoundRect(
-                                        color = dynamicColors.primaryGlow.copy(alpha = 0.85f),
-                                        topLeft = Offset(i * (barW + gap), maxH - h),
-                                        size = Size(barW, h),
-                                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                                }
+                                .pointerInput(state.activeSource, book?.id) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            if (isBook && book != null) onOpenBookOptions(book)
+                                        },
+                                        onDoubleTap = { offset ->
+                                            val w = size.width.coerceAtLeast(1)
+                                            val frac = offset.x / w.toFloat()
+                                            val label = when {
+                                                !isRadio && frac < 0.34f -> {
+                                                    val delta = if (isBook) -15_000L else -10_000L
+                                                    onSeekDelta(delta)
+                                                    if (isBook) "↺ -15 s" else "↺ -10 s"
+                                                }
+                                                !isRadio && frac > 0.66f -> {
+                                                    val delta = if (isBook) 30_000L else 10_000L
+                                                    onSeekDelta(delta)
+                                                    if (isBook) "+30 s ↻" else "+10 s ↻"
+                                                }
+                                                else -> {
+                                                    onTogglePlayPause()
+                                                    if (state.isPlaying) "Pauza" else "Odtwarzanie"
+                                                }
+                                            }
+                                            tapFeedbackLabel = label
+                                            scope.launch {
+                                                delay(700L)
+                                                if (tapFeedbackLabel == label) tapFeedbackLabel = null
+                                            }
+                                        }
+                                    )
+                                }
+                        ) {
+                            CoverArtworkBox(
+                                artworkPathOrUrl = state.liveArtworkPath,
+                                fallbackLabel = when (state.activeSource) {
+                                    PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
+                                    PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { "MP3" }
+                                    PlaybackSource.AUDIOBOOK -> book?.title ?: "BOOK"
+                                },
+                                fallbackIcon = when (state.activeSource) {
+                                    PlaybackSource.RADIO -> Icons.Rounded.Radio
+                                    PlaybackSource.OFFLINE -> Icons.Rounded.Album
+                                    PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
+                                },
+                                cornerRadius = 24.dp,
+                                brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
+                                isLogoMode = isRadio,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            // Real-time 64-bit FFT 16-Band Live Audio Spectrum overlay (FLAC, MP3, Audiobooks & Radio!)
+                            if (state.isPlaying && liveSpectrum.any { it > 0.005f }) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(if (isLandscape) 34.dp else 42.dp)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.56f))
+                                            )
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    val count = liveSpectrum.size.coerceAtLeast(1)
+                                    val gap = 3.dp.toPx()
+                                    val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                                    val maxH = size.height
+                                    for (i in 0 until count) {
+                                        val mag = liveSpectrum[i].coerceIn(0.06f, 1f)
+                                        val h = maxH * mag
+                                        drawRoundRect(
+                                            color = dynamicColors.primaryGlow.copy(alpha = 0.88f),
+                                            topLeft = Offset(i * (barW + gap), maxH - h),
+                                            size = Size(barW, h),
+                                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Instant Double-Tap visual feedback pill
+                            tapFeedbackLabel?.let { lbl ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                    modifier = Modifier.align(Alignment.Center)
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                     )
                                 }
                             }
-                        }
 
-                        // Instant Double-Tap visual feedback pill
-                        tapFeedbackLabel?.let { lbl ->
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.Black.copy(alpha = 0.72f),
-                                modifier = Modifier.align(Alignment.Center)
-                            ) {
-                                Text(
-                                    text = lbl,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-
-                        if (isBook && book != null) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Black.copy(alpha = 0.72f),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                            ) {
-                                Text(
-                                    text = "Do końca: ${TimeFormatters.formatRemainingHms(liveRemainingBookMs, state.playbackSpeed)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            if (isBook && book != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Do końca: ${TimeFormatters.formatRemainingHms(liveRemainingBookMs, state.playbackSpeed)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // ==================== 3. TITLE + SUBTITLE / CHAPTER SELECTOR ====================
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = state.liveTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = when {
-                            state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową (pre-roll)..."
-                            state.isBuffering -> "Buforowanie strumienia..."
-                            isBook && book != null -> "${book.author} · Opis i rozdziały"
-                            else -> state.liveSubtitle
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if ((isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)) {
-                            MaterialTheme.colorScheme.primary
-                        } else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable(
-                            enabled = (isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)
-                        ) {
-                            if (isMusic) onOpenCurrentAlbum?.invoke() else onOpenCurrentBookDetail?.invoke()
-                        }
-                    )
-
-                    val fmtLabel = state.audioFormat.toDisplayString()
-                    if (fmtLabel.isNotBlank() || !isRadio) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (fmtLabel.isNotBlank()) {
-                                Surface(
-                                    onClick = onOpenEqualizer,
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                                    modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Text(
-                                        text = when {
-                                            state.settings.bitPerfectDirect -> "$fmtLabel · PURE DIRECT"
-                                            state.settings.eqEnabled -> "$fmtLabel · EQ"
-                                            else -> fmtLabel
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
+                // ==================== 3. CONTROLS STAGE (TITLE, SEEKBAR, TRANSPORT, ACTIONS) ====================
+                val controlsStage: @Composable () -> Unit = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = state.liveTitle,
+                            style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = if (isLandscape) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową (pre-roll)..."
+                                state.isBuffering -> "Buforowanie strumienia..."
+                                isBook && book != null -> "${book.author} · Opis i rozdziały"
+                                else -> state.liveSubtitle
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if ((isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)) {
+                                MaterialTheme.colorScheme.primary
+                            } else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(
+                                enabled = (isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)
+                            ) {
+                                if (isMusic) onOpenCurrentAlbum?.invoke() else onOpenCurrentBookDetail?.invoke()
                             }
-                            if (!isRadio) {
-                                val loopA = state.abLoopStartMs
-                                val loopB = state.abLoopEndMs
-                                val loopActive = loopA != null
-                                val loopText = when {
-                                    loopA != null && loopB != null ->
-                                        "A–B ${TimeFormatters.formatTimestamp(loopA)}–${TimeFormatters.formatTimestamp(loopB)}"
-                                    loopA != null -> "A: ${TimeFormatters.formatTimestamp(loopA)} → B"
-                                    else -> "Pętla A–B"
-                                }
-                                Surface(
-                                    onClick = onCycleAbLoop,
-                                    shape = RoundedCornerShape(50),
-                                    color = if (loopActive) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                                    border = if (loopActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null
-                                ) {
-                                    Text(
-                                        text = loopText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (loopActive) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        )
 
-                    // Radio -> Offline Library Hi-Fi Bridge (1-tap jump to your own FLAC/MP3 copy)
-                    if (isRadio && radioLibraryMatch != null && onPlayRadioLibraryMatch != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            onClick = { onPlayRadioLibraryMatch(radioLibraryMatch.track) },
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
-                        ) {
-                            Text(
-                                text = "✦ Masz to w ${radioLibraryMatch.formatTag} · Odtwórz w Hi-Fi",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-
-                    // YumaPlayer-style Inline Live Karaoke Strip (auto-synced to track playback)
-                    if (isMusic && inlineSyncedLyrics.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val currentLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx)?.text
-                            ?: inlineSyncedLyrics.firstOrNull()?.text.orEmpty()
-                        val nextLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx + 1)?.text.orEmpty()
-                        Surface(
-                            onClick = onOpenLyrics,
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.58f),
-                            border = BorderStroke(1.dp, dynamicColors.primaryGlow.copy(alpha = 0.3f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            AnimatedContent(
-                                targetState = currentLine to nextLine,
-                                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
-                                label = "inline_karaoke"
-                            ) { (curr, next) ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = curr,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (next.isNotBlank()) {
+                        val fmtLabel = state.audioFormat.toDisplayString()
+                        if (fmtLabel.isNotBlank() || !isRadio) {
+                            Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (fmtLabel.isNotBlank()) {
+                                    Surface(
+                                        onClick = onOpenEqualizer,
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
                                         Text(
-                                            text = next,
+                                            text = when {
+                                                state.settings.bitPerfectDirect -> "$fmtLabel · PURE DIRECT"
+                                                state.settings.eqEnabled -> "$fmtLabel · EQ"
+                                                else -> fmtLabel
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (!isRadio) {
+                                    val loopA = state.abLoopStartMs
+                                    val loopB = state.abLoopEndMs
+                                    val loopActive = loopA != null
+                                    val loopText = when {
+                                        loopA != null && loopB != null ->
+                                            "A–B ${TimeFormatters.formatTimestamp(loopA)}–${TimeFormatters.formatTimestamp(loopB)}"
+                                        loopA != null -> "A: ${TimeFormatters.formatTimestamp(loopA)} → B"
+                                        else -> "Pętla A–B"
+                                    }
+                                    Surface(
+                                        onClick = onCycleAbLoop,
+                                        shape = RoundedCornerShape(50),
+                                        color = if (loopActive) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                        border = if (loopActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null
+                                    ) {
+                                        Text(
+                                            text = loopText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (loopActive) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Radio -> Offline Library Hi-Fi Bridge (1-tap jump to your own FLAC/MP3 copy)
+                        if (isRadio && radioLibraryMatch != null && onPlayRadioLibraryMatch != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                onClick = { onPlayRadioLibraryMatch(radioLibraryMatch.track) },
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = "✦ Masz to w ${radioLibraryMatch.formatTag} · Odtwórz w Hi-Fi",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
+                        // YumaPlayer-style Inline Live Karaoke Strip (auto-synced to track playback)
+                        if (isMusic && inlineSyncedLyrics.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val currentLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx)?.text
+                                ?: inlineSyncedLyrics.firstOrNull()?.text.orEmpty()
+                            val nextLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx + 1)?.text.orEmpty()
+                            Surface(
+                                onClick = onOpenLyrics,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.58f),
+                                border = BorderStroke(1.dp, dynamicColors.primaryGlow.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                AnimatedContent(
+                                    targetState = currentLine to nextLine,
+                                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                    label = "inline_karaoke"
+                                ) { (curr, next) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = if (isLandscape) 5.dp else 7.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = curr,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (!isLandscape && next.isNotBlank()) {
+                                            Text(
+                                                text = next,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isBook && book != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        if (activeChapterIdx > 0) {
+                                            onPlayAudiobookChapter(book, activeChapterIdx - 1, 0L)
+                                        }
+                                    },
+                                    enabled = activeChapterIdx > 0,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Poprzedni rozdział")
+                                }
+
+                                Surface(
+                                    onClick = { showChaptersSheet = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.List,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${activeChapterIdx + 1}/${book.chapters.size} · ${activeChapter?.title ?: "Rozdział"}",
+                                            style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
+
+                                IconButton(
+                                    onClick = {
+                                        if (activeChapterIdx < book.chapters.lastIndex) {
+                                            onPlayAudiobookChapter(book, activeChapterIdx + 1, 0L)
+                                        }
+                                    },
+                                    enabled = activeChapterIdx < book.chapters.lastIndex,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Następny rozdział")
+                                }
                             }
                         }
                     }
 
-                    if (isBook && book != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (activeChapterIdx > 0) {
-                                        onPlayAudiobookChapter(book, activeChapterIdx - 1, 0L)
-                                    }
-                                },
-                                enabled = activeChapterIdx > 0,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Poprzedni rozdział")
-                            }
+                    Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 8.dp))
 
-                            Surface(
-                                onClick = { showChaptersSheet = true },
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.weight(1f)
+                    // ==================== 4. PRECISION SEEKBAR OR RADIO AD-GUARD STRIP ====================
+                    if (isRadio) {
+                        Surface(
+                            onClick = {
+                                if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = if (isLandscape) 10.dp else 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        Icons.AutoMirrored.Rounded.List,
+                                        imageVector = Icons.Rounded.FastForward,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.primary
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "${activeChapterIdx + 1}/${book.chapters.size} · ${activeChapter?.title ?: "Rozdział"}",
+                                        text = when {
+                                            state.adGuard.isStrippingPreRoll -> "Blokuję reklamę startową (pre-roll)..."
+                                            state.adGuard.isSkippingAd -> "Wróć do ${state.adGuard.returnStationName ?: "radia"} (${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)})"
+                                            else -> "Pomiń reklamę -> ${state.settings.adSkipAction.shortPl}"
+                                        },
                                         style = MaterialTheme.typography.labelLarge,
+                                        color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    if (activeChapterIdx < book.chapters.lastIndex) {
-                                        onPlayAudiobookChapter(book, activeChapterIdx + 1, 0L)
-                                    }
-                                },
-                                enabled = activeChapterIdx < book.chapters.lastIndex,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = "Następny rozdział")
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // ==================== 4. PRECISION SEEKBAR OR RADIO AD-GUARD STRIP ====================
-                if (isRadio) {
-                    Surface(
-                        onClick = {
-                            if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FastForward,
-                                    contentDescription = null,
-                                    tint = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.primary
-                                )
                                 Text(
                                     text = when {
-                                        state.adGuard.isStrippingPreRoll -> "Blokuję reklamę startową (pre-roll)..."
-                                        state.adGuard.isSkippingAd -> "Wróć do ${state.adGuard.returnStationName ?: "radia"} (${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)})"
-                                        else -> "Pomiń reklamę -> ${state.settings.adSkipAction.shortPl}"
+                                        state.adGuard.isStrippingPreRoll -> "PRE-ROLL"
+                                        state.adGuard.isSkippingAd -> "WRÓĆ"
+                                        else -> "SKIP"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    else MaterialTheme.colorScheme.primary
                                 )
                             }
-                            Text(
-                                text = when {
-                                    state.adGuard.isStrippingPreRoll -> "PRE-ROLL"
-                                    state.adGuard.isSkippingAd -> "WRÓĆ"
-                                    else -> "SKIP"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
-                                else MaterialTheme.colorScheme.primary
+                        }
+                    } else {
+                        val effectiveDur = if (state.durationMs > 0L) state.durationMs
+                        else activeChapter?.durationMs ?: state.currentTrack?.durationMs ?: 0L
+                        PrecisionSeekBar(
+                            positionMs = state.positionMs,
+                            durationMs = effectiveDur,
+                            centerLabel = if (isBook && book != null) "${(book.progressFraction * 100).toInt()}% całości" else null,
+                            showFineNudgeButtons = isBook,
+                            onSeekCommitted = onSeekTo
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 10.dp))
+
+                    // ==================== 5. UNIFIED OVERSIZED TRANSPORT ROW ====================
+                    val sideBtnSize = if (isLandscape) 50.dp else 58.dp
+                    val playBtnSize = if (isLandscape) 64.dp else 78.dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
+                            shape = CircleShape,
+                            modifier = Modifier.size(sideBtnSize)
+                        ) {
+                            Icon(
+                                imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
+                                contentDescription = if (isBook) "Cofnij 15 s" else "Poprzedni",
+                                modifier = Modifier.size(if (isLandscape) 26.dp else 30.dp)
                             )
+                        }
+
+                        Button(
+                            onClick = onTogglePlayPause,
+                            shape = RoundedCornerShape(playBtnRadius),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier.size(playBtnSize)
+                        ) {
+                            if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(if (isLandscape) 24.dp else 28.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (state.isPlaying) "Pauza" else "Odtwarzaj",
+                                    modifier = Modifier.size(if (isLandscape) 34.dp else 40.dp)
+                                )
+                            }
+                        }
+
+                        FilledTonalIconButton(
+                            onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
+                            shape = CircleShape,
+                            modifier = Modifier.size(sideBtnSize)
+                        ) {
+                            Icon(
+                                imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
+                                contentDescription = if (isBook) "Do przodu 30 s" else "Następny",
+                                modifier = Modifier.size(if (isLandscape) 26.dp else 30.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 8.dp))
+
+                    // ==================== 6. UNIFIED CONTEXTUAL BOTTOM ACTION BAR ====================
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when {
+                            isBook && book != null -> {
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Speed,
+                                    label = String.format(Locale.US, "%.2gx", state.playbackSpeed),
+                                    active = kotlin.math.abs(state.playbackSpeed - 1.0f) > 0.03f || state.skipSilence || state.loudnessGainDb > 0,
+                                    onClick = { showSpeedSheet = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Bookmarks,
+                                    label = "Zakładki (${book.bookmarks.size})",
+                                    active = book.bookmarks.isNotEmpty(),
+                                    onClick = { showBookmarksSheet = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.DirectionsCar,
+                                    label = "Tryb Auta",
+                                    active = false,
+                                    onClick = onEnterCarMode,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            isMusic -> {
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Shuffle,
+                                    label = "Losowo",
+                                    active = state.settings.shuffleOffline,
+                                    onClick = onToggleShuffle,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = if (state.settings.repeatMode == RepeatModeOption.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                    label = when (state.settings.repeatMode) {
+                                        RepeatModeOption.OFF -> "Powt."
+                                        RepeatModeOption.ALL -> "Lista"
+                                        RepeatModeOption.ONE -> "1 utw."
+                                    },
+                                    active = state.settings.repeatMode != RepeatModeOption.OFF,
+                                    onClick = onCycleRepeatMode,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Lyrics,
+                                    label = "Tekst",
+                                    active = false,
+                                    onClick = onOpenLyrics,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Equalizer,
+                                    label = "EQ",
+                                    active = state.settings.eqEnabled,
+                                    onClick = onOpenEqualizer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    label = "Kolejka",
+                                    active = false,
+                                    onClick = { showQueueSheet = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            else -> {
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Lyrics,
+                                    label = "Tekst",
+                                    active = false,
+                                    onClick = onOpenLyrics,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Equalizer,
+                                    label = if (state.settings.eqEnabled) "EQ · Wł." else "EQ",
+                                    active = state.settings.eqEnabled,
+                                    onClick = onOpenEqualizer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.DirectionsCar,
+                                    label = "Auto",
+                                    active = false,
+                                    onClick = onEnterCarMode,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.MoreVert,
+                                    label = "Opcje",
+                                    active = false,
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        coverStage(
+                            Modifier
+                                .weight(0.42f)
+                                .fillMaxHeight()
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.SpaceEvenly,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            controlsStage()
                         }
                     }
                 } else {
-                    val effectiveDur = if (state.durationMs > 0L) state.durationMs
-                    else activeChapter?.durationMs ?: state.currentTrack?.durationMs ?: 0L
-                    PrecisionSeekBar(
-                        positionMs = state.positionMs,
-                        durationMs = effectiveDur,
-                        centerLabel = if (isBook && book != null) "${(book.progressFraction * 100).toInt()}% całości" else null,
-                        showFineNudgeButtons = isBook,
-                        onSeekCommitted = onSeekTo
+                    coverStage(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(vertical = 8.dp)
                     )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // ==================== 5. UNIFIED OVERSIZED TRANSPORT ROW ====================
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilledTonalIconButton(
-                        onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
-                        shape = CircleShape,
-                        modifier = Modifier.size(58.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
-                            contentDescription = if (isBook) "Cofnij 15 s" else "Poprzedni",
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-
-                    Button(
-                        onClick = onTogglePlayPause,
-                        shape = RoundedCornerShape(playBtnRadius),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier.size(78.dp)
-                    ) {
-                        if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (state.isPlaying) "Pauza" else "Odtwarzaj",
-                                modifier = Modifier.size(40.dp)
-                            )
-                        }
-                    }
-
-                    FilledTonalIconButton(
-                        onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
-                        shape = CircleShape,
-                        modifier = Modifier.size(58.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
-                            contentDescription = if (isBook) "Do przodu 30 s" else "Następny",
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // ==================== 6. UNIFIED CONTEXTUAL BOTTOM ACTION BAR ====================
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    when {
-                        isBook && book != null -> {
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Speed,
-                                label = String.format(Locale.US, "%.2gx", state.playbackSpeed),
-                                active = kotlin.math.abs(state.playbackSpeed - 1.0f) > 0.03f || state.skipSilence || state.loudnessGainDb > 0,
-                                onClick = { showSpeedSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Bookmarks,
-                                label = "Zakładki (${book.bookmarks.size})",
-                                active = book.bookmarks.isNotEmpty(),
-                                onClick = { showBookmarksSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.DirectionsCar,
-                                label = "Tryb Auta",
-                                active = false,
-                                onClick = onEnterCarMode,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        isMusic -> {
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Shuffle,
-                                label = "Losowo",
-                                active = state.settings.shuffleOffline,
-                                onClick = onToggleShuffle,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = if (state.settings.repeatMode == RepeatModeOption.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                label = when (state.settings.repeatMode) {
-                                    RepeatModeOption.OFF -> "Powt."
-                                    RepeatModeOption.ALL -> "Lista"
-                                    RepeatModeOption.ONE -> "1 utw."
-                                },
-                                active = state.settings.repeatMode != RepeatModeOption.OFF,
-                                onClick = onCycleRepeatMode,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Lyrics,
-                                label = "Tekst",
-                                active = false,
-                                onClick = onOpenLyrics,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Equalizer,
-                                label = "EQ",
-                                active = state.settings.eqEnabled,
-                                onClick = onOpenEqualizer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                label = "Kolejka",
-                                active = false,
-                                onClick = { showQueueSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        else -> {
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Lyrics,
-                                label = "Tekst",
-                                active = false,
-                                onClick = onOpenLyrics,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.Equalizer,
-                                label = if (state.settings.eqEnabled) "EQ · Wł." else "EQ",
-                                active = state.settings.eqEnabled,
-                                onClick = onOpenEqualizer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.DirectionsCar,
-                                label = "Auto",
-                                active = false,
-                                onClick = onEnterCarMode,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PlayerBottomChip(
-                                icon = Icons.Rounded.MoreVert,
-                                label = "Opcje",
-                                active = false,
-                                onClick = onOpenSettings,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                    controlsStage()
                 }
             }
         }
