@@ -84,6 +84,7 @@ enum class OfflineCategory(val labelPl: String) {
     ARTISTS("Artyści"),
     FOLDERS("Foldery"),
     FAVORITES("Ulubione"),
+    PLAYLISTS("Playlisty"),
     SINGLES("Single"),
     TRACKS("Utwory")
 }

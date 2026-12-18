@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -256,6 +257,10 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // One scroll state per tab: switching tabs no longer throws the user back to the top.
     val tabListStates = MainTab.entries.associateWith { rememberLazyListState() }
+    val userPlaylists = LocalPlaylists.current
+    val playlistActions = LocalPlaylistActions.current
+    var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCreatePlaylist by rememberSaveable { mutableStateOf(false) }
     val listState = tabListStates.getValue(selectedTab)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
@@ -1084,6 +1089,7 @@ fun MainScreen(
                                             OfflineCategory.ARTISTS -> artistGroups.size
                                             OfflineCategory.FOLDERS -> sortedFolders.size
                                             OfflineCategory.FAVORITES -> favoriteTracks.size
+                                            OfflineCategory.PLAYLISTS -> userPlaylists.size
                                             OfflineCategory.SINGLES -> singleTracks.size
                                             OfflineCategory.TRACKS -> sortedAllTracks.size
                                         }
@@ -1110,6 +1116,28 @@ fun MainScreen(
                         }
                     } else {
                         when (offlineCategory) {
+                            OfflineCategory.PLAYLISTS -> {
+                                item(key = "playlists_toolbar") {
+                                    PlaylistsToolbar(
+                                        onCreate = { showCreatePlaylist = true },
+                                        onImport = { playlistActions?.importM3u?.invoke() }
+                                    )
+                                }
+                                if (userPlaylists.isEmpty()) {
+                                    item(key = "empty_playlists") {
+                                        EmptyFilterNotice("Brak playlist. Utwórz nową albo dodawaj utwory z menu ⋮ → „Dodaj do playlisty”.")
+                                    }
+                                } else {
+                                    itemsIndexed(userPlaylists, key = { _, p -> "playlist_${p.id}" }) { _, p ->
+                                        PlaylistRowCard(
+                                            playlist = p,
+                                            isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == p.name,
+                                            onOpen = { openPlaylistId = p.id },
+                                            onPlay = { playlistActions?.play?.invoke(p, false, 0) }
+                                        )
+                                    }
+                                }
+                            }
                             OfflineCategory.ALBUMS -> {
                                 if (albumGroups.isEmpty()) {
                                     item(key = "empty_albums") { EmptyFilterNotice("Brak pełnych albumów. Sprawdź zakładkę „Single” lub „Foldery”.") }
@@ -1642,6 +1670,25 @@ fun MainScreen(
         } else {
             mainContentBody(Modifier.fillMaxSize().padding(scaffoldPadding))
         }
+    }
+
+    val openPlaylist = userPlaylists.firstOrNull { it.id == openPlaylistId }
+    if (openPlaylist != null && playlistActions != null) {
+        PlaylistDetailSheet(
+            playlist = openPlaylist,
+            actions = playlistActions,
+            currentTrackUri = state.currentTrack?.uriString,
+            onDismiss = { openPlaylistId = null }
+        )
+    }
+    if (showCreatePlaylist && playlistActions != null) {
+        PlaylistNameDialog(
+            title = "Nowa playlista",
+            initial = "",
+            confirmLabel = "Utwórz",
+            onConfirm = { name -> playlistActions.create(name, emptyList()); showCreatePlaylist = false },
+            onDismiss = { showCreatePlaylist = false }
+        )
     }
 
     if (showAddStationSheet) {
@@ -2816,7 +2863,8 @@ private fun TrackListItemCard(
                         onDismiss = { showMenu = false },
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
-                        onDelete = onDelete
+                        onDelete = onDelete,
+                        tracksForPlaylist = listOf(track)
                     )
                 }
             }
@@ -2831,9 +2879,18 @@ internal fun TrackActionsMenu(
     onDismiss: () -> Unit,
     onPlayNext: (() -> Unit)?,
     onAddToQueue: (() -> Unit)?,
-    onDelete: (() -> Unit)?
+    onDelete: (() -> Unit)?,
+    tracksForPlaylist: List<OfflineTrack> = emptyList()
 ) {
+    val playlistPicker = LocalPlaylistPicker.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (playlistPicker != null && tracksForPlaylist.isNotEmpty()) {
+            DropdownMenuItem(
+                text = { Text("Dodaj do playlisty…") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                onClick = { onDismiss(); playlistPicker(tracksForPlaylist) }
+            )
+        }
         if (onPlayNext != null) {
             DropdownMenuItem(
                 text = { Text("Zagraj następne") },

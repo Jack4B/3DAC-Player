@@ -705,6 +705,23 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    // ==================== USER PLAYLISTS ====================
+
+    private val playlistsKey = stringPreferencesKey("user_playlists_v1")
+
+    val playlistsFlow: Flow<List<UserPlaylist>> = context.radioDriveDataStore.data
+        .map { it[playlistsKey].orEmpty() }
+        .distinctUntilChanged()
+        .map { PlaylistCodec.decode(it) }
+
+    /** Atomically transforms the stored playlists (read-modify-write inside one DataStore edit). */
+    suspend fun updatePlaylists(transform: (List<UserPlaylist>) -> List<UserPlaylist>) {
+        context.radioDriveDataStore.edit { prefs ->
+            val current = PlaylistCodec.decode(prefs[playlistsKey].orEmpty())
+            prefs[playlistsKey] = PlaylistCodec.encode(transform(current))
+        }
+    }
+
     // ==================== LISTENING STATS ====================
 
     private val listeningStatsKey = stringPreferencesKey("listening_stats_v1")

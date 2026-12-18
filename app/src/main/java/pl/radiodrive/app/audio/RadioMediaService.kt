@@ -410,6 +410,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         observeAndRestoreLastSession()
         startProgressTicker()
         observeWidgetState()
+        observePlaylists()
         runCatching {
             val filter = IntentFilter(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1098,6 +1099,30 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     pl.radiodrive.app.widget.PlaybackTileService.requestRefresh(applicationContext)
                 }
         }
+    }
+
+    /** User playlists mirrored from DataStore for the Android Auto browse tree. */
+    @Volatile
+    private var cachedPlaylists: List<pl.radiodrive.app.data.UserPlaylist> = emptyList()
+
+    private fun observePlaylists() {
+        serviceScope.launch {
+            app.preferencesRepository.playlistsFlow.collect { cachedPlaylists = it }
+        }
+    }
+
+    /** "playlistplay:<id>:<index>" -> (playlist, resolved tracks, index). */
+    private fun resolvePlaylistMediaId(mediaId: String): Triple<pl.radiodrive.app.data.UserPlaylist, List<OfflineTrack>, Int>? {
+        val body = mediaId.removePrefix("playlistplay:")
+        val id = body.substringBeforeLast(':')
+        val idx = body.substringAfterLast(':').toIntOrNull() ?: 0
+        val playlist = cachedPlaylists.firstOrNull { it.id == id } ?: return null
+        val tracks = pl.radiodrive.app.data.PlaylistCodec.resolve(
+            playlist.entries,
+            OfflineLibraryOrganizer.allTracks(PlaybackEngineBridge.cachedFolders.value)
+        )
+        if (tracks.isEmpty()) return null
+        return Triple(playlist, tracks, idx.coerceIn(0, tracks.lastIndex))
     }
 
     /** ReplayGain / R128 tags of the currently playing local track. */
@@ -1902,6 +1927,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     /** Starts playback of a browse-tree media id (radio:/audiobook:/offline:) on the main thread. */
     private fun startPlaybackForMediaId(mediaId: String) {
         when {
+            mediaId.startsWith("playlistplay:") -> {
+                val (playlist, tracks, idx) = resolvePlaylistMediaId(mediaId) ?: return
+                mainHandler.post { playOfflineQueue(playlist.name, tracks, idx) }
+            }
             mediaId.startsWith("radio:") -> {
                 val stId = mediaId.removePrefix("radio:")
                 resolvedStations.firstOrNull { it.id == stId }?.let { st ->
@@ -2330,6 +2359,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     browsableNode(NODE_RADIO, "Polskie Radio (357)"),
                     browsableNode(NODE_AUDIOBOOKS, "Audiobooki (${books.size})"),
                     browsableNode(NODE_ALBUMS, "Albumy", gridChildren = true),
+                    browsableNode(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
                     browsableNode(NODE_ARTISTS, "Artyści"),
                     browsableNode(NODE_FOLDERS, "Foldery"),
                     browsableNode(NODE_SINGLES, "Single")
@@ -2371,6 +2401,18 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
                 parentId == NODE_SINGLES -> OfflineLibraryOrganizer.extractSingles(allTracks, OfflineSortOrder.NAME_ASC)
                     .map { trackToMediaItem(it) }
+                parentId == NODE_PLAYLISTS -> cachedPlaylists.map { p ->
+                    browsableNode("playlist:${p.id}", "${p.name} (${p.entries.size})")
+                }
+                parentId.startsWith("playlist:") -> {
+                    val playlist = cachedPlaylists.firstOrNull { it.id == parentId.removePrefix("playlist:") }
+                    if (playlist == null) emptyList() else {
+                        val tracks = pl.radiodrive.app.data.PlaylistCodec.resolve(playlist.entries, allTracks)
+                        tracks.mapIndexed { idx, t ->
+                            trackToMediaItem(t).buildUpon().setMediaId("playlistplay:${playlist.id}:$idx").build()
+                        }
+                    }
+                }
                 parentId.startsWith("folder:") -> {
                     val uri = parentId.removePrefix("folder:")
                     folders.firstOrNull { it.uriString == uri }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
@@ -2498,6 +2540,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val uri: String? = when {
             id.startsWith("radio:") -> resolvedStations.firstOrNull { it.id == id.removePrefix("radio:") }?.streamUrl
             id.startsWith("offline:") -> id.removePrefix("offline:")
+            id.startsWith("playlistplay:") -> resolvePlaylistMediaId(id)?.let { (_, tracks, idx) -> tracks.getOrNull(idx)?.uriString }
             id.startsWith("audiobook:") -> PlaybackEngineBridge.cachedAudiobooks.value
                 .firstOrNull { it.id == id.removePrefix("audiobook:") }
                 ?.let { book ->
@@ -2639,5 +2682,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_ARTISTS = "radiodrive_artists"
         private const val NODE_ALBUMS = "radiodrive_albums"
         private const val NODE_SINGLES = "radiodrive_singles"
+        private const val NODE_PLAYLISTS = "radiodrive_playlists"
     }
 }

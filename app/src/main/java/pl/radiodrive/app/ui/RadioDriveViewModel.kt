@@ -1245,6 +1245,138 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Handles MEDIA_PLAY_FROM_SEARCH ("Ok Google, zagraj X w 3DAC Player") on the phone. */
+    // ==================== USER PLAYLISTS ====================
+
+    val playlists: StateFlow<List<pl.radiodrive.app.data.UserPlaylist>> = prefs.playlistsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun libraryTracks(): List<OfflineTrack> = OfflineLibraryOrganizer.allTracks(_offlineFolders.value)
+    fun libraryTracksSnapshot(): List<OfflineTrack> = libraryTracks()
+
+    /** Playlist entries resolved to playable library tracks (missing files are skipped). */
+    fun resolvePlaylist(playlist: pl.radiodrive.app.data.UserPlaylist): List<OfflineTrack> =
+        pl.radiodrive.app.data.PlaylistCodec.resolve(playlist.entries, libraryTracks())
+
+    fun createPlaylist(name: String, initialTracks: List<OfflineTrack> = emptyList()) {
+        val clean = name.trim().ifBlank { "Nowa playlista" }.take(80)
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            prefs.updatePlaylists { list ->
+                list + pl.radiodrive.app.data.UserPlaylist(
+                    id = "pl_${now}_${(1000..9999).random()}",
+                    name = clean,
+                    entries = initialTracks.map { pl.radiodrive.app.data.PlaylistCodec.entryOf(it) },
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            }
+            _userFeedback.value = if (initialTracks.isEmpty()) "Utworzono playlistę „$clean”."
+            else "Utworzono „$clean” (${initialTracks.size} utw.)."
+        }
+    }
+
+    fun addTracksToPlaylist(playlistId: String, tracks: List<OfflineTrack>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            var name = ""
+            prefs.updatePlaylists { list ->
+                list.map { p ->
+                    if (p.id != playlistId) p else {
+                        name = p.name
+                        p.copy(
+                            entries = (p.entries + tracks.map { pl.radiodrive.app.data.PlaylistCodec.entryOf(it) })
+                                .take(pl.radiodrive.app.data.PlaylistCodec.MAX_ENTRIES),
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    }
+                }
+            }
+            _userFeedback.value = if (tracks.size == 1) "Dodano do „$name”: ${tracks.first().title}" else "Dodano ${tracks.size} utw. do „$name”."
+        }
+    }
+
+    fun removePlaylistEntry(playlistId: String, index: Int) = editPlaylist(playlistId) { p ->
+        p.copy(entries = p.entries.filterIndexed { i, _ -> i != index })
+    }
+
+    fun movePlaylistEntry(playlistId: String, from: Int, to: Int) = editPlaylist(playlistId) { p ->
+        if (from !in p.entries.indices || to !in p.entries.indices) p
+        else p.copy(entries = p.entries.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    fun renamePlaylist(playlistId: String, name: String) = editPlaylist(playlistId) { p ->
+        p.copy(name = name.trim().ifBlank { p.name }.take(80))
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            prefs.updatePlaylists { list -> list.filterNot { it.id == playlistId } }
+            _userFeedback.value = "Usunięto playlistę."
+        }
+    }
+
+    private fun editPlaylist(playlistId: String, transform: (pl.radiodrive.app.data.UserPlaylist) -> pl.radiodrive.app.data.UserPlaylist) {
+        viewModelScope.launch {
+            prefs.updatePlaylists { list ->
+                list.map { if (it.id == playlistId) transform(it).copy(updatedAtMs = System.currentTimeMillis()) else it }
+            }
+        }
+    }
+
+    fun playPlaylist(playlist: pl.radiodrive.app.data.UserPlaylist, shuffle: Boolean = false, startIndex: Int = 0) {
+        val tracks = resolvePlaylist(playlist)
+        if (tracks.isEmpty()) {
+            _userFeedback.value = "Playlista „${playlist.name}” jest pusta lub jej pliki nie są w bibliotece."
+            return
+        }
+        val queue = if (shuffle) tracks.shuffled() else tracks
+        playOfflineQueue(playlist.name, queue, if (shuffle) 0 else startIndex.coerceIn(0, queue.lastIndex))
+        val missing = playlist.entries.size - tracks.size
+        if (missing > 0) _userFeedback.value = "Pominięto $missing brakujących utworów."
+    }
+
+    fun exportPlaylistM3u(playlistId: String, uri: Uri) {
+        val playlist = playlists.value.firstOrNull { it.id == playlistId } ?: return
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val text = pl.radiodrive.app.data.PlaylistCodec.toM3u(playlist.name, resolvePlaylist(playlist))
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: error("brak dostępu do pliku")
+                }
+                "Wyeksportowano „${playlist.name}” do M3U."
+            }.getOrElse { "Nie udało się zapisać M3U: ${it.localizedMessage ?: "błąd"}" }
+        }
+    }
+
+    fun importPlaylistM3u(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val text = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        require(bytes.size <= 4 * 1024 * 1024) { "plik jest za duży" }
+                        String(bytes, Charsets.UTF_8)
+                    } ?: error("brak dostępu do pliku")
+                }
+                val parsed = pl.radiodrive.app.data.PlaylistCodec.parseM3u(text, displayName.substringBeforeLast('.').ifBlank { "Import" })
+                val resolved = pl.radiodrive.app.data.PlaylistCodec.resolve(parsed.entries, libraryTracks())
+                require(resolved.isNotEmpty()) { "żaden utwór z listy nie pasuje do biblioteki" }
+                val now = System.currentTimeMillis()
+                prefs.updatePlaylists { list ->
+                    list + pl.radiodrive.app.data.UserPlaylist(
+                        id = "pl_${now}_${(1000..9999).random()}",
+                        name = parsed.name.take(80),
+                        entries = resolved.map { pl.radiodrive.app.data.PlaylistCodec.entryOf(it) },
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    )
+                }
+                "Zaimportowano „${parsed.name}”: ${resolved.size} z ${parsed.entries.size} utworów."
+            }.getOrElse { "Import M3U nieudany: ${it.localizedMessage ?: "błąd"}" }
+        }
+    }
+
     fun resumePlayback() = ensureServiceCommand { it.resumePlayback() }
     fun playLastStation() = ensureServiceCommand { it.playLastStation() }
     fun resumeLatestAudiobook() = ensureServiceCommand { it.resumeLatestAudiobook() }

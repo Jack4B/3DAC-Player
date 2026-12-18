@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -646,7 +647,8 @@ fun AlbumDetailScreen(
                                         onDismiss = { showTrackMenu = false },
                                         onPlayNext = { onPlayTracksNext(listOf(track)) },
                                         onAddToQueue = { onAddTracksToQueue(listOf(track)) },
-                                        onDelete = { onDeleteTrack(track) }
+                                        onDelete = { onDeleteTrack(track) },
+                                        tracksForPlaylist = listOf(track)
                                     )
                                 }
                             }
@@ -806,6 +808,18 @@ fun AlbumOptionsSheet(
                     onClick = {
                         onDismiss()
                         onAddToQueue()
+                    }
+                )
+            }
+            val playlistPicker = LocalPlaylistPicker.current
+            if (playlistPicker != null && group.tracks.isNotEmpty()) {
+                AlbumMenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    title = "Dodaj płytę do playlisty",
+                    subtitle = "${group.tracks.size} utw. do nowej lub istniejącej playlisty",
+                    onClick = {
+                        onDismiss()
+                        playlistPicker(group.tracks)
                     }
                 )
             }

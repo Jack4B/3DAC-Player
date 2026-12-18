@@ -1,5 +1,11 @@
 package pl.radiodrive.app
 
+import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.ui.screens.AddToPlaylistDialog
+import pl.radiodrive.app.ui.screens.LocalPlaylistPicker
+import pl.radiodrive.app.ui.screens.LocalPlaylistActions
+import pl.radiodrive.app.ui.screens.LocalPlaylists
+import pl.radiodrive.app.ui.screens.PlaylistActions
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -265,6 +271,49 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri -> if (uri != null) viewModel.importBackup(uri) }
 
+            // ---- User playlists (export / import M3U, "add to playlist" picker) ----
+            val userPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
+            var pendingPlaylistExportId by rememberSaveable { mutableStateOf<String?>(null) }
+            var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
+            val playlistExportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+            ) { uri ->
+                val id = pendingPlaylistExportId
+                pendingPlaylistExportId = null
+                if (uri != null && id != null) viewModel.exportPlaylistM3u(id, uri)
+            }
+            val playlistImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    val name = runCatching {
+                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull().orEmpty()
+                    viewModel.importPlaylistM3u(uri, name)
+                }
+            }
+            val playlistActions = remember {
+                PlaylistActions(
+                    create = viewModel::createPlaylist,
+                    addTracks = viewModel::addTracksToPlaylist,
+                    play = viewModel::playPlaylist,
+                    removeEntry = viewModel::removePlaylistEntry,
+                    moveEntry = viewModel::movePlaylistEntry,
+                    rename = viewModel::renamePlaylist,
+                    delete = viewModel::deletePlaylist,
+                    exportM3u = { id ->
+                        val name = viewModel.playlists.value.firstOrNull { it.id == id }?.name ?: "playlista"
+                        pendingPlaylistExportId = id
+                        playlistExportLauncher.launch("${name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.m3u8")
+                    },
+                    importM3u = {
+                        playlistImportLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream"))
+                    },
+                    resolveEach = { p -> pl.radiodrive.app.data.PlaylistCodec.resolveEach(p.entries, viewModel.libraryTracksSnapshot()) }
+                )
+            }
+
             val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { }
@@ -304,7 +353,21 @@ class MainActivity : ComponentActivity() {
                 state.audiobooks.firstOrNull { it.id == id }
             }
 
-            CompositionLocalProvider(LocalPlaybackPositionMs provides playbackPositionState) {
+            CompositionLocalProvider(
+                LocalPlaybackPositionMs provides playbackPositionState,
+                LocalPlaylists provides userPlaylists,
+                LocalPlaylistActions provides playlistActions,
+                LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks }
+            ) {
+            playlistPickerTracks?.let { pickTracks ->
+                AddToPlaylistDialog(
+                    tracks = pickTracks,
+                    playlists = userPlaylists,
+                    onPick = { p -> viewModel.addTracksToPlaylist(p.id, pickTracks); playlistPickerTracks = null },
+                    onCreate = { name -> viewModel.createPlaylist(name, pickTracks); playlistPickerTracks = null },
+                    onDismiss = { playlistPickerTracks = null }
+                )
+            }
             RadioDriveTheme(
                 themeMode = state.settings.themeMode,
                 palette = state.settings.colorPalette,
