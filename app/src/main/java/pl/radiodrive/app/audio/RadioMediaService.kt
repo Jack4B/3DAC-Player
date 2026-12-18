@@ -46,6 +46,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -2092,7 +2093,44 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<MediaItem>> {
-            return Futures.immediateFuture(LibraryResult.ofItem(browsableNode(NODE_ROOT, "3DAC Player"), params))
+            // Root hints for Android Auto / Automotive: lists for categories, grid tiles for albums,
+            // plus "search supported" so the car shows the search button and accepts voice queries.
+            val rootExtras = Bundle().apply {
+                putBoolean(EXTRA_SEARCH_SUPPORTED, true)
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+            }
+            val rootParams = LibraryParams.Builder()
+                .setExtras(rootExtras)
+                .setOffline(params?.isOffline ?: false)
+                .setRecent(params?.isRecent ?: false)
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(browsableNode(NODE_ROOT, "3DAC Player"), rootParams))
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> {
+            val count = searchLibraryItems(query).size
+            session.notifySearchResultChanged(browser, query, count, params)
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val all = searchLibraryItems(query)
+            val size = pageSize.takeIf { it > 0 } ?: all.size.coerceAtLeast(1)
+            val paged = all.drop((page.coerceAtLeast(0)) * size).take(size)
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
         }
 
         override fun onGetChildren(
@@ -2109,13 +2147,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
             val items: List<MediaItem> = when {
                 parentId == NODE_ROOT -> listOf(
+                    browsableNode(NODE_RESUME, "Wznów"),
                     browsableNode(NODE_RADIO, "Polskie Radio (357)"),
                     browsableNode(NODE_AUDIOBOOKS, "Audiobooki (${books.size})"),
-                    browsableNode(NODE_ALBUMS, "Albumy"),
+                    browsableNode(NODE_ALBUMS, "Albumy", gridChildren = true),
                     browsableNode(NODE_ARTISTS, "Artyści"),
                     browsableNode(NODE_FOLDERS, "Foldery"),
                     browsableNode(NODE_SINGLES, "Single")
                 )
+                parentId == NODE_RESUME -> buildResumeItems(books)
                 parentId == NODE_RADIO -> resolvedStations.map { station ->
                     MediaItem.Builder()
                         .setMediaId("radio:${station.id}")
@@ -2175,6 +2215,16 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
             val first = mediaItems.firstOrNull()
+            val voiceQuery = first?.requestMetadata?.searchQuery
+            if (first != null && first.mediaId.isBlank() && voiceQuery != null) {
+                // "Hey Google, zagraj <X> w 3DAC Player": play the best match, or resume on an empty query
+                val best = searchLibraryItems(voiceQuery).firstOrNull { it.mediaMetadata.isPlayable == true }
+                if (best == null) {
+                    mainHandler.post { if (!radioPlayer.isPlaying && !localPlayer.isPlaying) togglePlayPause() }
+                    return Futures.immediateFuture(mutableListOf())
+                }
+                return onAddMediaItems(mediaSession, controller, mutableListOf(best))
+            }
             if (first != null) {
                 when {
                     first.mediaId.startsWith("radio:") -> {
@@ -2214,6 +2264,69 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    /** "Wznów": the current/most recent audiobooks first, then the last radio station. */
+    private fun buildResumeItems(books: List<Audiobook>): List<MediaItem> {
+        val recentBooks = books
+            .filter { it.isStarted && !it.isCompleted }
+            .sortedByDescending { it.lastPlayedAtMs }
+            .take(5)
+            .map { audiobookToMediaItem(it) }
+        val station = currentStation?.let { listOf(stationToMediaItem(it)) }.orEmpty()
+        return recentBooks + station
+    }
+
+    /** Simple case/diacritics-insensitive search across stations, audiobooks, albums and tracks. */
+    private fun searchLibraryItems(rawQuery: String): List<MediaItem> {
+        val query = LibrarySearch.normalize(rawQuery)
+        if (query.isBlank()) return emptyList()
+        val folders = PlaybackEngineBridge.cachedFolders.value
+        val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+        val books = PlaybackEngineBridge.cachedAudiobooks.value
+
+        val stations = resolvedStations
+            .filter { LibrarySearch.matches(query, it.name, it.code) }
+            .map { stationToMediaItem(it) }
+        val bookItems = books
+            .filter { LibrarySearch.matches(query, it.title, it.author) }
+            .map { audiobookToMediaItem(it) }
+        val albums = OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
+            .filter { LibrarySearch.matches(query, it.title, it.subtitle) }
+            .take(15)
+            .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
+        val tracks = allTracks
+            .filter { LibrarySearch.matches(query, it.title, it.artist, it.album) }
+            .take(40)
+            .map { trackToMediaItem(it) }
+        return stations + bookItems + tracks + albums
+    }
+
+    private fun stationToMediaItem(station: RadioStation): MediaItem =
+        MediaItem.Builder()
+            .setMediaId("radio:${station.id}")
+            .setUri(station.streamUrl)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(station.name)
+                    .setSubtitle(station.subtitle)
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+            .build()
+
+    private fun audiobookToMediaItem(book: Audiobook): MediaItem =
+        MediaItem.Builder()
+            .setMediaId("audiobook:${book.id}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(book.title)
+                    .setSubtitle("${book.author} · ${(book.progressFraction * 100).toInt()}%")
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+            .build()
+
     private fun resolvePlayableMediaItem(item: MediaItem): MediaItem? {
         if (item.localConfiguration != null) return item
         val id = item.mediaId
@@ -2243,17 +2356,19 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             )
             .build()
 
-    private fun browsableNode(id: String, title: String): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(id)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setIsBrowsable(true)
-                    .setIsPlayable(false)
-                    .build()
-            )
-            .build()
+    private fun browsableNode(id: String, title: String, gridChildren: Boolean = false): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(title)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+        if (gridChildren) {
+            // Children of this node (e.g. albums) are shown as grid tiles in Android Auto
+            meta.setExtras(Bundle().apply {
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+            })
+        }
+        return MediaItem.Builder().setMediaId(id).setMediaMetadata(meta.build()).build()
+    }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaLibrarySession
@@ -2313,6 +2428,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     companion object {
         private const val NODE_ROOT = "radiodrive_root"
+        private const val NODE_RESUME = "radiodrive_resume"
+        /** Legacy MediaBrowserCompat root hint read by Android Auto to show the search button. */
+        private const val EXTRA_SEARCH_SUPPORTED = "android.media.browse.SEARCH_SUPPORTED"
         private const val NODE_RADIO = "radiodrive_radio"
         private const val NODE_AUDIOBOOKS = "radiodrive_audiobooks"
         private const val NODE_FOLDERS = "radiodrive_folders"
