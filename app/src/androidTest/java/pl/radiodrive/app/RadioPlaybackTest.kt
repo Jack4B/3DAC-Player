@@ -66,7 +66,18 @@ class RadioPlaybackTest {
             s.activeSource == PlaybackSource.RADIO && s.currentStation?.id == station.id && s.isPlaying
         }
         Log.i(TAG, "${station.name}: ${if (ok) "playing" else "NOT playing, error=${PlaybackEngineBridge.snapshot.value.errorMessage}"}")
-        return ok
+        if (!ok) return false
+        // "Playing" must also mean audio flows through the DSP sink: the playback clock has to advance.
+        val start = controllerPosition()
+        val flowing = waitFor(12_000) { controllerPosition() - start >= 2_000L }
+        Log.i(TAG, "${station.name}: audio ${if (flowing) "flowing" else "STALLED at ${controllerPosition()} ms"}")
+        return flowing
+    }
+
+    private fun controllerPosition(): Long {
+        var pos = 0L
+        instrumentation.runOnMainSync { pos = controller.currentPosition }
+        return pos
     }
 
     private fun setTimeshift(on: Boolean) = runBlocking {
