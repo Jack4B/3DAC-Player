@@ -172,6 +172,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var resolvedStations: List<RadioStation> = DefaultStations.list
     private var currentStation: RadioStation? = DefaultStations.list.first()
     private var usingBackupUrl = false
+    /**
+     * Stations whose custom ICY/ad-stripping source delivered nothing: they are then played
+     * through Media3's own HTTP + ICY stack (no pre-roll stripping, but they start).
+     */
+    private val plainHttpStationIds = mutableSetOf<String>()
+    private var radioStartWatchdog: Job? = null
+    /** How long a station may stay "connecting" before the next fallback kicks in. */
+    @androidx.annotation.VisibleForTesting
+    internal var radioStartTimeoutMs = 20_000L
     private var currentFolder: OfflineFolder? = null
     private var currentOfflineQueue: List<OfflineTrack> = emptyList()
     private var currentQueueTitle: String = ""
@@ -308,6 +317,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         hlsHttpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(12_000)
 
         val radioRenderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -1147,8 +1158,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     adOverrideActive = snap.adGuard.isSkippingAd
                 )
             }.distinctUntilChanged().collect { state ->
-                currentSessionButtons = SessionButtons.build(state)
-                mediaLibrarySession?.setMediaButtonPreferences(currentSessionButtons)
+                runCatching {
+                    currentSessionButtons = SessionButtons.build(state)
+                    mediaLibrarySession?.setMediaButtonPreferences(currentSessionButtons)
+                }.onFailure { android.util.Log.w(TAG, "Session buttons update failed", it) }
             }
         }
     }
@@ -1375,12 +1388,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             PlaybackEngineBridge.updateSnapshot {
                 it.copy(
                     isPlaying = isPlaying,
+                    // Audible radio is never "buffering", whatever order the pre-roll events arrived in.
+                    isBuffering = if (isPlaying) false else it.isBuffering,
                     errorMessage = if (isPlaying) null else it.errorMessage
                 )
             }
             if (isPlaying) {
                 reconnectAttempt = 0
                 reconnectJob?.cancel()
+                radioStartWatchdog?.cancel()
             }
         }
 
@@ -1388,7 +1404,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
             val buffering = playbackState == Player.STATE_BUFFERING
             if (playbackState == Player.STATE_READY) {
-                radioDsp.attachToSession(radioPlayer.audioSessionId)
+                radioStartWatchdog?.cancel()
+                runCatching { radioDsp.attachToSession(radioPlayer.audioSessionId) }
             }
             PlaybackEngineBridge.updateSnapshot {
                 it.copy(isBuffering = buffering || it.adGuard.isStrippingPreRoll)
@@ -1428,16 +1445,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
             val st = currentStation
             // Instant automatic failover to backup stream URL (e.g. RedCDN -> Revma)
+            android.util.Log.w(TAG, "Radio error on ${st?.name}: ${error.errorCodeName}", error)
             if (st != null && !usingBackupUrl && st.backupStreamUrl.isNotBlank()) {
                 usingBackupUrl = true
                 playStationUrl(st, st.backupStreamUrl)
                 return
             }
+            if (st != null && plainHttpStationIds.add(st.id)) {
+                usingBackupUrl = false
+                playStationUrl(st, st.streamUrl)
+                return
+            }
+            val cause = generateSequence(error as Throwable) { it.cause }.last()
+            val detail = cause.message?.take(80)?.let { ": $it" }.orEmpty()
             PlaybackEngineBridge.updateSnapshot {
                 it.copy(
                     isBuffering = false,
                     adGuard = it.adGuard.copy(isStrippingPreRoll = false),
-                    errorMessage = "Chwilowy brak zasięgu (${error.errorCodeName}). Ponawiam połączenie..."
+                    errorMessage = "Nie mogę połączyć ze stacją (${error.errorCodeName}$detail). Ponawiam połączenie..."
                 )
             }
             scheduleReconnect()
@@ -1694,22 +1719,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 MediaMetadata.Builder()
                     .setTitle(station.name)
                     .setArtist(station.subtitle)
-                    .setArtworkUri(artworkUri(station.faviconUrl))
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
                     .build()
             )
             .build()
 
-        val mediaSource = if (url.contains(".m3u8", ignoreCase = true)) {
-            HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
-        } else {
-            ProgressiveMediaSource.Factory(icyDataSourceFactory).createMediaSource(mediaItem)
+        val mediaSource = when {
+            url.contains(".m3u8", ignoreCase = true) ->
+                HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
+            // Media3's own HTTP stack also parses ICY titles (delivered via onMetadata).
+            station.id in plainHttpStationIds -> ProgressiveMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
+            else -> ProgressiveMediaSource.Factory(icyDataSourceFactory).createMediaSource(mediaItem)
         }
 
         radioPlayer.setMediaSource(mediaSource)
         radioPlayer.prepare()
         radioPlayer.play()
+        armRadioStartWatchdog(station)
 
         PlaybackEngineBridge.updateSnapshot { snap ->
             snap.copy(
@@ -1732,6 +1759,45 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             )
         }
         applyEffectiveDspForActiveSource()
+    }
+
+    /**
+     * A station that is still "connecting" after [radioStartTimeoutMs] never fails on its own
+     * (the stream just sends nothing usable), which left an endless spinner. Walk the fallbacks:
+     * backup URL, then Media3's plain HTTP stack, then a visible error instead of the spinner.
+     */
+    private fun armRadioStartWatchdog(station: RadioStation) {
+        radioStartWatchdog?.cancel()
+        radioStartWatchdog = serviceScope.launch {
+            delay(radioStartTimeoutMs)
+            val snap = PlaybackEngineBridge.snapshot.value
+            if (snap.activeSource != PlaybackSource.RADIO || currentStation?.id != station.id) return@launch
+            if (radioPlayer.isPlaying || radioPlayer.playbackState == Player.STATE_READY) return@launch
+            if (!radioPlayer.playWhenReady || isAdOverrideActive) return@launch
+            android.util.Log.w(TAG, "Radio start timeout on ${station.name} (backup=$usingBackupUrl, plain=${station.id in plainHttpStationIds})")
+            when {
+                !usingBackupUrl && station.backupStreamUrl.isNotBlank() -> {
+                    usingBackupUrl = true
+                    playStationUrl(station, station.backupStreamUrl)
+                }
+                plainHttpStationIds.add(station.id) -> {
+                    usingBackupUrl = false
+                    playStationUrl(station, station.streamUrl)
+                }
+                else -> {
+                    radioPlayer.stop()
+                    PlaybackEngineBridge.updateSnapshot {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            adGuard = it.adGuard.copy(isStrippingPreRoll = false),
+                            errorMessage = "${station.name} nie przesyła dźwięku. Sprawdź internet " +
+                                "(i czy 3DAC Player ma dostęp do danych w ustawieniach systemu) albo wybierz inną stację."
+                        )
+                    }
+                }
+            }
+        }
     }
 
     override fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int) {
@@ -3047,6 +3113,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     companion object {
+        private const val TAG = "RadioMediaService"
         private const val NODE_ROOT = "radiodrive_root"
         private const val NODE_RESUME = "radiodrive_resume"
         /** Legacy MediaBrowserCompat root hint read by Android Auto to show the search button. */

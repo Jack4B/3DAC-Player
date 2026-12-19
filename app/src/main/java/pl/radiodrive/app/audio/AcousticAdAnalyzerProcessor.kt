@@ -181,6 +181,10 @@ class AcousticAdAnalyzerProcessor(
 
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            // Must also report inactive: after a 16-bit stream, a float stream used to leave
+            // isActive() == true with a NOT_SET output, which Media3's audio pipeline rejects
+            // (IllegalStateException), so every following radio station failed to start.
+            inputFormat = AudioFormat.NOT_SET
             return AudioFormat.NOT_SET
         }
         inputFormat = inputAudioFormat

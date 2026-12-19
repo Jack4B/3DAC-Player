@@ -630,19 +630,24 @@ fun UnifiedPlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
+                        val playbackError = state.errorMessage?.takeIf { it.isNotBlank() && !state.isPlaying }
                         Text(
                             text = when {
                                 state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową (pre-roll)..."
                                 state.isBuffering -> "Buforowanie strumienia..."
+                                playbackError != null -> playbackError
                                 isBook && book != null -> "${book.author} · Opis i rozdziały"
                                 else -> state.liveSubtitle
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if ((isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)) {
-                                MaterialTheme.colorScheme.primary
-                            } else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                playbackError != null && !state.isBuffering -> MaterialTheme.colorScheme.error
+                                (isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null) ->
+                                    MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
+                            maxLines = if (playbackError != null) 3 else 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable(
                                 enabled = (isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)

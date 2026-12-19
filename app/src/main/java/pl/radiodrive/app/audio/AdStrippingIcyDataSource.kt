@@ -279,7 +279,7 @@ class AdStrippingIcyDataSource(
 
     companion object {
         private const val MAX_REDIRECTS = 6
-        private const val MAX_PREROLL_DRAIN_MS = 45_000L
+        private const val MAX_PREROLL_DRAIN_MS = 15_000L
 
         /**
          * Locates the first MPEG / AAC ADTS frame sync word (11 consecutive 1-bits: 0xFF followed by >= 0xE0)
