@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.net.toUri
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -56,7 +57,7 @@ class ArtworkProvider : ContentProvider() {
         fun uriFor(context: Context, artwork: String?): Uri? {
             if (artwork.isNullOrBlank()) return null
             if (artwork.startsWith("http://") || artwork.startsWith("https://") || artwork.startsWith("content://")) {
-                return Uri.parse(artwork)
+                return artwork.toUri()
             }
             val file = File(artwork.removePrefix("file://"))
             val dir = File(context.filesDir, DIR)

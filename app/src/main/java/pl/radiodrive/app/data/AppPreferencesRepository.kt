@@ -736,6 +736,16 @@ class AppPreferencesRepository(private val context: Context) {
         .map { it[listeningStatsKey].orEmpty() }
         .distinctUntilChanged()
 
+    private val alarmKey = stringPreferencesKey("alarm_v1")
+
+    val alarmFlow: Flow<pl.radiodrive.app.alarm.AlarmConfig> = context.radioDriveDataStore.data
+        .map { pl.radiodrive.app.alarm.AlarmConfig.decode(it[alarmKey]) }
+        .distinctUntilChanged()
+
+    suspend fun setAlarm(config: pl.radiodrive.app.alarm.AlarmConfig) {
+        context.radioDriveDataStore.edit { it[alarmKey] = config.encode() }
+    }
+
     private val radioHistoryKey = stringPreferencesKey("radio_history_v1")
 
     suspend fun loadRadioHistory(): String = context.radioDriveDataStore.data.first()[radioHistoryKey].orEmpty()

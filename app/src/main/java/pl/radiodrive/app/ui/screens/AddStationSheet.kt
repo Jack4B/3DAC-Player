@@ -38,6 +38,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,7 +78,7 @@ fun AddStationSheet(
     onAddManualStation: (name: String, code: String, url: String, isAdFree: Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var modeTab by remember { mutableStateOf(0) } // 0 = Radio Browser API, 1 = Manual URL
+    var modeTab by remember { mutableIntStateOf(0) } // 0 = Radio Browser API, 1 = Manual URL
 
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(DirectoryFilters.first()) }

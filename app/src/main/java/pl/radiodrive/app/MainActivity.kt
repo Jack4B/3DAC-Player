@@ -8,6 +8,7 @@ import pl.radiodrive.app.ui.screens.LocalPlaylists
 import pl.radiodrive.app.ui.screens.PlaylistActions
 import android.Manifest
 import android.content.Intent
+import androidx.core.net.toUri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -276,6 +277,8 @@ class MainActivity : ComponentActivity() {
             var pendingPlaylistExportId by rememberSaveable { mutableStateOf<String?>(null) }
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
+            var showAlarm by rememberSaveable { mutableStateOf(false) }
+            val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
             val playlistExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
             ) { uri ->
@@ -360,6 +363,27 @@ class MainActivity : ComponentActivity() {
                 LocalPlaylistActions provides playlistActions,
                 LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks }
             ) {
+            if (showAlarm) {
+                pl.radiodrive.app.ui.screens.AlarmSheet(
+                    config = alarmConfig,
+                    stations = state.stations,
+                    playlists = userPlaylists,
+                    exactAlarmsAllowed = pl.radiodrive.app.alarm.AlarmScheduler.canScheduleExact(this@MainActivity),
+                    onSave = viewModel::saveAlarm,
+                    onTestNow = viewModel::testAlarm,
+                    onOpenExactAlarmSettings = {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            runCatching {
+                                startActivity(
+                                    Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                        .setData("package:$packageName".toUri())
+                                )
+                            }
+                        }
+                    },
+                    onDismiss = { showAlarm = false }
+                )
+            }
             if (showListeningStats) {
                 val statsDetails by viewModel.listeningStatsDetails.collectAsStateWithLifecycle()
                 pl.radiodrive.app.ui.screens.StatsSheet(details = statsDetails, onDismiss = { showListeningStats = false })
@@ -673,6 +697,8 @@ class MainActivity : ComponentActivity() {
                             },
                             listeningStatsLabel = listeningStatsLabel,
                             onOpenListeningStats = { showListeningStats = true },
+                            alarmLabel = pl.radiodrive.app.ui.screens.alarmSummary(alarmConfig),
+                            onOpenAlarm = { showAlarm = true },
                             onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,

@@ -179,6 +179,8 @@ fun SettingsScreen(
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     listeningStatsLabel: String = "",
+    alarmLabel: String = "",
+    onOpenAlarm: () -> Unit = {},
     onOpenListeningStats: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
@@ -618,6 +620,11 @@ fun SettingsScreen(
                         SettingsSection.RADIO -> {
                             var keywordsDraft by remember(state.settings.adKeywords) { mutableStateOf(state.settings.adKeywords) }
                             var patronUrlDraft by remember(state.settings.patron357Url) { mutableStateOf(state.settings.patron357Url) }
+
+                            SettingsGroupCard("Budzik") {
+                                Text(alarmLabel.ifBlank { "Wyłączony" }, style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = onOpenAlarm) { Text("Ustaw budzik z radiem lub playlistą") }
+                            }
 
                             SettingsGroupCard("Silnik wycinania reklam (3 warstwy)") {
                                 SettingsSwitchRow(

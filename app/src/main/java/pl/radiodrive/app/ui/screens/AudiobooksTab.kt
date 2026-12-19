@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -292,7 +293,7 @@ fun AudiobookDetailSheet(
     val isThisBookPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
         state.currentAudiobook?.id == book.id
 
-    var detailTab by remember { mutableStateOf(0) } // 0 = Rozdziały, 1 = Znaczniki, 2 = Dźwięk (Voice FX)
+    var detailTab by remember { mutableIntStateOf(0) } // 0 = Rozdziały, 1 = Znaczniki, 2 = Dźwięk (Voice FX)
     var bookmarkNote by remember { mutableStateOf("") }
 
     val activeChapterIdx = if (isThisBookPlaying) state.currentChapterIndex else book.currentChapterIndex

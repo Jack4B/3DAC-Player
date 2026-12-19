@@ -38,7 +38,7 @@ class AudioDspAndHistoryTest {
     }
 
     @Test
-    fun recordRadioHistoryDeduplicatesIgnoresNoiseAndCapsAt50() {
+    fun recordRadioHistoryDeduplicatesIgnoresNoiseAndCapsAtMax() {
         PlaybackEngineBridge.recordRadioHistory("Radio 357", "Radio 357")
         PlaybackEngineBridge.recordRadioHistory("Radio 357", "AD")
         assertEquals(0, PlaybackEngineBridge.radioHistory.value.size)
@@ -47,12 +47,12 @@ class AudioDspAndHistoryTest {
         PlaybackEngineBridge.recordRadioHistory("Radio 357", "dawid podsiadło - małomiasteczkowy")
         assertEquals(1, PlaybackEngineBridge.radioHistory.value.size)
 
-        for (i in 1..60) {
+        for (i in 1..(pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES + 10)) {
             PlaybackEngineBridge.recordRadioHistory("Radio 357", "Artysta $i - Utwór $i")
         }
         val history = PlaybackEngineBridge.radioHistory.value
-        assertEquals(50, history.size)
-        assertEquals("Artysta 60 - Utwór 60", history.first().trackTitle)
+        assertEquals(pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES, history.size)
+        assertEquals("Artysta ${pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES + 10} - Utwór ${pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES + 10}", history.first().trackTitle)
     }
 
     @Test

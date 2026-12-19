@@ -109,6 +109,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -247,7 +248,7 @@ fun MainScreen(
     var bookSearchQuery by rememberSaveable { mutableStateOf("") }
     var bookFilter by rememberSaveable { mutableStateOf(state.settings.defaultAudiobookFilter) }
     var bookSortOrder by rememberSaveable { mutableStateOf(AudiobookSortOrder.RECENT) }
-    var radioFilterMode by rememberSaveable { mutableStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
+    var radioFilterMode by rememberSaveable { mutableIntStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
     var selectedCommuteMin by remember { mutableStateOf<Int?>(null) }
     var expandedFolderUri by remember { mutableStateOf<String?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }

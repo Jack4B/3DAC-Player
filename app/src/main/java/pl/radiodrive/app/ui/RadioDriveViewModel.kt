@@ -1273,6 +1273,32 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     /** Handles MEDIA_PLAY_FROM_SEARCH ("Ok Google, zagraj X w 3DAC Player") on the phone. */
     // ==================== USER PLAYLISTS ====================
 
+    val alarm: StateFlow<pl.radiodrive.app.alarm.AlarmConfig> = prefs.alarmFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.alarm.AlarmConfig())
+
+    fun saveAlarm(config: pl.radiodrive.app.alarm.AlarmConfig) {
+        viewModelScope.launch {
+            prefs.setAlarm(config)
+            pl.radiodrive.app.alarm.AlarmScheduler.apply(app, config)
+            _userFeedback.value = if (config.enabled) {
+                "Budzik: " + pl.radiodrive.app.ui.screens.alarmSummary(config)
+            } else {
+                "Budzik wyłączony."
+            }
+        }
+    }
+
+    /** Plays the alarm source right away (with fade-in) so the user can check volume and station. */
+    fun testAlarm() {
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(
+                app,
+                android.content.Intent(app, pl.radiodrive.app.audio.RadioMediaService::class.java)
+                    .setAction(pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_PLAY)
+            )
+        }
+    }
+
     val playlists: StateFlow<List<pl.radiodrive.app.data.UserPlaylist>> = prefs.playlistsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

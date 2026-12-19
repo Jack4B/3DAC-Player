@@ -64,6 +64,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -1067,7 +1068,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         )
                     }
                     // Smooth Crossfade envelope for Offline Music (disabled during Bit-Perfect Direct or active Sleep Fade!)
-                    val inSleepFade = PlaybackEngineBridge.snapshot.value.sleepTimerRemainingSec in 1..30
+                    val inSleepFade = PlaybackEngineBridge.snapshot.value.sleepTimerRemainingSec in 1..30 || alarmFadeActive
                     if (!inSleepFade && !currentSettings.bitPerfectDirect && src == PlaybackSource.OFFLINE &&
                         currentSettings.crossfadeSeconds > 0 && dur > 15_000L && localPlayer.isPlaying
                     ) {
@@ -2118,6 +2119,183 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    // ==================== WAKE-UP ALARM (Budzik) ====================
+
+    private var alarmJob: Job? = null
+    @Volatile private var alarmFadeActive = false
+    private var alarmRingtone: android.media.Ringtone? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_PLAY -> {
+                startAlarmForeground()
+                startAlarmPlayback()
+                return START_NOT_STICKY
+            }
+            pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_STOP -> {
+                stopAlarm(pausePlayback = true)
+                return START_NOT_STICKY
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun alarmNotification(text: String): android.app.Notification {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm?.createNotificationChannel(
+            android.app.NotificationChannel(ALARM_CHANNEL_ID, "Budzik", android.app.NotificationManager.IMPORTANCE_HIGH)
+        )
+        val stop = PendingIntent.getService(
+            this,
+            43,
+            Intent(this, RadioMediaService::class.java).setAction(pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val open = PendingIntent.getActivity(
+            this,
+            44,
+            Intent(this, pl.radiodrive.app.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return androidx.core.app.NotificationCompat.Builder(this, ALARM_CHANNEL_ID)
+            .setSmallIcon(pl.radiodrive.app.R.drawable.ic_widget_play)
+            .setContentTitle("Budzik 3DAC")
+            .setContentText(text)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .addAction(0, "Zatrzymaj", stop)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun startAlarmForeground() {
+        runCatching {
+            androidx.core.app.ServiceCompat.startForeground(
+                this,
+                ALARM_NOTIFICATION_ID,
+                alarmNotification("Dzień dobry! Włączam muzykę…"),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                } else 0
+            )
+        }
+    }
+
+    private fun setAllPlayersVolume(volume: Float) {
+        localPlayer.volume = volume
+        if (!isAdOverrideActive) radioPlayer.volume = volume else adFallbackPlayer.volume = volume
+    }
+
+    private fun isAnythingPlaying() = radioPlayer.isPlaying || localPlayer.isPlaying || adFallbackPlayer.isPlaying
+
+    /**
+     * Starts the configured alarm source with a gradual fade-in. If nothing is audible after 25 s
+     * (no network, station down) it falls back to the offline library, and finally to the system alarm sound.
+     */
+    private fun startAlarmPlayback() {
+        alarmJob?.cancel()
+        alarmJob = serviceScope.launch {
+            val config = app.preferencesRepository.alarmFlow.first()
+            withTimeoutOrNull(5_000L) { while (resolvedStations.isEmpty()) delay(100L) }
+            val fadeSec = config.fadeInSec
+            alarmFadeActive = fadeSec > 0
+            setAllPlayersVolume(if (fadeSec > 0) 0.05f else 1f)
+            when (config.source) {
+                pl.radiodrive.app.alarm.AlarmSource.LAST_STATION -> playLastStation()
+                pl.radiodrive.app.alarm.AlarmSource.STATION ->
+                    resolvedStations.firstOrNull { it.id == config.stationId }?.let { playStation(it) } ?: playLastStation()
+                pl.radiodrive.app.alarm.AlarmSource.PLAYLIST -> {
+                    val playlist = app.preferencesRepository.playlistsFlow.first().firstOrNull { it.id == config.playlistId }
+                    val folders = ensureMusicLibraryLoaded()
+                    val tracks = playlist?.let {
+                        pl.radiodrive.app.data.PlaylistCodec.resolve(it.entries, OfflineLibraryOrganizer.allTracks(folders))
+                    }.orEmpty()
+                    if (tracks.isNotEmpty()) playOfflineQueue(playlist?.name ?: "Budzik", tracks, 0) else playLastStation()
+                }
+                pl.radiodrive.app.alarm.AlarmSource.RESUME -> resumePlayback()
+            }
+            val started = withTimeoutOrNull(25_000L) {
+                while (!isAnythingPlaying()) delay(500L)
+                true
+            } ?: false
+            if (!started) {
+                val folders = ensureMusicLibraryLoaded()
+                val all = OfflineLibraryOrganizer.allTracks(folders)
+                if (all.isNotEmpty()) {
+                    playOfflineQueue("Budzik (offline)", all.shuffled().take(50), 0)
+                    withTimeoutOrNull(10_000L) { while (!isAnythingPlaying()) delay(500L) }
+                }
+                if (!isAnythingPlaying()) {
+                    playSystemAlarmSound()
+                    alarmFadeActive = false
+                    return@launch
+                }
+            }
+            // Media3 now shows the playback notification; drop the temporary alarm one.
+            androidx.core.app.NotificationManagerCompat.from(this@RadioMediaService).cancel(ALARM_NOTIFICATION_ID)
+            if (fadeSec > 0) {
+                val steps = fadeSec * 4
+                for (i in 1..steps) {
+                    if (!alarmFadeActive) break
+                    setAllPlayersVolume(0.05f + 0.95f * i / steps)
+                    delay(250L)
+                }
+            }
+            alarmFadeActive = false
+            setAllPlayersVolume(1f)
+        }
+    }
+
+    /** The UI normally fills the library cache; when the alarm cold-starts the process, read it from the DB. */
+    private suspend fun ensureMusicLibraryLoaded(): List<pl.radiodrive.app.model.OfflineFolder> {
+        PlaybackEngineBridge.cachedFolders.value.takeIf { it.isNotEmpty() }?.let { return it }
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                app.libraryIndexer.loadCachedMusic(app.preferencesRepository.folderUrisFlow.first())
+            }.getOrDefault(emptyList())
+        }
+        if (loaded.isNotEmpty() && PlaybackEngineBridge.cachedFolders.value.isEmpty()) {
+            PlaybackEngineBridge.updateCachedFolders(loaded)
+        }
+        return PlaybackEngineBridge.cachedFolders.value.ifEmpty { loaded }
+    }
+
+    private fun playSystemAlarmSound() {
+        val uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(this, android.media.RingtoneManager.TYPE_ALARM)
+            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+            ?: return
+        alarmRingtone?.stop()
+        alarmRingtone = android.media.RingtoneManager.getRingtone(this, uri)?.apply {
+            audioAttributes = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+            play()
+        }
+        getSystemService(android.app.NotificationManager::class.java)
+            ?.notify(ALARM_NOTIFICATION_ID, alarmNotification("Brak sieci i muzyki offline – dzwonek systemowy."))
+        serviceScope.launch {
+            delay(5 * 60_000L)
+            alarmRingtone?.stop()
+            alarmRingtone = null
+        }
+    }
+
+    private fun stopAlarm(pausePlayback: Boolean) {
+        alarmJob?.cancel()
+        alarmFadeActive = false
+        alarmRingtone?.stop()
+        alarmRingtone = null
+        setAllPlayersVolume(1f)
+        if (pausePlayback && isAnythingPlaying()) togglePlayPause()
+        androidx.core.app.NotificationManagerCompat.from(this).cancel(ALARM_NOTIFICATION_ID)
+        if (!isAnythingPlaying()) {
+            androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+    }
+
     override fun resumeLatestAudiobook() {
         serviceScope.launch {
             val current = currentAudiobook
@@ -2811,6 +2989,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         adCountdownJob?.cancel()
         sleepTimerJob?.cancel()
         sleepShakeListener.unregister()
+        alarmJob?.cancel()
+        alarmRingtone?.stop()
         reconnectJob?.cancel()
         progressJob?.cancel()
         serviceScope.cancel()
@@ -2837,5 +3017,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_SINGLES = "radiodrive_singles"
         private const val NODE_PLAYLISTS = "radiodrive_playlists"
         private const val NODE_BOOKMARKS = "radiodrive_bookmarks"
+        private const val ALARM_CHANNEL_ID = "alarm"
+        private const val ALARM_NOTIFICATION_ID = 4107
     }
 }

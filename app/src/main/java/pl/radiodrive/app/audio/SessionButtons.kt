@@ -1,6 +1,8 @@
 package pl.radiodrive.app.audio
 
 import android.os.Bundle
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommands
@@ -11,6 +13,7 @@ import kotlin.math.abs
  * Source-specific media buttons for the notification, lock screen and Android Auto:
  * audiobook −30 s / +30 s / speed / bookmark, music favorite / shuffle, radio skip-ad / favorite.
  */
+@OptIn(UnstableApi::class)
 object SessionButtons {
     const val BACK_30 = "pl.radiodrive.app.BACK_30"
     const val FWD_30 = "pl.radiodrive.app.FWD_30"
