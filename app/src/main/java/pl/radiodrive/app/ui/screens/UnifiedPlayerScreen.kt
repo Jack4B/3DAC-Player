@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,6 +72,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -187,7 +189,8 @@ fun UnifiedPlayerScreen(
     onAddBookmark: (String) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     onOpenBookOptions: (Audiobook) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onRadioGoLive: () -> Unit = {}
 ) {
     val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
@@ -392,6 +395,7 @@ fun UnifiedPlayerScreen(
                                 text = when {
                                     state.adGuard.isStrippingPreRoll -> "PRE-ROLL BLOKADA"
                                     state.adGuard.isSkippingAd -> "REKLAMA · ${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)}"
+                                    isRadio && state.radioBehindLiveMs > 0L -> "RADIO · −${TimeFormatters.formatTimestamp(state.radioBehindLiveMs)}"
                                     isRadio -> "RADIO NA ŻYWO"
                                     isMusic -> "MUZYKA OFFLINE"
                                     else -> "AUDIOBOOK"
@@ -900,6 +904,15 @@ fun UnifiedPlayerScreen(
                                     else MaterialTheme.colorScheme.primary
                                 )
                             }
+                        }
+                        if (state.radioBehindLiveMs >= 0L) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            RadioTimeshiftRow(
+                                behindMs = state.radioBehindLiveMs,
+                                maxBehindMs = state.radioTimeshiftMaxMs,
+                                onSeekDelta = onSeekDelta,
+                                onGoLive = onRadioGoLive
+                            )
                         }
                     } else {
                         val effectiveDur = if (state.durationMs > 0L) state.durationMs
@@ -1592,6 +1605,62 @@ private fun UnifiedSleepTimerSheet(
                     }
                 }
             Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+/** Radio timeshift controls: 30 s back, how far behind live (tap to go live), 30 s forward. */
+@Composable
+private fun RadioTimeshiftRow(
+    behindMs: Long,
+    maxBehindMs: Long,
+    onSeekDelta: (Long) -> Unit,
+    onGoLive: () -> Unit
+) {
+    val isLive = behindMs <= 0L
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilledTonalIconButton(
+            onClick = { onSeekDelta(-30_000L) },
+            enabled = maxBehindMs > behindMs + 5_000L,
+            modifier = Modifier.size(44.dp)
+        ) {
+            Icon(Icons.Rounded.Replay30, contentDescription = "Cofnij radio o 30 s")
+        }
+        Surface(
+            onClick = onGoLive,
+            enabled = !isLive,
+            shape = RoundedCornerShape(14.dp),
+            color = if (isLive) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (isLive) "Na żywo" else "−${TimeFormatters.formatTimestamp(behindMs)} · Wróć na żywo",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Bufor: ${TimeFormatters.formatTimestamp(maxBehindMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        FilledTonalIconButton(
+            onClick = { onSeekDelta(30_000L) },
+            enabled = !isLive,
+            modifier = Modifier.size(44.dp)
+        ) {
+            Icon(Icons.Rounded.Forward30, contentDescription = "Do przodu o 30 s")
         }
     }
 }

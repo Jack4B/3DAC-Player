@@ -23,7 +23,8 @@ data class ExtrasSettings(
     val podcastPrefs: Map<String, PodcastPrefs> = emptyMap(),
     val podcastLastSeenMs: Map<String, Long> = emptyMap(),
     val trueCrossfade: Boolean = false,
-    val autoEqByDevice: Map<String, String> = emptyMap()
+    val autoEqByDevice: Map<String, String> = emptyMap(),
+    val radioTimeshift: Boolean = false
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
@@ -44,6 +45,7 @@ data class ExtrasSettings(
         .put("podSeen", JSONObject().apply { podcastLastSeenMs.forEach { (k, v) -> put(k, v) } })
         .put("xfade", trueCrossfade)
         .put("autoEq", JSONObject().apply { autoEqByDevice.forEach { (k, v) -> put(k, v) } })
+        .put("tshift", radioTimeshift)
         .toString()
 
     companion object {
@@ -74,7 +76,8 @@ data class ExtrasSettings(
                     }.orEmpty(),
                     podcastLastSeenMs = seen?.keys()?.asSequence()?.associateWith { seen.optLong(it) }.orEmpty(),
                     trueCrossfade = o.optBoolean("xfade"),
-                    autoEqByDevice = eq?.keys()?.asSequence()?.associateWith { eq.optString(it) }.orEmpty()
+                    autoEqByDevice = eq?.keys()?.asSequence()?.associateWith { eq.optString(it) }.orEmpty(),
+                    radioTimeshift = o.optBoolean("tshift")
                 )
             }.getOrDefault(ExtrasSettings())
         }

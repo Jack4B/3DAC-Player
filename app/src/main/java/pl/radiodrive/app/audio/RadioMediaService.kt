@@ -43,6 +43,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.CommandButton
@@ -114,6 +115,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private val crossfadeTailProcessor = SonoraAudiophileProcessor()
     private lateinit var crossfadeTailPlayer: ExoPlayer
     private lateinit var trueCrossfade: TrueCrossfadeController
+    private var timeshiftRing: TimeshiftRing? = null
+    private var timeshiftRecorder: TimeshiftRecorder? = null
+    private val timeshiftCursor = TimeshiftCursor()
+    private var timeshiftMediaItem: MediaItem? = null
+    private var timeshiftSeq = 0
     private val radioAudiophileProcessor = SonoraAudiophileProcessor()
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -1099,6 +1105,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     if (src == PlaybackSource.OFFLINE) countTrackPlayIfDue()
                 }
                 if (tickCount % 120 == 0) flushListeningStats() // every ~30 s
+                if (src == PlaybackSource.RADIO && tickCount % 4 == 0) updateTimeshiftSnapshot()
                 if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
                     val pos = localPlayer.currentPosition.coerceAtLeast(0L)
                     val dur = localPlayer.duration.takeIf { it > 0L } ?: 0L
@@ -1853,16 +1860,28 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             )
             .build()
 
+        val oldRing = timeshiftRing
+        val oldRecorder = timeshiftRecorder
+        timeshiftRing = null
+        timeshiftRecorder = null
+        timeshiftMediaItem = null
+        val isHls = url.contains(".m3u8", ignoreCase = true)
+        val timeshiftSource = if (!isHls && station.id !in plainHttpStationIds && currentExtras.radioTimeshift) {
+            runCatching { startTimeshift(url, mediaItem) }
+                .onFailure { android.util.Log.w(TAG, "Timeshift unavailable, playing live", it) }
+                .getOrNull()
+        } else null
         val mediaSource = when {
-            url.contains(".m3u8", ignoreCase = true) ->
-                HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
+            isHls -> HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
             // Media3's own HTTP stack also parses ICY titles (delivered via onMetadata).
             station.id in plainHttpStationIds -> ProgressiveMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
+            timeshiftSource != null -> timeshiftSource
             else -> ProgressiveMediaSource.Factory(icyDataSourceFactory).createMediaSource(mediaItem)
         }
 
         radioPlayer.setMediaSource(mediaSource)
         radioPlayer.prepare()
+        releaseTimeshift(oldRing, oldRecorder)
         radioPlayer.play()
         armRadioStartWatchdog(station)
 
@@ -1890,6 +1909,105 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     /**
+     * Radio timeshift: a recorder thread keeps the live stream in a ring file and the player reads
+     * from that file, so it can lag behind live. ICY titles are queued in the ring and shown when
+     * playback reaches them.
+     */
+    private fun startTimeshift(url: String, mediaItem: MediaItem): MediaSource {
+        val dir = java.io.File(cacheDir, "radio_timeshift").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() } // leftovers from a killed process
+        val ring = TimeshiftRing(java.io.File(dir, "ring_${++timeshiftSeq}.bin"), TIMESHIFT_BYTES)
+        val upstream = AdStrippingIcyDataSource.Factory(
+            stripPreRoll = { currentSettings.adSkipEnabled },
+            listener = object : IcyStreamEventListener {
+                override fun onPreRollSkipState(isSkipping: Boolean, reason: String?, estimatedDurationMs: Long?) {
+                    mainHandler.post {
+                        if (timeshiftRing !== ring) return@post
+                        PlaybackEngineBridge.updateSnapshot { snap ->
+                            snap.copy(
+                                isBuffering = isSkipping || snap.isBuffering,
+                                adGuard = snap.adGuard.copy(
+                                    isStrippingPreRoll = isSkipping,
+                                    reason = if (isSkipping) reason else snap.adGuard.reason
+                                )
+                            )
+                        }
+                    }
+                }
+
+                override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {
+                    ring.markEvent {
+                        mainHandler.post {
+                            if (timeshiftRing !== ring) return@post
+                            handleIncomingRadioMetadata(rawTitle = streamTitle, rawArtist = null, rawIcyMetadata = rawMetadata)
+                        }
+                    }
+                }
+            }
+        )
+        val recorder = TimeshiftRecorder(upstream, android.net.Uri.parse(url), ring)
+        timeshiftCursor.startAt = 0L
+        timeshiftCursor.readPos = 0L
+        timeshiftRing = ring
+        timeshiftRecorder = recorder
+        timeshiftMediaItem = mediaItem
+        recorder.start()
+        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = 0L, radioTimeshiftMaxMs = 0L) }
+        return ProgressiveMediaSource.Factory(TimeshiftDataSource.Factory(ring, timeshiftCursor)).createMediaSource(mediaItem)
+    }
+
+    private fun releaseTimeshift(ring: TimeshiftRing?, recorder: TimeshiftRecorder?) {
+        recorder?.stop()
+        ring?.close()
+        if (timeshiftRing == null) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L) }
+        }
+    }
+
+    private fun stopTimeshift() {
+        val ring = timeshiftRing
+        val recorder = timeshiftRecorder
+        timeshiftRing = null
+        timeshiftRecorder = null
+        timeshiftMediaItem = null
+        releaseTimeshift(ring, recorder)
+    }
+
+    /** How far behind live the audible radio is: the lag of what was read plus what the player holds. */
+    private fun timeshiftBehindMs(ring: TimeshiftRing): Long =
+        ring.behindMsForPosition(timeshiftCursor.readPos) + radioPlayer.totalBufferedDuration.coerceAtLeast(0L)
+
+    private fun restartTimeshiftAt(ring: TimeshiftRing, position: Long, behindMs: Long) {
+        val item = timeshiftMediaItem ?: return
+        timeshiftCursor.startAt = position
+        timeshiftCursor.readPos = position
+        radioPlayer.setMediaSource(
+            ProgressiveMediaSource.Factory(TimeshiftDataSource.Factory(ring, timeshiftCursor)).createMediaSource(item)
+        )
+        radioPlayer.prepare()
+        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behindMs) }
+    }
+
+    private fun updateTimeshiftSnapshot() {
+        val ring = timeshiftRing ?: return
+        val behind = timeshiftBehindMs(ring)
+        PlaybackEngineBridge.updateSnapshot {
+            it.copy(
+                // A few seconds of player buffer still count as live.
+                radioBehindLiveMs = if (behind < TIMESHIFT_LIVE_SLACK_MS) 0L else behind,
+                radioTimeshiftMaxMs = ring.maxBehindMs()
+            )
+        }
+    }
+
+    override fun radioGoLive() {
+        val ring = timeshiftRing ?: return
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+        restartTimeshiftAt(ring, ring.writePos, 0L)
+        if (!radioPlayer.playWhenReady) radioPlayer.play()
+    }
+
+    /**
      * A station that is still "connecting" after [radioStartTimeoutMs] never fails on its own
      * (the stream just sends nothing usable), which left an endless spinner. Walk the fallbacks:
      * backup URL, then Media3's plain HTTP stack, then a visible error instead of the spinner.
@@ -1914,6 +2032,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
                 else -> {
                     radioPlayer.stop()
+                    stopTimeshift()
                     PlaybackEngineBridge.updateSnapshot {
                         it.copy(
                             isBuffering = false,
@@ -1950,6 +2069,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         reconnectJob?.cancel()
         stopAdOverrideInternal()
         radioPlayer.stop()
+        stopTimeshift()
         updateWifiLock(false)
         mediaLibrarySession?.player = localPlayer
 
@@ -2075,6 +2195,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         reconnectJob?.cancel()
         stopAdOverrideInternal()
         radioPlayer.stop()
+        stopTimeshift()
         updateWifiLock(false)
         mediaLibrarySession?.player = localPlayer
 
@@ -2251,6 +2372,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val target = (localPlayer.currentPosition + deltaMs).coerceIn(0L, dur)
             localPlayer.seekTo(target)
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+        } else if (src == PlaybackSource.RADIO) {
+            val ring = timeshiftRing ?: return
+            val target = (timeshiftBehindMs(ring) - deltaMs).coerceIn(0L, ring.maxBehindMs())
+            if (target < TIMESHIFT_LIVE_SLACK_MS) radioGoLive()
+            else restartTimeshiftAt(ring, ring.positionForBehindMs(target), target)
         }
     }
 
@@ -3299,6 +3425,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         radioPlayer.removeListener(radioPlayerListener)
         localPlayer.removeListener(localPlayerListener)
         radioPlayer.release()
+        stopTimeshift()
         trueCrossfade.release()
         localPlayer.release()
         adFallbackPlayer.release()
@@ -3307,6 +3434,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     companion object {
         private const val TAG = "RadioMediaService"
+        /** About 70 min of a 128 kbps stream, 27 min at 320 kbps. */
+        private const val TIMESHIFT_BYTES = 64L * 1024 * 1024
+        private const val TIMESHIFT_LIVE_SLACK_MS = 12_000L
         private const val NODE_ROOT = "radiodrive_root"
         private const val NODE_RESUME = "radiodrive_resume"
         /** Legacy MediaBrowserCompat root hint read by Android Auto to show the search button. */

@@ -183,6 +183,7 @@ fun SettingsScreen(
     onAutoBackupEnabledChange: (Boolean) -> Unit = {},
     onAutoBackupNow: () -> Unit = {},
     onTrueCrossfadeChange: (Boolean) -> Unit = {},
+    onRadioTimeshiftChange: (Boolean) -> Unit = {},
     listeningStatsLabel: String = "",
     alarmLabel: String = "",
     listenBrainz: pl.radiodrive.app.data.ListenBrainzState = pl.radiodrive.app.data.ListenBrainzState(),
@@ -641,6 +642,16 @@ fun SettingsScreen(
                             SettingsGroupCard("Budzik") {
                                 Text(alarmLabel.ifBlank { "Wyłączony" }, style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = onOpenAlarm) { Text("Ustaw budzik z radiem lub playlistą") }
+                            }
+
+                            SettingsGroupCard("Cofanie radia") {
+                                SettingsSwitchRow(
+                                    title = "Cofanie radia (timeshift)",
+                                    subtitle = "Ostatnie kilkadziesiąt minut stacji zapisuje się w pamięci telefonu. Możesz cofnąć o 30 s, " +
+                                        "wstrzymać i wrócić bez straty, a potem przejść „Na żywo”. Nie działa dla strumieni HLS.",
+                                    checked = extras.radioTimeshift,
+                                    onCheckedChange = onRadioTimeshiftChange
+                                )
                             }
 
                             SettingsGroupCard("Silnik wycinania reklam (3 warstwy)") {

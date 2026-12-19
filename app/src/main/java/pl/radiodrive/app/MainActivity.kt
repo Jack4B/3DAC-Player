@@ -688,7 +688,8 @@ class MainActivity : ComponentActivity() {
                             onAddBookmark = viewModel::addBookmarkAtCurrentPosition,
                             onDeleteBookmark = viewModel::deleteAudiobookBookmark,
                             onOpenBookOptions = { book -> optionsAudiobookId = book.id },
-                            onOpenSettings = openSettings
+                            onOpenSettings = openSettings,
+                            onRadioGoLive = viewModel::radioGoLive
                         )
                     }
 
@@ -729,6 +730,7 @@ class MainActivity : ComponentActivity() {
                             onSleepShakeExtendChange = viewModel::setSleepShakeExtend,
                             onCrossfadeSecondsChange = viewModel::setCrossfadeSeconds,
                             onTrueCrossfadeChange = viewModel::setTrueCrossfade,
+                            onRadioTimeshiftChange = viewModel::setRadioTimeshift,
                             onSelectEqPreset = viewModel::applyEqPreset,
                             onCycleRepeatMode = viewModel::cycleRepeatMode,
                             onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },

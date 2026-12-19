@@ -226,6 +226,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setRadioTimeshift(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(radioTimeshift = enabled) } }
+    }
+
     fun setDailyGoal(minutes: Int) {
         viewModelScope.launch { prefs.updateExtras { it.copy(dailyGoalMin = minutes.coerceIn(0, 600)) } }
     }
@@ -532,6 +536,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             abLoopEndMs = snap.abLoopEndMs,
             activeDeviceProfileLabel = snap.activeDeviceProfileLabel,
             activeDeviceKey = snap.activeDeviceKey,
+            radioBehindLiveMs = snap.radioBehindLiveMs,
+            radioTimeshiftMaxMs = snap.radioTimeshiftMaxMs,
             activeVehicleSpeedKmh = snap.activeVehicleSpeedKmh,
             roadSubBassBoostDb = snap.roadSubBassBoostDb,
             roadVocalBoostDb = snap.roadVocalBoostDb,
@@ -985,6 +991,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun setAudiobookPlaybackSpeed(speed: Float) = ensureServiceCommand { it.setAudiobookPlaybackSpeed(speed) }
     fun setSleepTimerMinutes(minutes: Int) = ensureServiceCommand { it.setSleepTimerMinutes(minutes) }
     fun seekByDelta(deltaMs: Long) = ensureServiceCommand { it.seekByDelta(deltaMs) }
+
+    fun radioGoLive() = ensureServiceCommand { it.radioGoLive() }
 
     fun addBookmarkAtCurrentPosition(note: String = "") {
         val snap = PlaybackEngineBridge.snapshot.value

@@ -41,6 +41,9 @@ data class ServicePlaybackSnapshot(
     val activeDeviceProfileLabel: String = "",
     /** Output device key ("BT:<name>", "USB:<name>", "WIRED", "SPEAKER"), used for per-device AutoEQ. */
     val activeDeviceKey: String = "SPEAKER",
+    /** Radio timeshift: how far behind live playback is (-1 when timeshift is off) and how far back it can go. */
+    val radioBehindLiveMs: Long = -1L,
+    val radioTimeshiftMaxMs: Long = 0L,
     val activeVehicleSpeedKmh: Float = 0f,
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,
@@ -67,6 +70,8 @@ interface ServiceCommandReceiver {
     fun setRepeatMode(mode: RepeatModeOption)
     fun setSleepTimerMinutes(minutes: Int)
     fun seekByDelta(deltaMs: Long)
+    /** Radio timeshift: jump back to the live edge. */
+    fun radioGoLive() {}
     fun togglePlayPause()
     /** Voice/Assistant search ("play X"): plays the best library match, or resumes on no match. */
     fun playFromSearch(query: String)
