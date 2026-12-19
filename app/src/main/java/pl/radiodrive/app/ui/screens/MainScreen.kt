@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -204,6 +207,12 @@ fun MainScreen(
     val listState = tabListStates.getValue(selectedTab)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
+    // The glass top bar overlays the list: its real height (status bar, cut-out, font scale) sets the
+    // list's top padding, so the first card's buttons never hide under it.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val listTopPadding = if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() } + 10.dp else statusBarTop + 84.dp
 
     LaunchedEffect(resolvedStartupTab) {
         if (!userManuallySwitchedTab) {
@@ -564,7 +573,7 @@ fun MainScreen(
                                 else Modifier.padding(horizontal = 16.dp)
                             ),
                         contentPadding = PaddingValues(
-                            top = if (isLandscape) 8.dp else 98.dp,
+                            top = if (isLandscape) 8.dp else listTopPadding,
                             bottom = when {
                                 isLandscape && showFloatingMiniPlayer -> 82.dp
                                 isLandscape -> 16.dp
@@ -1561,7 +1570,9 @@ fun MainScreen(
                     hazeState = hazeState,
                     onEnterCarMode = onEnterCarMode,
                     onOpenSettings = onOpenSettings,
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .onSizeChanged { topBarHeightPx = it.height }
                 )
 
                 // Live GPU Haze-blurred Bottom Stack (Floating Glass Mini-Player + Bottom Nav — Portrait)
