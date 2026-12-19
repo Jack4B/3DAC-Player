@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -1847,6 +1848,7 @@ internal fun TrackActionsMenu(
     tracksForPlaylist: List<OfflineTrack> = emptyList()
 ) {
     val playlistPicker = LocalPlaylistPicker.current
+    val tagEditor = LocalTagEditor.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (playlistPicker != null && tracksForPlaylist.isNotEmpty()) {
             DropdownMenuItem(
@@ -1867,6 +1869,14 @@ internal fun TrackActionsMenu(
                 text = { Text("Dodaj do kolejki") },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
                 onClick = { onDismiss(); onAddToQueue() }
+            )
+        }
+        val single = tracksForPlaylist.singleOrNull()
+        if (tagEditor != null && single != null && pl.radiodrive.app.data.TagEditor.isSupported(single.fileName)) {
+            DropdownMenuItem(
+                text = { Text("Edytuj tagi…") },
+                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                onClick = { onDismiss(); tagEditor(single) }
             )
         }
         if (onDelete != null) {

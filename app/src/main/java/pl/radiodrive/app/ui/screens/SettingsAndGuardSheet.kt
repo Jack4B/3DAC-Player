@@ -195,6 +195,7 @@ fun SettingsScreen(
     onFlushListenBrainz: () -> Unit = {},
     onOpenAlarm: () -> Unit = {},
     onOpenRecordings: () -> Unit = {},
+    onOpenLibraryAudit: () -> Unit = {},
     onOpenListeningStats: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
@@ -785,6 +786,16 @@ fun SettingsScreen(
 
                         // ==================== 4. LIBRARY, COVERS & CACHE ====================
                         SettingsSection.LIBRARY -> {
+                            SettingsGroupCard("Audyt biblioteki") {
+                                Text(
+                                    "Znajdzie duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i nagrania w niskiej jakości. " +
+                                        "Tagi poprawisz od razu w pliku (także z menu ⋮ przy każdym utworze).",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FilledTonalButton(onClick = onOpenLibraryAudit, shape = RoundedCornerShape(14.dp)) { Text("Sprawdź bibliotekę") }
+                            }
+
                             SettingsGroupCard("Statystyki biblioteki (SQLite Cache)") {
                                 Text(
                                     text = "Muzyka: $totalTracks utworów w ${state.offlineFolders.size} katalogach" +

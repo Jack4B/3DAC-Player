@@ -10,6 +10,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -228,6 +230,74 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setRadioTimeshift(enabled: Boolean) {
         viewModelScope.launch { prefs.updateExtras { it.copy(radioTimeshift = enabled) } }
+    }
+
+    // ---- Tag editor and library audit (3.0) ----
+
+    data class TagEditState(
+        val track: pl.radiodrive.app.model.OfflineTrack,
+        val tags: pl.radiodrive.app.data.TrackTags? = null,
+        val busy: Boolean = true,
+        val error: String? = null
+    )
+
+    private val _tagEdit = MutableStateFlow<TagEditState?>(null)
+    val tagEdit: StateFlow<TagEditState?> = _tagEdit.asStateFlow()
+
+    fun openTagEditor(track: pl.radiodrive.app.model.OfflineTrack) {
+        if (!pl.radiodrive.app.data.TagEditor.isSupported(track.fileName)) {
+            showFeedback("Tego formatu nie da się edytować.")
+            return
+        }
+        _tagEdit.value = TagEditState(track)
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { pl.radiodrive.app.data.TagEditor.read(getApplication(), track.uriString.toUri(), track.fileName) }
+            _tagEdit.update { st ->
+                if (st?.track != track) st
+                else result.fold(
+                    { st.copy(tags = it, busy = false) },
+                    { st.copy(tags = pl.radiodrive.app.data.TrackTags(track.title, track.artist, track.album), busy = false, error = "Nie udało się odczytać tagów: ${it.message}") }
+                )
+            }
+        }
+    }
+
+    fun saveTags(tags: pl.radiodrive.app.data.TrackTags) {
+        val st = _tagEdit.value ?: return
+        _tagEdit.value = st.copy(busy = true, error = null)
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { pl.radiodrive.app.data.TagEditor.write(getApplication(), st.track.uriString.toUri(), st.track.fileName, tags) }
+            result.fold(
+                {
+                    _tagEdit.value = null
+                    showFeedback("Zapisano tagi: ${tags.title.ifBlank { st.track.fileName }}")
+                    refreshMusicLibrary()
+                },
+                { e -> _tagEdit.update { it?.copy(busy = false, error = "Nie udało się zapisać: ${e.message}") } }
+            )
+        }
+    }
+
+    fun closeTagEditor() {
+        _tagEdit.value = null
+    }
+
+    private val auditOpen = MutableStateFlow(false)
+    val libraryAuditOpen: StateFlow<Boolean> = auditOpen.asStateFlow()
+
+    /** The audit while its sheet is open; recomputed when the library changes (e.g. after a tag edit). */
+    val libraryAudit: StateFlow<pl.radiodrive.app.data.LibraryAuditReport?> by lazy {
+        combine(auditOpen, uiState.map { it.offlineFolders }.distinctUntilChanged()) { open, folders ->
+            if (open) pl.radiodrive.app.data.LibraryAudit.run(pl.radiodrive.app.data.OfflineLibraryOrganizer.allTracks(folders)) else null
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
+
+    fun runLibraryAudit() {
+        auditOpen.value = true
+    }
+
+    fun closeLibraryAudit() {
+        auditOpen.value = false
     }
 
     // ---- Salon mode (Tryb Salon) ----

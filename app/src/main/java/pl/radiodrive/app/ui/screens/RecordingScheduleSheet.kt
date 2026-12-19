@@ -29,6 +29,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,7 +57,7 @@ fun RecordingScheduleSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var stationId by remember { mutableStateOf(initialStationId?.takeIf { id -> stations.any { it.id == id } } ?: stations.firstOrNull()?.id) }
     var days by remember { mutableStateOf(emptySet<Int>()) }
-    var duration by remember { mutableStateOf(60) }
+    var duration by remember { mutableIntStateOf(60) }
     val time = rememberTimePickerState(initialHour = 10, initialMinute = 0, is24Hour = true)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {

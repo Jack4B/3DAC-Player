@@ -410,6 +410,7 @@ class MainActivity : ComponentActivity() {
                 LocalSmartPlaylists provides smartPlaylists,
                 LocalPlaylistActions provides playlistActions,
                 LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks },
+                pl.radiodrive.app.ui.screens.LocalTagEditor provides viewModel::openTagEditor,
                 pl.radiodrive.app.audio.LocalRadioRecording provides pl.radiodrive.app.audio.RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
             ) {
             if (showPodcasts) {
@@ -484,6 +485,36 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDismiss = { showAlarm = false }
+                )
+            }
+            val tagEdit by viewModel.tagEdit.collectAsStateWithLifecycle()
+            tagEdit?.let { st ->
+                pl.radiodrive.app.ui.screens.TagEditorSheet(
+                    track = st.track,
+                    tags = st.tags,
+                    busy = st.busy,
+                    error = st.error,
+                    onSave = viewModel::saveTags,
+                    onDismiss = viewModel::closeTagEditor
+                )
+            }
+            val auditReport by viewModel.libraryAudit.collectAsStateWithLifecycle()
+            val auditOpen by viewModel.libraryAuditOpen.collectAsStateWithLifecycle()
+            if (auditOpen) {
+                pl.radiodrive.app.ui.screens.LibraryAuditSheet(
+                    report = auditReport,
+                    onEditTags = viewModel::openTagEditor,
+                    onDeleteTrack = { pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(it) },
+                    onFixArtwork = { album ->
+                        val all = OfflineLibraryOrganizer.allTracks(state.offlineFolders)
+                        val first = album.tracks.first().uriString
+                        val group = OfflineLibraryOrganizer.groupByAlbums(all, pl.radiodrive.app.model.OfflineSortOrder.NAME_ASC)
+                            .flatMap { g -> listOf(g) + g.subGroups }
+                            .firstOrNull { g -> g.tracks.any { it.uriString == first } }
+                        if (group != null) optionsAlbumGroup = group
+                        else viewModel.showFeedback("Ten album nie ma tagu albumu: najpierw uzupełnij tagi.")
+                    },
+                    onDismiss = viewModel::closeLibraryAudit
                 )
             }
             if (showRecordings) {
@@ -838,6 +869,7 @@ class MainActivity : ComponentActivity() {
                             alarmLabel = pl.radiodrive.app.ui.screens.alarmSummary(alarmConfig),
                             onOpenAlarm = { showAlarm = true },
                             onOpenRecordings = { showRecordings = true },
+                            onOpenLibraryAudit = viewModel::runLibraryAudit,
                             listenBrainz = listenBrainzState,
                             onConnectListenBrainz = viewModel::connectListenBrainz,
                             onDisconnectListenBrainz = viewModel::disconnectListenBrainz,
