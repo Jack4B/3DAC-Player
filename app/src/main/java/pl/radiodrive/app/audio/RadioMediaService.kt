@@ -110,6 +110,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private val radioDsp = AudioDspController()
     private val localDsp = AudioDspController()
     private val audiophileProcessor = SonoraAudiophileProcessor()
+    /** Mirrors [audiophileProcessor] for the tail player of a true crossfade, so the fade-out sounds the same. */
+    private val crossfadeTailProcessor = SonoraAudiophileProcessor()
+    private lateinit var crossfadeTailPlayer: ExoPlayer
+    private lateinit var trueCrossfade: TrueCrossfadeController
     private val radioAudiophileProcessor = SonoraAudiophileProcessor()
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -388,6 +392,28 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(false)
             .build()
+
+        // Second local player for true crossfades: same DSP, no audio focus of its own.
+        val crossfadeRenderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                val delegate = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioProcessorChain(AudiophileAudioProcessorChain(crossfadeTailProcessor))
+                    .build()
+                return AudiophileHiResAudioSink(delegate, crossfadeTailProcessor)
+            }
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        crossfadeTailPlayer = ExoPlayer.Builder(this, crossfadeRenderersFactory)
+            .setAudioAttributes(audioAttributes, false)
+            .setHandleAudioBecomingNoisy(false)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        trueCrossfade = TrueCrossfadeController(localPlayer, crossfadeTailPlayer, mainHandler, audiophileProcessor, crossfadeTailProcessor)
 
         initWifiLock()
 
@@ -1102,7 +1128,19 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     }
                     // Smooth Crossfade envelope for Offline Music (disabled during Bit-Perfect Direct or active Sleep Fade!)
                     val inSleepFade = PlaybackEngineBridge.snapshot.value.sleepTimerRemainingSec in 1..30 || alarmFadeActive
-                    if (!inSleepFade && !currentSettings.bitPerfectDirect && src == PlaybackSource.OFFLINE &&
+                    // True crossfade (two players) replaces the volume envelope below when switched on.
+                    val trueXfadeOn = currentExtras.trueCrossfade && currentSettings.crossfadeSeconds > 0
+                    if (trueXfadeOn && !inSleepFade && !currentSettings.bitPerfectDirect && src == PlaybackSource.OFFLINE) {
+                        val thisTrack = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+                        val nextTrack = currentOfflineQueue.getOrNull(localPlayer.nextMediaItemIndex)
+                        val eligible = localPlayer.repeatMode != Player.REPEAT_MODE_ONE &&
+                            !GaplessPolicy.isContinuous(thisTrack, nextTrack) &&
+                            !pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(thisTrack)
+                        trueCrossfade.tick(currentSettings.crossfadeSeconds * 1000L, eligible)
+                    } else if (trueCrossfade.isFading) {
+                        trueCrossfade.cancel()
+                    }
+                    if (!trueXfadeOn && !inSleepFade && !currentSettings.bitPerfectDirect && src == PlaybackSource.OFFLINE &&
                         currentSettings.crossfadeSeconds > 0 && dur > 15_000L && localPlayer.isPlaying
                     ) {
                         val fadeMs = currentSettings.crossfadeSeconds * 1000L
@@ -1119,7 +1157,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         if (kotlin.math.abs(localPlayer.volume - targetVol) > 0.03f) {
                             localPlayer.volume = targetVol
                         }
-                    } else if (!inSleepFade && src == PlaybackSource.OFFLINE && localPlayer.volume < 0.99f) {
+                    } else if (!inSleepFade && src == PlaybackSource.OFFLINE && localPlayer.volume < 0.99f && !trueCrossfade.isFading) {
                         localPlayer.volume = 1f
                     }
                     if (src == PlaybackSource.AUDIOBOOK && tickCount % 6 == 0) {
@@ -1775,6 +1813,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     override fun playStation(station: RadioStation) {
         hasUserInitiatedPlayback = true
+        trueCrossfade.cancel()
         clearAbLoop()
         PlaybackEngineBridge.clearLiveSpectrum()
         usingBackupUrl = false
@@ -1896,6 +1935,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     override fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int, startPositionMs: Long) {
         hasUserInitiatedPlayback = true
+        trueCrossfade.cancel()
         clearAbLoop()
         if (tracks.isEmpty()) {
             PlaybackEngineBridge.updateSnapshot {
@@ -2018,6 +2058,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         applyAutoRewind: Boolean
     ) {
         hasUserInitiatedPlayback = true
+        trueCrossfade.cancel()
         clearAbLoop()
         if (audiobook.chapters.isEmpty()) {
             PlaybackEngineBridge.updateSnapshot {
@@ -3258,6 +3299,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         radioPlayer.removeListener(radioPlayerListener)
         localPlayer.removeListener(localPlayerListener)
         radioPlayer.release()
+        trueCrossfade.release()
         localPlayer.release()
         adFallbackPlayer.release()
         super.onDestroy()

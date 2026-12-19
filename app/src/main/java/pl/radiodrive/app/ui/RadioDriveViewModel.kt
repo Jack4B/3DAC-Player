@@ -219,6 +219,13 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         return out.toByteArray()
     }
 
+    fun setTrueCrossfade(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(trueCrossfade = enabled) }
+            if (enabled && uiState.value.settings.crossfadeSeconds == 0) prefs.setCrossfadeSeconds(6)
+        }
+    }
+
     fun setDailyGoal(minutes: Int) {
         viewModelScope.launch { prefs.updateExtras { it.copy(dailyGoalMin = minutes.coerceIn(0, 600)) } }
     }

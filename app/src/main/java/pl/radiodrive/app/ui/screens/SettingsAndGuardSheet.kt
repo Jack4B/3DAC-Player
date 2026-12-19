@@ -182,6 +182,7 @@ fun SettingsScreen(
     onPickAutoBackupFolder: () -> Unit = {},
     onAutoBackupEnabledChange: (Boolean) -> Unit = {},
     onAutoBackupNow: () -> Unit = {},
+    onTrueCrossfadeChange: (Boolean) -> Unit = {},
     listeningStatsLabel: String = "",
     alarmLabel: String = "",
     listenBrainz: pl.radiodrive.app.data.ListenBrainzState = pl.radiodrive.app.data.ListenBrainzState(),
@@ -622,6 +623,13 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
+                                SettingsSwitchRow(
+                                    title = "Prawdziwe przenikanie",
+                                    subtitle = "Następny utwór startuje, zanim poprzedni się skończy — oba grają naraz przez wybrany czas (jak w radiu). " +
+                                        "Bez przenikania zostają: płyty grane gapless, podcasty i powtarzanie jednego utworu.",
+                                    checked = extras.trueCrossfade,
+                                    onCheckedChange = onTrueCrossfadeChange
+                                )
                             }
                         }
 

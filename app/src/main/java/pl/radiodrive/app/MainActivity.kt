@@ -728,6 +728,7 @@ class MainActivity : ComponentActivity() {
                             onAutoParkingBookmarkChange = viewModel::setAutoParkingBookmarkEnabled,
                             onSleepShakeExtendChange = viewModel::setSleepShakeExtend,
                             onCrossfadeSecondsChange = viewModel::setCrossfadeSeconds,
+                            onTrueCrossfadeChange = viewModel::setTrueCrossfade,
                             onSelectEqPreset = viewModel::applyEqPreset,
                             onCycleRepeatMode = viewModel::cycleRepeatMode,
                             onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
