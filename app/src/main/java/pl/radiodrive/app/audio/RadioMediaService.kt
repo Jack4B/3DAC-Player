@@ -45,7 +45,11 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.metadata.icy.IcyInfo
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaSession
@@ -126,13 +130,17 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private fun saveAutoParkingSnapshotIfAudiobook() {
         if (!currentSettings.autoParkingBookmarkEnabled) return
-        val snap = PlaybackEngineBridge.snapshot.value
-        if (snap.activeSource != PlaybackSource.AUDIOBOOK) return
-        val book = currentAudiobook ?: return
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.AUDIOBOOK) return
         val now = System.currentTimeMillis()
         if (now - lastAutoParkingBookmarkMs < 60_000L) return
         lastAutoParkingBookmarkMs = now
+        addBookmarkAtCurrentPosition("Postój (Bluetooth)")
+    }
 
+    /** Adds a bookmark at the current audiobook position (notification / car button, parking). */
+    private fun addBookmarkAtCurrentPosition(note: String) {
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.AUDIOBOOK) return
+        val book = currentAudiobook ?: return
         val chIdx = localPlayer.currentMediaItemIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
         val posMs = localPlayer.currentPosition.coerceAtLeast(0L)
         val chTitle = book.chapters.getOrNull(chIdx)?.title ?: "Rozdział ${chIdx + 1}"
@@ -144,7 +152,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 chapterIndex = chIdx,
                 chapterTitle = chTitle,
                 positionMs = posMs,
-                note = "Postój (Bluetooth)"
+                note = note
             )
             val refreshed = app.libraryDatabase.loadAudiobooks(
                 app.preferencesRepository.audiobookFolderUrisFlow.first()
@@ -375,7 +383,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         mediaLibrarySession = MediaLibrarySession.Builder(this, radioPlayer, libraryCallback)
             .setSessionActivity(sessionActivity)
+            .setMediaButtonPreferences(currentSessionButtons)
             .build()
+        observeSessionButtons()
 
         audiophileProcessor.dspCore.onSpectrumFrame = { bands ->
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
@@ -1105,6 +1115,56 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     /** User playlists mirrored from DataStore for the Android Auto browse tree. */
     @Volatile
     private var cachedPlaylists: List<pl.radiodrive.app.data.UserPlaylist> = emptyList()
+
+    private var currentSessionButtons: List<CommandButton> =
+        SessionButtons.build(SessionButtons.State(PlaybackSource.RADIO))
+
+    /** Keeps the notification / Android Auto custom buttons in step with the source and favorites. */
+    private fun observeSessionButtons() {
+        serviceScope.launch {
+            combine(
+                PlaybackEngineBridge.snapshot,
+                app.preferencesRepository.settingsFlow
+            ) { snap, settings ->
+                SessionButtons.State(
+                    source = snap.activeSource,
+                    favorite = when (snap.activeSource) {
+                        PlaybackSource.RADIO -> snap.currentStation?.id?.let { it in settings.favoriteStationIds } ?: false
+                        PlaybackSource.OFFLINE -> snap.currentTrack?.uriString?.let { it in settings.favoriteTrackUris } ?: false
+                        PlaybackSource.AUDIOBOOK -> false
+                    },
+                    shuffle = settings.shuffleOffline,
+                    speed = if (snap.activeSource == PlaybackSource.AUDIOBOOK) snap.playbackSpeed else 1.0f,
+                    adOverrideActive = snap.adGuard.isSkippingAd
+                )
+            }.distinctUntilChanged().collect { state ->
+                currentSessionButtons = SessionButtons.build(state)
+                mediaLibrarySession?.setMediaButtonPreferences(currentSessionButtons)
+            }
+        }
+    }
+
+    private fun handleSessionButton(action: String) {
+        val snap = PlaybackEngineBridge.snapshot.value
+        when (action) {
+            SessionButtons.BACK_30 -> seekByDelta(-30_000L)
+            SessionButtons.FWD_30 -> seekByDelta(30_000L)
+            SessionButtons.SPEED -> setAudiobookPlaybackSpeed(SessionButtons.nextSpeed(currentAudiobookSpeed))
+            SessionButtons.BOOKMARK -> addBookmarkAtCurrentPosition("Zakładka z przycisku")
+            SessionButtons.SKIP_AD -> triggerManualAdSkip()
+            SessionButtons.FAV_TRACK -> snap.currentTrack?.uriString?.let { uri ->
+                app.applicationScope.launch { app.preferencesRepository.toggleFavoriteTrack(uri) }
+            }
+            SessionButtons.FAV_STATION -> (snap.currentStation ?: currentStation)?.id?.let { id ->
+                app.applicationScope.launch { app.preferencesRepository.toggleFavoriteStation(id) }
+            }
+            SessionButtons.SHUFFLE -> {
+                val enabled = !currentSettings.shuffleOffline
+                setShuffle(enabled)
+                app.applicationScope.launch { app.preferencesRepository.setShuffleOffline(enabled) }
+            }
+        }
+    }
 
     private fun observePlaylists() {
         serviceScope.launch {
@@ -2310,6 +2370,30 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     // ==================== ANDROID AUTO / MEDIA BROWSER TREE ====================
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    SessionButtons.withCustomCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
+                )
+                .setMediaButtonPreferences(currentSessionButtons)
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction !in SessionButtons.ALL_ACTIONS) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            handleSessionButton(customCommand.customAction)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
