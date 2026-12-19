@@ -42,4 +42,40 @@ class RadioAudioPipelineTest {
         pipeline.flush()
         assert(acoustic.isActive)
     }
+
+    @Test
+    fun oldRadioChainRejectedPcm16Stereo() {
+        // The 2.8.0 radio sink used setAudioProcessors(): Media3 appends silence skipping + Sonic
+        // after our DSP, and they reject its float output (the error seen on the phone).
+        val chain = androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioProcessorChain(
+            AcousticAdAnalyzerProcessor({ true }, {}), SonoraAudiophileProcessor()
+        )
+        val pipeline = AudioProcessingPipeline(ImmutableList.copyOf(chain.audioProcessors))
+        val r = runCatching { pipeline.configure(AudioProcessor.AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT)) }
+        assert(r.exceptionOrNull() is AudioProcessor.UnhandledAudioFormatException)
+    }
+
+    @Test
+    fun radioChainAcceptsEvery16BitDecoderOutput() {
+        val formats = listOf(
+            AudioProcessor.AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT),
+            AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT),
+            AudioProcessor.AudioFormat(22_050, 2, C.ENCODING_PCM_16BIT),
+            AudioProcessor.AudioFormat(22_050, 1, C.ENCODING_PCM_16BIT),
+            AudioProcessor.AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT)
+        )
+        // Float decoder output never reaches this chain: DefaultAudioSink sends high-resolution PCM
+        // through its float path, and AudiophileHiResAudioSink intercepts it before that.
+        val chain = AudiophileAudioProcessorChain(
+            SonoraAudiophileProcessor(),
+            listOf(AcousticAdAnalyzerProcessor({ true }, {}))
+        )
+        val pipeline = AudioProcessingPipeline(ImmutableList.copyOf(chain.audioProcessors))
+        for (f in formats) {
+            val out = pipeline.configure(f)
+            pipeline.flush()
+            assertEquals(f.sampleRate, out.sampleRate)
+            assertEquals(f.channelCount, out.channelCount)
+        }
+    }
 }

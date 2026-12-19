@@ -329,7 +329,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(false)
-                    .setAudioProcessors(arrayOf(acousticAnalyzer, radioAudiophileProcessor))
+                    // Not setAudioProcessors(): Media3 would append silence skipping + Sonic AFTER the
+                    // DSP, and they reject its float output ("Unhandled input format", no radio).
+                    .setAudioProcessorChain(
+                        AudiophileAudioProcessorChain(radioAudiophileProcessor, listOf(acousticAnalyzer))
+                    )
                     .build()
                 return AudiophileHiResAudioSink(delegate, radioAudiophileProcessor)
             }

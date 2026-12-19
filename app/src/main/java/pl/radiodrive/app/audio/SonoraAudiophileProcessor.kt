@@ -994,16 +994,16 @@ class SonoraAudiophileDspCore {
  */
 @OptIn(UnstableApi::class)
 class AudiophileAudioProcessorChain(
-    private val audiophileProcessor: SonoraAudiophileProcessor
+    private val audiophileProcessor: SonoraAudiophileProcessor,
+    /** 16-bit analysers that must see the decoder output first (e.g. the radio ad detector). */
+    leadingProcessors: List<AudioProcessor> = emptyList()
 ) : AudioProcessorChain {
 
     private val silenceSkipping = SilenceSkippingAudioProcessor()
     private val sonic = SonicAudioProcessor()
-    private val allProcessors: Array<AudioProcessor> = arrayOf(
-        silenceSkipping,
-        sonic,
-        audiophileProcessor
-    )
+    // The DSP may output float, so it must stay last: silence skipping and Sonic only take 16-bit PCM.
+    private val allProcessors: Array<AudioProcessor> =
+        (leadingProcessors + listOf(silenceSkipping, sonic, audiophileProcessor)).toTypedArray()
 
     override fun getAudioProcessors(): Array<AudioProcessor> = allProcessors
 
