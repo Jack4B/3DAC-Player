@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
@@ -129,6 +130,7 @@ fun MainScreen(
     onQuickBookmark: () -> Unit,
     onClearRadioHistory: () -> Unit,
     onOpenPodcasts: () -> Unit = {},
+    onOpenGlobalSearch: () -> Unit = {},
     podcastCount: Int = 0,
     onSaveHistoryEntryToRadar: (RadioHistoryEntry) -> Unit,
     onRemoveSavedRadioTrack: (String) -> Unit,
@@ -597,11 +599,16 @@ fun MainScreen(
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    Text(
-                                        text = topSubtitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = topSubtitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        IconButton(onClick = onOpenGlobalSearch) {
+                                            Icon(Icons.Rounded.Search, contentDescription = "Szukaj wszędzie")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1570,6 +1577,7 @@ fun MainScreen(
                     hazeState = hazeState,
                     onEnterCarMode = onEnterCarMode,
                     onOpenSettings = onOpenSettings,
+                    onOpenSearch = onOpenGlobalSearch,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .onSizeChanged { topBarHeightPx = it.height }

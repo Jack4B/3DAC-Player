@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
@@ -551,7 +552,8 @@ internal fun CleanAppTopBar(
     hazeState: HazeState,
     onEnterCarMode: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSearch: (() -> Unit)? = null
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Row(
@@ -581,6 +583,19 @@ internal fun CleanAppTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onOpenSearch != null) {
+                Surface(
+                    onClick = onOpenSearch,
+                    shape = CircleShape,
+                    color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Szukaj wszędzie", modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
             Surface(
                 onClick = onEnterCarMode,
                 shape = RoundedCornerShape(14.dp),

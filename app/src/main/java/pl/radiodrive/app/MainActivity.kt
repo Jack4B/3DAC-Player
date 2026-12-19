@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showPodcasts by rememberSaveable { mutableStateOf(false) }
+            var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
             val podcastSubs by viewModel.podcasts.collectAsStateWithLifecycle()
             val radioRecording by viewModel.radioRecording.collectAsStateWithLifecycle()
             val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
@@ -402,6 +403,32 @@ class MainActivity : ComponentActivity() {
                     extras = extrasState
                 )
             }
+            if (showGlobalSearch) {
+                val globalQuery by viewModel.globalQuery.collectAsStateWithLifecycle()
+                val globalResults by viewModel.globalResults.collectAsStateWithLifecycle()
+                val searchActions = pl.radiodrive.app.ui.screens.GlobalSearchActions(
+                    playStation = viewModel::playStation,
+                    openGroup = openAlbumDetail,
+                    playTrack = { track ->
+                        val folderTracks = state.offlineFolders.firstOrNull { it.uriString == track.folderUriString }?.tracks.orEmpty()
+                        val queue = folderTracks.ifEmpty { listOf(track) }
+                        val idx = queue.indexOfFirst { it.uriString == track.uriString }.coerceAtLeast(0)
+                        viewModel.playOfflineQueue(track.album.ifBlank { track.folderName }, queue, idx)
+                    },
+                    openAudiobook = openAudiobookDetail,
+                    playBookmark = viewModel::playBookmark,
+                    playPlaylist = { viewModel.playPlaylist(it) },
+                    openPodcast = { sub -> viewModel.openPodcast(sub); showPodcasts = true },
+                    playEpisode = viewModel::playPodcastEpisode
+                )
+                pl.radiodrive.app.ui.screens.GlobalSearchSheet(
+                    query = globalQuery,
+                    results = globalResults,
+                    onQueryChange = viewModel::setGlobalQuery,
+                    actions = searchActions,
+                    onDismiss = { showGlobalSearch = false }
+                )
+            }
             if (showAlarm) {
                 pl.radiodrive.app.ui.screens.AlarmSheet(
                     config = alarmConfig,
@@ -462,6 +489,10 @@ class MainActivity : ComponentActivity() {
                         onQuickBookmark = { viewModel.addBookmarkAtCurrentPosition("Szybka zakładka") },
                         onClearRadioHistory = viewModel::clearRadioHistory,
                         onOpenPodcasts = { showPodcasts = true },
+                        onOpenGlobalSearch = {
+                            viewModel.prepareGlobalSearch()
+                            showGlobalSearch = true
+                        },
                         podcastCount = podcastSubs.size,
                         onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
                         onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,

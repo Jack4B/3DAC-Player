@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -1550,6 +1551,54 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun findPlaylist(id: String) =
         playlists.value.firstOrNull { it.id == id } ?: smartPlaylists.value.firstOrNull { it.id == id }
+
+    // ---------- global search ----------
+
+    private val _globalQuery = MutableStateFlow("")
+    val globalQuery: StateFlow<String> = _globalQuery.asStateFlow()
+    private val _searchPodcastFeeds = MutableStateFlow<List<pl.radiodrive.app.data.PodcastFeed>>(emptyList())
+
+    fun setGlobalQuery(query: String) {
+        _globalQuery.value = query.take(120)
+    }
+
+    /** Loads cached podcast episodes from disk, so the search can match episode titles. */
+    fun prepareGlobalSearch() {
+        viewModelScope.launch {
+            val subs = podcasts.value.ifEmpty { prefs.podcastsFlow.first() }
+            _searchPodcastFeeds.value = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                subs.map { sub ->
+                    pl.radiodrive.app.data.PodcastStore.loadFeed(app, sub.feedUrl)
+                        ?.let { it.copy(subscription = sub) }
+                        ?: pl.radiodrive.app.data.PodcastFeed(sub, emptyList())
+                }
+            }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    val globalResults: StateFlow<pl.radiodrive.app.data.GlobalSearchResults> = combine(
+        _globalQuery.debounce(180),
+        uiState.map { Triple(it.stations, it.audiobooks, it.offlineFolders) }.distinctUntilChanged(),
+        combine(playlists, smartPlaylists) { u, sm -> sm + u },
+        _searchPodcastFeeds
+    ) { query, (stations, books, folders), allPlaylists, feeds ->
+        kotlinx.coroutines.withContext(Dispatchers.Default) {
+            pl.radiodrive.app.data.GlobalSearch.search(
+                query,
+                pl.radiodrive.app.data.GlobalSearchInput(
+                    stations = stations,
+                    tracks = OfflineLibraryOrganizer.allTracks(folders),
+                    audiobooks = books,
+                    playlists = allPlaylists,
+                    podcasts = feeds
+                )
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.data.GlobalSearchResults())
+
+    fun playBookmark(book: Audiobook, bookmark: pl.radiodrive.app.model.AudiobookBookmark) =
+        playAudiobook(book, bookmark.chapterIndex, bookmark.positionMs, applyAutoRewind = false)
 
     private fun libraryTracks(): List<OfflineTrack> = OfflineLibraryOrganizer.allTracks(_offlineFolders.value)
     fun libraryTracksSnapshot(): List<OfflineTrack> = libraryTracks()
