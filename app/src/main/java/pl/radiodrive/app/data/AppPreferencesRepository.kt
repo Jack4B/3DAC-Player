@@ -95,6 +95,7 @@ class AppPreferencesRepository(private val context: Context) {
         val CAR_MODE_KEEP_SCREEN_ON = booleanPreferencesKey("car_mode_keep_screen_on")
         val CAR_NIGHT_DIMMER = booleanPreferencesKey("car_night_dimmer")
         val AUTO_PARKING_BOOKMARK = booleanPreferencesKey("auto_parking_bookmark_enabled")
+        val SLEEP_SHAKE_EXTEND = booleanPreferencesKey("sleep_shake_extend")
         val CAR_TILES_SERIALIZED = stringPreferencesKey("car_tiles_serialized")
         val SAVED_RADIO_TRACKS = stringSetPreferencesKey("saved_radio_tracks_v1")
         val BLUETOOTH_AUTO_PLAY = booleanPreferencesKey("bluetooth_auto_play")
@@ -182,6 +183,7 @@ class AppPreferencesRepository(private val context: Context) {
             carModeKeepScreenOn = prefs[Keys.CAR_MODE_KEEP_SCREEN_ON] ?: true,
             carNightDimmer = prefs[Keys.CAR_NIGHT_DIMMER] ?: false,
             autoParkingBookmarkEnabled = prefs[Keys.AUTO_PARKING_BOOKMARK] ?: true,
+            sleepShakeExtend = prefs[Keys.SLEEP_SHAKE_EXTEND] ?: true,
             carTiles = prefs[Keys.CAR_TILES_SERIALIZED]?.let { CarTileItem.parseList(it) } ?: emptyList(),
             bluetoothAutoPlay = prefs[Keys.BLUETOOTH_AUTO_PLAY] ?: false,
             shuffleOffline = prefs[Keys.SHUFFLE_OFFLINE] ?: false,
@@ -392,6 +394,10 @@ class AppPreferencesRepository(private val context: Context) {
 
     suspend fun setLimiterEnabled(enabled: Boolean) {
         context.radioDriveDataStore.edit { it[Keys.LIMITER_ENABLED] = enabled }
+    }
+
+    suspend fun setSleepShakeExtend(enabled: Boolean) {
+        context.radioDriveDataStore.edit { it[Keys.SLEEP_SHAKE_EXTEND] = enabled }
     }
 
     suspend fun setAutoParkingBookmarkEnabled(enabled: Boolean) {

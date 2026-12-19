@@ -618,6 +618,7 @@ class MainActivity : ComponentActivity() {
                             onCarCompressorChange = viewModel::setCarCompressorEnabled,
                             onLimiterChange = viewModel::setLimiterEnabled,
                             onAutoParkingBookmarkChange = viewModel::setAutoParkingBookmarkEnabled,
+                            onSleepShakeExtendChange = viewModel::setSleepShakeExtend,
                             onCrossfadeSecondsChange = viewModel::setCrossfadeSeconds,
                             onSelectEqPreset = viewModel::applyEqPreset,
                             onCycleRepeatMode = viewModel::cycleRepeatMode,

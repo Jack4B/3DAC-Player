@@ -143,6 +143,7 @@ fun SettingsScreen(
     onCarCompressorChange: (Boolean) -> Unit = {},
     onLimiterChange: (Boolean) -> Unit = {},
     onAutoParkingBookmarkChange: (Boolean) -> Unit = {},
+    onSleepShakeExtendChange: (Boolean) -> Unit = {},
     onCrossfadeSecondsChange: (Int) -> Unit,
     onSelectEqPreset: (EqPreset) -> Unit,
     onCycleRepeatMode: () -> Unit,
@@ -932,6 +933,12 @@ fun SettingsScreen(
                                     subtitle = "Gdy wyłączysz silnik i rozłączy się Bluetooth, 3DAC Player automatycznie zapisze zakładkę „Postój (Bluetooth)” w audiobooku.",
                                     checked = state.settings.autoParkingBookmarkEnabled,
                                     onCheckedChange = onAutoParkingBookmarkChange
+                                )
+                                SettingsSwitchRow(
+                                    title = "Potrząśnij, aby przedłużyć minutnik snu",
+                                    subtitle = "W ostatniej minucie minutnika potrząśnij telefonem – odliczanie wydłuży się o 10 minut, a głośność wróci do normy.",
+                                    checked = state.settings.sleepShakeExtend,
+                                    onCheckedChange = onSleepShakeExtendChange
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 SettingsSwitchRow(

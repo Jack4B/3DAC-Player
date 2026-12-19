@@ -470,6 +470,7 @@ data class AppSettings(
     val carModeKeepScreenOn: Boolean = true,
     val carNightDimmer: Boolean = false,
     val autoParkingBookmarkEnabled: Boolean = true,
+    val sleepShakeExtend: Boolean = true,
     val carTiles: List<CarTileItem> = emptyList(),
     val bluetoothAutoPlay: Boolean = false,
     val shuffleOffline: Boolean = false,

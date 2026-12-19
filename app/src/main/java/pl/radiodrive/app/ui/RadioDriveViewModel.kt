@@ -975,6 +975,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun setAutoSourceEqEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAutoSourceEqEnabled(enabled) } }
     fun setCarCompressorEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setCarCompressorEnabled(enabled) } }
     fun setLimiterEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setLimiterEnabled(enabled) } }
+    fun setSleepShakeExtend(enabled: Boolean) { viewModelScope.launch { prefs.setSleepShakeExtend(enabled) } }
     fun setAutoParkingBookmarkEnabled(enabled: Boolean) { viewModelScope.launch { prefs.setAutoParkingBookmarkEnabled(enabled) } }
     fun setCrossfadeSeconds(seconds: Int) { viewModelScope.launch { prefs.setCrossfadeSeconds(seconds) } }
     fun applyEqPreset(preset: EqPreset) { viewModelScope.launch { prefs.applyEqPreset(preset) } }

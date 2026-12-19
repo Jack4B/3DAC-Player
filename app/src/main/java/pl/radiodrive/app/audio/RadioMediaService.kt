@@ -188,6 +188,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var isAdOverrideActive = false
     private var isManualAdOverride = false
     private var sleepAtEndOfChapter = false
+    @Volatile private var sleepExtendRequested = false
+    private val sleepShakeListener by lazy {
+        pl.radiodrive.app.system.ShakeListener(this) { sleepExtendRequested = true }
+    }
     private var lastPersistedBookPosMs = -1L
     private var lastPersistedBookChapter = -1
     private var lastPersistedSessionKey: String = ""
@@ -1935,6 +1939,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     override fun setSleepTimerMinutes(minutes: Int) {
         sleepTimerJob?.cancel()
+        sleepShakeListener.unregister()
+        sleepExtendRequested = false
         sleepAtEndOfChapter = false
         // Always restore full volume if cancelling/changing an active fade-out
         localPlayer.volume = 1f
@@ -1954,6 +1960,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             var remaining = minutes * 60
             val fadeWindowSec = 30
             while (remaining > 0 && isActive) {
+                // Last minute: a shake adds 10 minutes and cancels the fade-out.
+                if (remaining <= 60 && currentSettings.sleepShakeExtend) sleepShakeListener.register()
+                if (sleepExtendRequested) {
+                    sleepExtendRequested = false
+                    sleepShakeListener.unregister()
+                    remaining += 10 * 60
+                    localPlayer.volume = 1f
+                    if (!isAdOverrideActive) radioPlayer.volume = 1f else adFallbackPlayer.volume = 1f
+                }
                 PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = remaining) }
                 if (remaining <= fadeWindowSec) {
                     val vol = SmartLibraryEngine.computeSleepFadeVolume(remaining, fadeWindowSec)
@@ -1967,6 +1982,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 delay(1000L)
                 remaining--
             }
+            sleepShakeListener.unregister()
             if (isActive) {
                 PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
                 val src = PlaybackEngineBridge.snapshot.value.activeSource
@@ -2765,6 +2781,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         localDsp.release()
         adCountdownJob?.cancel()
         sleepTimerJob?.cancel()
+        sleepShakeListener.unregister()
         reconnectJob?.cancel()
         progressJob?.cancel()
         serviceScope.cancel()
