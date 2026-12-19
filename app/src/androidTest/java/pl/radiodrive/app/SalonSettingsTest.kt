@@ -1,7 +1,6 @@
 package pl.radiodrive.app
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -18,7 +17,7 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 
-/** The Salon quick-tile shortcut opens Settings → Salon mode; switching it on shows the calibration wizard. */
+/** Settings → Salon mode opens; switching it on shows the calibration wizard, which can be cancelled. */
 @RunWith(AndroidJUnit4::class)
 class SalonSettingsTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -40,16 +39,12 @@ class SalonSettingsTest {
     @Test
     fun salonSectionOpensAndCalibrationStarts() {
         waitForText("Szukaj wszędzie")
-        // Same intent as the Salon quick tile, delivered to the running activity (singleTop).
-        compose.activityRule.scenario.onActivity { activity ->
-            activity.startActivity(
-                Intent(activity, MainActivity::class.java)
-                    .setAction(LaunchActions.SALON_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            )
-        }
-        waitForText("Włącz Tryb Salon")
         Thread.sleep(4_500) // let the startup intro finish
+        compose.waitForIdle()
+        compose.onAllNodes(hasContentDescription("Ustawienia")).onFirst().performClick()
+        waitForText("Tryb Salon")
+        compose.onAllNodes(hasText("Tryb Salon")).onFirst().performScrollTo().performClick()
+        waitForText("Włącz Tryb Salon")
         compose.waitForIdle()
         if (compose.onAllNodes(hasText("Kalibracja słuchawek")).fetchSemanticsNodes().isEmpty()) {
             compose.onAllNodes(isToggleable()).onFirst().performClick()
