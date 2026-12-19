@@ -1811,6 +1811,5 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         shizukuBridge.release()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
-        super.onCleared()
     }
 }
