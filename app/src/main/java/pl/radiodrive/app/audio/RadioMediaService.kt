@@ -1240,9 +1240,26 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var scrobbleStartedAtSec = 0L
     private var scrobbleSent = false
 
+    private var podcastProgressTick = 0
+
+    /** Podcast episodes remember where you stopped (every ~5 s) and are marked finished near the end. */
+    private fun savePodcastProgressIfDue(force: Boolean = false) {
+        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+        if (!pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) || track == null) return
+        if (!force && ++podcastProgressTick % 20 != 0) return
+        val pos = localPlayer.currentPosition.coerceAtLeast(0L)
+        val dur = localPlayer.duration.takeIf { it > 0L } ?: track.durationMs
+        val value = if (dur > 0L && dur - pos < 30_000L) pl.radiodrive.app.data.PodcastCodec.FINISHED else pos
+        app.applicationScope.launch { app.preferencesRepository.setPodcastProgress(track.uriString, value) }
+    }
+
     private fun countTrackPlayIfDue() {
         val mediaId = localPlayer.currentMediaItem?.mediaId ?: return
         val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+        if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) {
+            savePodcastProgressIfDue()
+            return
+        }
         if (mediaId != playCountMediaId) {
             playCountMediaId = mediaId
             playCountAudibleMs = 0L
@@ -1433,6 +1450,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
             updateWifiLock(false)
             if (!isPlaying) {
+                if (src == PlaybackSource.OFFLINE) savePodcastProgressIfDue(force = true)
                 PlaybackEngineBridge.clearLiveSpectrum()
                 if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
                 persistLastSessionSnapshot(force = true)
@@ -1721,7 +1739,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         playOfflineQueue(folder.displayName, folder.tracks, startTrackIndex)
     }
 
-    override fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int) {
+    override fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int, startPositionMs: Long) {
         hasUserInitiatedPlayback = true
         clearAbLoop()
         if (tracks.isEmpty()) {
@@ -1785,7 +1803,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         val items = tracks.map { track -> trackToMediaItem(track) }
 
-        localPlayer.setMediaItems(items, safeIndex, 0L)
+        localPlayer.setMediaItems(items, safeIndex, startPositionMs.coerceAtLeast(0L))
         localPlayer.prepare()
         localPlayer.play()
         persistLastSessionSnapshot(force = true)

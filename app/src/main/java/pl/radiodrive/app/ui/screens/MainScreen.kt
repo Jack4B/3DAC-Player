@@ -191,6 +191,8 @@ fun MainScreen(
     onOpenCurrentAlbum: (() -> Unit)?,
     onQuickBookmark: () -> Unit,
     onClearRadioHistory: () -> Unit,
+    onOpenPodcasts: () -> Unit = {},
+    podcastCount: Int = 0,
     onSaveHistoryEntryToRadar: (RadioHistoryEntry) -> Unit,
     onRemoveSavedRadioTrack: (String) -> Unit,
     onOpenLyricsForRawTitle: (String) -> Unit,
@@ -565,6 +567,14 @@ fun MainScreen(
                                         onPlayAlbum = { group -> onPlayQueue(group.title, group.tracks, 0) }
                                     )
                                 }
+                            }
+
+                            item(key = "ls_home_podcasts") {
+                                HomeSectionHeader(
+                                    title = if (podcastCount > 0) "Podcasty ($podcastCount)" else "Podcasty",
+                                    actionLabel = if (podcastCount > 0) "Otwórz" else "Dodaj podcast",
+                                    onAction = onOpenPodcasts
+                                )
                             }
 
                             if (state.radioHistory.isNotEmpty()) {

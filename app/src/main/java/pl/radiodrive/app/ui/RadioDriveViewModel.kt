@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -912,8 +913,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun playStation(station: RadioStation) = ensureServiceCommand { it.playStation(station) }
     fun playOfflineFolder(folder: OfflineFolder, trackIndex: Int = 0) =
         ensureServiceCommand { it.playOfflineFolder(folder, trackIndex) }
-    fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0) =
-        ensureServiceCommand { it.playOfflineQueue(queueTitle, tracks, startTrackIndex) }
+    fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0, startPositionMs: Long = 0L) =
+        ensureServiceCommand { it.playOfflineQueue(queueTitle, tracks, startTrackIndex, startPositionMs) }
 
     fun togglePlayPause() = ensureServiceCommand { it.togglePlayPause() }
     fun skipNext() = ensureServiceCommand { it.skipNext() }
@@ -1304,6 +1305,89 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun flushListenBrainz() = app.listenBrainz.flush()
+
+    // ==================== PODCASTS ====================
+
+    val podcasts: StateFlow<List<pl.radiodrive.app.data.PodcastSubscription>> = prefs.podcastsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val podcastProgress: StateFlow<Map<String, Long>> = prefs.podcastProgressFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    private val _podcastBrowse = MutableStateFlow(pl.radiodrive.app.ui.screens.PodcastBrowseState())
+    val podcastBrowse: StateFlow<pl.radiodrive.app.ui.screens.PodcastBrowseState> = _podcastBrowse.asStateFlow()
+    private var podcastJob: Job? = null
+
+    fun searchPodcasts(term: String) {
+        podcastJob?.cancel()
+        _podcastBrowse.update { it.copy(searching = true, message = null) }
+        podcastJob = viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.PodcastClient.search(term) }
+            }
+            _podcastBrowse.update {
+                it.copy(
+                    searching = false,
+                    searchResults = result.getOrDefault(emptyList()),
+                    message = when {
+                        result.isFailure -> "Brak połączenia z katalogiem podcastów."
+                        result.getOrNull().isNullOrEmpty() -> "Nic nie znaleziono."
+                        else -> null
+                    }
+                )
+            }
+        }
+    }
+
+    fun openPodcast(sub: pl.radiodrive.app.data.PodcastSubscription, subscribeOnSuccess: Boolean = false) {
+        podcastJob?.cancel()
+        _podcastBrowse.update { it.copy(loadingFeed = true, message = null) }
+        podcastJob = viewModelScope.launch {
+            val feed = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.PodcastClient.fetchFeed(sub.feedUrl) }.getOrNull()
+            }
+            if (feed == null) {
+                _podcastBrowse.update { it.copy(loadingFeed = false, message = "Nie udało się pobrać kanału RSS.") }
+                return@launch
+            }
+            // Keep a directory artwork/title when the feed itself has none.
+            val merged = feed.copy(
+                subscription = feed.subscription.copy(
+                    title = feed.subscription.title.ifBlank { sub.title },
+                    imageUrl = feed.subscription.imageUrl.ifBlank { sub.imageUrl }
+                )
+            )
+            _podcastBrowse.update { it.copy(loadingFeed = false, feed = merged) }
+            if (subscribeOnSuccess) subscribePodcast(merged.subscription)
+        }
+    }
+
+    fun addPodcastByUrl(url: String) = openPodcast(pl.radiodrive.app.data.PodcastSubscription(url.trim(), url.trim()), subscribeOnSuccess = true)
+
+    fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, loadingFeed = false) }
+
+    fun subscribePodcast(sub: pl.radiodrive.app.data.PodcastSubscription) {
+        viewModelScope.launch {
+            prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == sub.feedUrl } + sub }
+        }
+    }
+
+    fun unsubscribePodcast(feedUrl: String) {
+        viewModelScope.launch { prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == feedUrl } } }
+    }
+
+    fun markPodcastEpisodePlayed(audioUrl: String, played: Boolean) {
+        viewModelScope.launch {
+            prefs.setPodcastProgress(audioUrl, if (played) pl.radiodrive.app.data.PodcastCodec.FINISHED else 0L)
+        }
+    }
+
+    /** Queues the feed's episodes (newest first) and starts [index] where it was left off. */
+    fun playPodcastEpisode(feed: pl.radiodrive.app.data.PodcastFeed, index: Int) {
+        val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
+        val ep = feed.episodes.getOrNull(index) ?: return
+        val stored = podcastProgress.value[ep.audioUrl] ?: 0L
+        val start = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
+        playOfflineQueue(feed.subscription.title, tracks, index, start)
+    }
 
     val alarm: StateFlow<pl.radiodrive.app.alarm.AlarmConfig> = prefs.alarmFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.alarm.AlarmConfig())

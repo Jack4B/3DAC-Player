@@ -50,7 +50,7 @@ data class ServicePlaybackSnapshot(
 interface ServiceCommandReceiver {
     fun playStation(station: RadioStation)
     fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int = 0)
-    fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0)
+    fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0, startPositionMs: Long = 0L)
     fun jumpToQueueIndex(index: Int)
     /** Inserts tracks right after the current one ([playNext]) or at the end of the offline queue. */
     fun enqueueTracks(tracks: List<OfflineTrack>, playNext: Boolean)

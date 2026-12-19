@@ -278,6 +278,8 @@ class MainActivity : ComponentActivity() {
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
+            var showPodcasts by rememberSaveable { mutableStateOf(false) }
+            val podcastSubs by viewModel.podcasts.collectAsStateWithLifecycle()
             val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
             val listenBrainzState by viewModel.listenBrainz.collectAsStateWithLifecycle()
             val playlistExportLauncher = rememberLauncherForActivityResult(
@@ -364,6 +366,29 @@ class MainActivity : ComponentActivity() {
                 LocalPlaylistActions provides playlistActions,
                 LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks }
             ) {
+            if (showPodcasts) {
+                val podcastProgress by viewModel.podcastProgress.collectAsStateWithLifecycle()
+                val podcastBrowse by viewModel.podcastBrowse.collectAsStateWithLifecycle()
+                val podcastActions = remember(viewModel) {
+                    pl.radiodrive.app.ui.screens.PodcastActions(
+                        search = viewModel::searchPodcasts,
+                        addByUrl = viewModel::addPodcastByUrl,
+                        open = { viewModel.openPodcast(it) },
+                        closeFeed = viewModel::closePodcastFeed,
+                        subscribe = viewModel::subscribePodcast,
+                        unsubscribe = viewModel::unsubscribePodcast,
+                        play = viewModel::playPodcastEpisode,
+                        markPlayed = viewModel::markPodcastEpisodePlayed
+                    )
+                }
+                pl.radiodrive.app.ui.screens.PodcastsSheet(
+                    subscriptions = podcastSubs,
+                    progress = podcastProgress,
+                    browse = podcastBrowse,
+                    actions = podcastActions,
+                    onDismiss = { showPodcasts = false; viewModel.closePodcastFeed() }
+                )
+            }
             if (showAlarm) {
                 pl.radiodrive.app.ui.screens.AlarmSheet(
                     config = alarmConfig,
@@ -418,6 +443,8 @@ class MainActivity : ComponentActivity() {
                         onOpenCurrentAlbum = openCurrentAlbumAction,
                         onQuickBookmark = { viewModel.addBookmarkAtCurrentPosition("Szybka zakładka") },
                         onClearRadioHistory = viewModel::clearRadioHistory,
+                        onOpenPodcasts = { showPodcasts = true },
+                        podcastCount = podcastSubs.size,
                         onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
                         onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,
                         onOpenLyricsForRawTitle = viewModel::openLyricsForRawTitle,

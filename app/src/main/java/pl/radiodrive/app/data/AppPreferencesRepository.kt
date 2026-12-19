@@ -784,6 +784,33 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    private val podcastsKey = stringPreferencesKey("podcasts_v1")
+    private val podcastProgressKey = stringPreferencesKey("podcast_progress_v1")
+
+    val podcastsFlow: Flow<List<PodcastSubscription>> = context.radioDriveDataStore.data
+        .map { PodcastCodec.decodeSubs(it[podcastsKey].orEmpty()) }
+        .distinctUntilChanged()
+
+    val podcastProgressFlow: Flow<Map<String, Long>> = context.radioDriveDataStore.data
+        .map { PodcastCodec.decodeProgress(it[podcastProgressKey].orEmpty()) }
+        .distinctUntilChanged()
+
+    suspend fun updatePodcasts(transform: (List<PodcastSubscription>) -> List<PodcastSubscription>) {
+        context.radioDriveDataStore.edit { p ->
+            p[podcastsKey] = PodcastCodec.encodeSubs(transform(PodcastCodec.decodeSubs(p[podcastsKey].orEmpty())))
+        }
+    }
+
+    /** Episode position by audio url; [PodcastCodec.FINISHED] marks a played episode. */
+    suspend fun setPodcastProgress(audioUrl: String, positionMs: Long) {
+        context.radioDriveDataStore.edit { p ->
+            val map = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()).toMutableMap()
+            map.remove(audioUrl)
+            map[audioUrl] = positionMs
+            p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+        }
+    }
+
     private val alarmKey = stringPreferencesKey("alarm_v1")
 
     val alarmFlow: Flow<pl.radiodrive.app.alarm.AlarmConfig> = context.radioDriveDataStore.data
