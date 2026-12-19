@@ -23,6 +23,10 @@ class RadioDriveApp : Application() {
 
     lateinit var preferencesRepository: AppPreferencesRepository
         private set
+
+    val listenBrainz: pl.radiodrive.app.data.ListenBrainzScrobbler by lazy {
+        pl.radiodrive.app.data.ListenBrainzScrobbler(preferencesRepository, applicationScope)
+    }
     lateinit var libraryDatabase: LibraryDatabase
         private set
     lateinit var artworkCache: ArtworkCacheManager
@@ -40,6 +44,7 @@ class RadioDriveApp : Application() {
         libraryIndexer = IncrementalLibraryIndexer(this, libraryDatabase, artworkCache)
         radioBrowserClient = RadioBrowserClient()
         persistRadioHistory()
+        listenBrainz.flush()
     }
 
     /** Loads the saved radio history once, then writes it back (debounced) whenever it changes. */

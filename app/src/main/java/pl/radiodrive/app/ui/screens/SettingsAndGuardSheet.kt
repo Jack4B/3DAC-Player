@@ -180,6 +180,11 @@ fun SettingsScreen(
     onImportBackup: () -> Unit = {},
     listeningStatsLabel: String = "",
     alarmLabel: String = "",
+    listenBrainz: pl.radiodrive.app.data.ListenBrainzState = pl.radiodrive.app.data.ListenBrainzState(),
+    onConnectListenBrainz: (String) -> Unit = {},
+    onDisconnectListenBrainz: () -> Unit = {},
+    onListenBrainzEnabledChange: (Boolean) -> Unit = {},
+    onFlushListenBrainz: () -> Unit = {},
     onOpenAlarm: () -> Unit = {},
     onOpenListeningStats: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit,
@@ -912,6 +917,16 @@ fun SettingsScreen(
                                 }
                             }
 
+                            SettingsGroupCard("ListenBrainz (scrobbling)") {
+                                ListenBrainzSettings(
+                                    state = listenBrainz,
+                                    onConnect = onConnectListenBrainz,
+                                    onDisconnect = onDisconnectListenBrainz,
+                                    onEnabledChange = onListenBrainzEnabledChange,
+                                    onFlush = onFlushListenBrainz
+                                )
+                            }
+
                             if (listeningStatsLabel.isNotBlank()) {
                                 SettingsGroupCard("Statystyki słuchania") {
                                     Text(listeningStatsLabel, style = MaterialTheme.typography.bodyMedium)
@@ -1482,4 +1497,53 @@ internal fun formatCacheSize(bytes: Long): String {
     if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb)
     val mb = kb / 1024.0
     return String.format(Locale.US, "%.1f MB", mb)
+}
+
+@Composable
+private fun ListenBrainzSettings(
+    state: pl.radiodrive.app.data.ListenBrainzState,
+    onConnect: (String) -> Unit,
+    onDisconnect: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit,
+    onFlush: () -> Unit
+) {
+    if (state.token.isBlank()) {
+        var token by remember { mutableStateOf("") }
+        Text(
+            "Wysyłaj odsłuchane utwory z biblioteki do swojego profilu ListenBrainz (otwarta alternatywa Last.fm). " +
+                "Token znajdziesz na listenbrainz.org w ustawieniach konta. Token nie trafia do kopii zapasowej.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it.trim().take(64) },
+            label = { Text("Token użytkownika") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(onClick = { onConnect(token) }, enabled = token.length >= 8) { Text("Połącz") }
+    } else {
+        SettingsSwitchRow(
+            title = "Wysyłaj odsłuchy jako ${state.userName.ifBlank { "?" }}",
+            subtitle = "Utwór liczy się po połowie długości lub 4 minutach. Bez sieci odsłuchy czekają w kolejce.",
+            checked = state.enabled,
+            onCheckedChange = onEnabledChange
+        )
+        if (state.queued > 0 || state.lastError.isNotBlank()) {
+            Text(
+                buildString {
+                    if (state.queued > 0) append("W kolejce: ${state.queued}. ")
+                    append(state.lastError)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.queued > 0) OutlinedButton(onClick = onFlush) { Text("Wyślij teraz") }
+            TextButton(onClick = onDisconnect) { Text("Rozłącz") }
+        }
+    }
 }

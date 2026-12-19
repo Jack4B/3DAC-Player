@@ -625,6 +625,10 @@ class AppPreferencesRepository(private val context: Context) {
     }
 
     companion object {
+        const val LB_TOKEN_KEY = "listenbrainz_token"
+        const val LB_QUEUE_KEY = "listenbrainz_queue_v1"
+        val BACKUP_EXCLUDED_KEYS = setOf(LB_TOKEN_KEY, LB_QUEUE_KEY, "listenbrainz_user", "listenbrainz_error")
+
         internal fun serializeLastSessionJson(state: LastSessionState): String =
             JSONObject().apply {
                 put("source", state.source.name)
@@ -736,6 +740,50 @@ class AppPreferencesRepository(private val context: Context) {
         .map { it[listeningStatsKey].orEmpty() }
         .distinctUntilChanged()
 
+    private val lbEnabledKey = booleanPreferencesKey("listenbrainz_enabled")
+    private val lbTokenKey = stringPreferencesKey(LB_TOKEN_KEY)
+    private val lbUserKey = stringPreferencesKey("listenbrainz_user")
+    private val lbQueueKey = stringPreferencesKey(LB_QUEUE_KEY)
+    private val lbErrorKey = stringPreferencesKey("listenbrainz_error")
+
+    val listenBrainzFlow: Flow<ListenBrainzState> = context.radioDriveDataStore.data
+        .map { p ->
+            ListenBrainzState(
+                enabled = p[lbEnabledKey] ?: false,
+                token = p[lbTokenKey].orEmpty(),
+                userName = p[lbUserKey].orEmpty(),
+                queued = ListenBrainzPayload.decodeQueue(p[lbQueueKey].orEmpty()).size,
+                lastError = p[lbErrorKey].orEmpty()
+            )
+        }
+        .distinctUntilChanged()
+
+    suspend fun setListenBrainzAccount(token: String, userName: String) {
+        context.radioDriveDataStore.edit {
+            it[lbTokenKey] = token.trim()
+            it[lbUserKey] = userName
+            it[lbEnabledKey] = token.isNotBlank()
+            it[lbErrorKey] = ""
+        }
+    }
+
+    suspend fun setListenBrainzEnabled(enabled: Boolean) {
+        context.radioDriveDataStore.edit { it[lbEnabledKey] = enabled }
+    }
+
+    suspend fun setListenBrainzError(message: String) {
+        context.radioDriveDataStore.edit { it[lbErrorKey] = message }
+    }
+
+    suspend fun listenBrainzQueue(): List<LbListen> =
+        ListenBrainzPayload.decodeQueue(context.radioDriveDataStore.data.first()[lbQueueKey].orEmpty())
+
+    suspend fun updateListenBrainzQueue(transform: (List<LbListen>) -> List<LbListen>) {
+        context.radioDriveDataStore.edit { p ->
+            p[lbQueueKey] = ListenBrainzPayload.encodeQueue(transform(ListenBrainzPayload.decodeQueue(p[lbQueueKey].orEmpty())))
+        }
+    }
+
     private val alarmKey = stringPreferencesKey("alarm_v1")
 
     val alarmFlow: Flow<pl.radiodrive.app.alarm.AlarmConfig> = context.radioDriveDataStore.data
@@ -776,13 +824,15 @@ class AppPreferencesRepository(private val context: Context) {
     // ==================== USER BACKUP (export / import JSON) ====================
 
     /** Snapshot of every stored preference keyed by name (values keep their DataStore type). */
+    /** Everything except secrets and transient queues (the ListenBrainz token never leaves the device). */
     suspend fun exportRawPreferences(): Map<String, Any> =
         context.radioDriveDataStore.data.first().asMap().mapKeys { it.key.name }
+            .filterKeys { it !in BACKUP_EXCLUDED_KEYS }
 
     /** Writes typed values back; unknown types are skipped, existing keys not in [values] stay. */
     suspend fun importRawPreferences(values: Map<String, Any>) {
         context.radioDriveDataStore.edit { prefs ->
-            values.forEach { (name, value) ->
+            values.filterKeys { it !in BACKUP_EXCLUDED_KEYS }.forEach { (name, value) ->
                 @Suppress("UNCHECKED_CAST")
                 when (value) {
                     is Boolean -> prefs[booleanPreferencesKey(name)] = value
@@ -796,4 +846,5 @@ class AppPreferencesRepository(private val context: Context) {
             }
         }
     }
+
 }

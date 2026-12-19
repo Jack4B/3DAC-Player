@@ -279,6 +279,7 @@ class MainActivity : ComponentActivity() {
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
+            val listenBrainzState by viewModel.listenBrainz.collectAsStateWithLifecycle()
             val playlistExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
             ) { uri ->
@@ -699,6 +700,11 @@ class MainActivity : ComponentActivity() {
                             onOpenListeningStats = { showListeningStats = true },
                             alarmLabel = pl.radiodrive.app.ui.screens.alarmSummary(alarmConfig),
                             onOpenAlarm = { showAlarm = true },
+                            listenBrainz = listenBrainzState,
+                            onConnectListenBrainz = viewModel::connectListenBrainz,
+                            onDisconnectListenBrainz = viewModel::disconnectListenBrainz,
+                            onListenBrainzEnabledChange = viewModel::setListenBrainzEnabled,
+                            onFlushListenBrainz = viewModel::flushListenBrainz,
                             onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,

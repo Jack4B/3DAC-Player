@@ -1233,16 +1233,28 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var playCountRecorded = false
 
     /** Counts a play once a track has been audible for 30 s (or half of a shorter track). */
+    private var scrobbleStartedAtSec = 0L
+    private var scrobbleSent = false
+
     private fun countTrackPlayIfDue() {
         val mediaId = localPlayer.currentMediaItem?.mediaId ?: return
+        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
         if (mediaId != playCountMediaId) {
             playCountMediaId = mediaId
             playCountAudibleMs = 0L
             playCountRecorded = false
+            scrobbleSent = false
+            scrobbleStartedAtSec = System.currentTimeMillis() / 1000L
+            track?.let { app.listenBrainz.nowPlaying(it.toListen(scrobbleStartedAtSec)) }
+        }
+        if (playCountRecorded && scrobbleSent) return
+        playCountAudibleMs += 250L
+        track ?: return
+        if (!scrobbleSent && pl.radiodrive.app.data.ListenBrainzPayload.isScrobbleDue(playCountAudibleMs, track.durationMs)) {
+            scrobbleSent = true
+            app.listenBrainz.scrobble(track.toListen(scrobbleStartedAtSec))
         }
         if (playCountRecorded) return
-        playCountAudibleMs += 250L
-        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) ?: return
         val threshold = if (track.durationMs in 1..59_999) track.durationMs / 2 else 30_000L
         if (playCountAudibleMs < threshold) return
         playCountRecorded = true
@@ -1250,6 +1262,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             app.preferencesRepository.recordTrackPlay(track.artist, track.album, track.title)
         }
     }
+
+    private fun OfflineTrack.toListen(startedAtSec: Long) = pl.radiodrive.app.data.LbListen(
+        artist = artist,
+        track = title,
+        release = album,
+        durationMs = durationMs,
+        listenedAtSec = startedAtSec
+    )
 
     private fun flushListeningStats() {
         if (pendingListeningMs.isEmpty()) return

@@ -1273,6 +1273,38 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     /** Handles MEDIA_PLAY_FROM_SEARCH ("Ok Google, zagraj X w 3DAC Player") on the phone. */
     // ==================== USER PLAYLISTS ====================
 
+    val listenBrainz: StateFlow<pl.radiodrive.app.data.ListenBrainzState> = prefs.listenBrainzFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.data.ListenBrainzState())
+
+    fun connectListenBrainz(token: String) {
+        val clean = token.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.ListenBrainzClient(clean).validate() }
+            }
+            _userFeedback.value = when {
+                result.isFailure -> "ListenBrainz: brak połączenia z serwerem, spróbuj później."
+                result.getOrNull() == null -> "ListenBrainz: nieprawidłowy token."
+                else -> {
+                    prefs.setListenBrainzAccount(clean, result.getOrNull().orEmpty())
+                    app.listenBrainz.flush()
+                    "ListenBrainz: połączono jako ${result.getOrNull()}."
+                }
+            }
+        }
+    }
+
+    fun disconnectListenBrainz() {
+        viewModelScope.launch { prefs.setListenBrainzAccount("", "") }
+    }
+
+    fun setListenBrainzEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefs.setListenBrainzEnabled(enabled) }
+    }
+
+    fun flushListenBrainz() = app.listenBrainz.flush()
+
     val alarm: StateFlow<pl.radiodrive.app.alarm.AlarmConfig> = prefs.alarmFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.alarm.AlarmConfig())
 
