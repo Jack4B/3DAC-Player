@@ -280,6 +280,7 @@ class MainActivity : ComponentActivity() {
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showPodcasts by rememberSaveable { mutableStateOf(false) }
             val podcastSubs by viewModel.podcasts.collectAsStateWithLifecycle()
+            val radioRecording by viewModel.radioRecording.collectAsStateWithLifecycle()
             val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
             val listenBrainzState by viewModel.listenBrainz.collectAsStateWithLifecycle()
             val playlistExportLauncher = rememberLauncherForActivityResult(
@@ -364,7 +365,8 @@ class MainActivity : ComponentActivity() {
                 LocalPlaybackPositionMs provides playbackPositionState,
                 LocalPlaylists provides userPlaylists,
                 LocalPlaylistActions provides playlistActions,
-                LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks }
+                LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks },
+                pl.radiodrive.app.audio.LocalRadioRecording provides pl.radiodrive.app.audio.RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
             ) {
             if (showPodcasts) {
                 val podcastProgress by viewModel.podcastProgress.collectAsStateWithLifecycle()

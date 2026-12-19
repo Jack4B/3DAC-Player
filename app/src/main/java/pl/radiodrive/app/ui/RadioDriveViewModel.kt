@@ -1306,6 +1306,29 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun flushListenBrainz() = app.listenBrainz.flush()
 
+    // ==================== RADIO RECORDING ====================
+
+    val radioRecording: StateFlow<pl.radiodrive.app.audio.RadioRecordingState> = app.radioRecorder.state
+
+    fun toggleRadioRecording() {
+        val station = uiState.value.currentStation ?: PlaybackEngineBridge.snapshot.value.currentStation
+        if (station == null && !radioRecording.value.active) {
+            _userFeedback.value = "Najpierw włącz stację radiową."
+            return
+        }
+        app.radioRecorder.toggle(station)
+        if (radioRecording.value.active) _userFeedback.value = "Nagrywam ${station?.name.orEmpty()} do folderu Muzyka/3DAC Player."
+    }
+
+    private val radioRecordingMessages = viewModelScope.launch {
+        app.radioRecorder.state.collect { st ->
+            st.message?.let {
+                _userFeedback.value = it
+                app.radioRecorder.clearMessage()
+            }
+        }
+    }
+
     // ==================== PODCASTS ====================
 
     val podcasts: StateFlow<List<pl.radiodrive.app.data.PodcastSubscription>> = prefs.podcastsFlow

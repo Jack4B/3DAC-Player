@@ -24,6 +24,10 @@ class RadioDriveApp : Application() {
     lateinit var preferencesRepository: AppPreferencesRepository
         private set
 
+    val radioRecorder: pl.radiodrive.app.audio.RadioRecorder by lazy {
+        pl.radiodrive.app.audio.RadioRecorder(this, applicationScope)
+    }
+
     val listenBrainz: pl.radiodrive.app.data.ListenBrainzScrobbler by lazy {
         pl.radiodrive.app.data.ListenBrainzScrobbler(preferencesRepository, applicationScope)
     }

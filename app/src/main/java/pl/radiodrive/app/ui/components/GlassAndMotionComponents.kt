@@ -40,6 +40,8 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
@@ -673,6 +675,15 @@ fun UniversalHeroPlayerCard(
                             onClick = onOpenRadioHistory,
                             modifier = Modifier.weight(1f)
                         )
+                        pl.radiodrive.app.audio.LocalRadioRecording.current?.let { rec ->
+                            GlassActionPill(
+                                label = if (rec.state.active) "Stop" else "Nagraj",
+                                icon = if (rec.state.active) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
+                                highlighted = rec.state.active,
+                                onClick = rec.toggle,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         GlassActionPill(
                             label = "EQ",
                             icon = Icons.Rounded.Equalizer,
