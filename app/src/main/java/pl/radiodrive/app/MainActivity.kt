@@ -30,7 +30,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import pl.radiodrive.app.ui.isTwoPaneWindow
+import pl.radiodrive.app.ui.playerPaneWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -595,7 +601,15 @@ class MainActivity : ComponentActivity() {
             ) {
                 // Keep MainScreen persistently mounted at the base so active tab, scroll position,
                 // search query, and filters are 100% preserved across Album / Player / Settings overlays!
-                Box(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    // Tablets / foldables: the player opens as a side pane next to the library instead of covering it.
+                    val twoPane = isTwoPaneWindow(maxWidth, maxHeight)
+                    val playerPaneWidth = playerPaneWidth(maxWidth)
+                    val sidePlayer = twoPane && isPlayerExpanded
+                    Box(
+                        modifier = if (sidePlayer) Modifier.fillMaxHeight().width(maxWidth - playerPaneWidth)
+                        else Modifier.fillMaxSize()
+                    ) {
                     MainScreen(
                         state = state,
                         remoteSearch = remoteSearch,
@@ -764,11 +778,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Layer 3: Unified Full-Screen Player (slides up like Spotify / Apple Music)
+                    } // end of the library column
+
+                    // Layer 3: Unified Full-Screen Player (slides up like Spotify / Apple Music; side pane on tablets)
                     AnimatedVisibility(
                         visible = isPlayerExpanded,
-                        enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(220)),
-                        exit = slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180))
+                        modifier = if (twoPane) Modifier.align(Alignment.TopEnd).fillMaxHeight().width(playerPaneWidth)
+                        else Modifier.fillMaxSize(),
+                        enter = if (twoPane) slideInHorizontally(tween(260)) { it } + fadeIn(tween(220))
+                        else slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(220)),
+                        exit = if (twoPane) slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180))
+                        else slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180))
                     ) {
                         UnifiedPlayerScreen(
                             state = state,

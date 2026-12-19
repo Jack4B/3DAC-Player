@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package pl.radiodrive.app.ui.screens
 
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
@@ -83,7 +85,8 @@ import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -977,10 +980,9 @@ fun UnifiedPlayerScreen(
                             modifier = Modifier.size(playBtnSize)
                         ) {
                             if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
-                                CircularProgressIndicator(
+                                LoadingIndicator(
                                     color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(if (isLandscape) 24.dp else 28.dp)
+                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
                                 )
                             } else {
                                 Icon(
