@@ -736,6 +736,14 @@ class AppPreferencesRepository(private val context: Context) {
         .map { it[listeningStatsKey].orEmpty() }
         .distinctUntilChanged()
 
+    private val radioHistoryKey = stringPreferencesKey("radio_history_v1")
+
+    suspend fun loadRadioHistory(): String = context.radioDriveDataStore.data.first()[radioHistoryKey].orEmpty()
+
+    suspend fun saveRadioHistory(json: String) {
+        context.radioDriveDataStore.edit { it[radioHistoryKey] = json }
+    }
+
     private val listeningTopsKey = stringPreferencesKey("listening_tops_v1")
 
     val listeningTopsFlow: Flow<String> = context.radioDriveDataStore.data

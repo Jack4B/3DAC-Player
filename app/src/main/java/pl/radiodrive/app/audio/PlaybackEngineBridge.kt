@@ -149,8 +149,17 @@ object PlaybackEngineBridge {
                 current
             } else {
                 val entry = RadioHistoryEntry(stationName = stationName, trackTitle = clean, timestampMs = System.currentTimeMillis())
-                (listOf(entry) + current).take(50)
+                (listOf(entry) + current).take(pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES)
             }
+        }
+    }
+
+    /** Restores persisted history at app start; entries recorded meanwhile stay on top. */
+    fun restoreRadioHistory(saved: List<RadioHistoryEntry>) {
+        _radioHistory.update { current ->
+            (current + saved).distinctBy { it.timestampMs to it.trackTitle }
+                .sortedByDescending { it.timestampMs }
+                .take(pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES)
         }
     }
 

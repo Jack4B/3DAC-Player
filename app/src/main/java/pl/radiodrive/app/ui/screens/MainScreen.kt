@@ -1,5 +1,7 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.ClipData
@@ -2557,6 +2559,12 @@ private fun RadioHistorySheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Historia, 1 = Radar (Zapisane)
+    var historyQuery by remember { mutableStateOf("") }
+    var historyStation by remember { mutableStateOf<String?>(null) }
+    val historyStations = remember(entries) { entries.map { it.stationName }.filter { it.isNotBlank() }.distinct() }
+    val filteredHistory = remember(entries, historyQuery, historyStation) {
+        pl.radiodrive.app.data.RadioHistoryStore.filter(entries, historyQuery, historyStation)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2626,7 +2634,7 @@ private fun RadioHistorySheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Brak zapisanych utworów z tej sesji. Gdy stacja prześle tytuł utworu (ICY), pojawi się tutaj automatycznie.",
+                            text = "Historia jest pusta. Gdy stacja prześle tytuł utworu (ICY), pojawi się tutaj automatycznie.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(18.dp)
@@ -2634,45 +2642,96 @@ private fun RadioHistorySheet(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 } else {
+                    OutlinedTextField(
+                        value = historyQuery,
+                        onValueChange = { historyQuery = it.take(80) },
+                        placeholder = { Text("Szukaj utworu lub stacji") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (historyStations.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(selected = historyStation == null, onClick = { historyStation = null }, label = { Text("Wszystkie") })
+                            historyStations.forEach { st ->
+                                FilterChip(
+                                    selected = historyStation == st,
+                                    onClick = { historyStation = if (historyStation == st) null else st },
+                                    label = { Text(st, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().height(340.dp),
+                        modifier = Modifier.fillMaxWidth().height(420.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(entries, key = { idx, item -> "${item.timestampMs}_$idx" }) { _, entry ->
-                            Surface(
-                                onClick = {
-                                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", entry.trackTitle))
-                                    onCopied(entry.trackTitle)
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                        if (filteredHistory.isEmpty()) {
+                            item(key = "history_no_match") {
+                                Text(
+                                    "Brak wyników.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                        val nowMs = System.currentTimeMillis()
+                        filteredHistory.groupBy { pl.radiodrive.app.data.RadioHistoryStore.dayLabel(it.timestampMs, nowMs) }
+                            .forEach { (day, dayEntries) ->
+                                item(key = "history_day_$day") {
                                     Text(
-                                        text = timeFormatter.format(Date(entry.timestampMs)),
+                                        "$day · ${dayEntries.size}",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(entry.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(entry.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
-                                    IconButton(onClick = { onSaveEntryToRadar(entry) }, modifier = Modifier.size(34.dp)) {
-                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Zapisz do Radaru", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(onClick = { onOpenLyrics(entry.trackTitle) }, modifier = Modifier.size(34.dp)) {
-                                        Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                }
+                                itemsIndexed(dayEntries, key = { idx, item -> "${day}_${item.timestampMs}_$idx" }) { _, entry ->
+                                    Surface(
+                                        onClick = {
+                                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                            clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", entry.trackTitle))
+                                            onCopied(entry.trackTitle)
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = timeFormatter.format(Date(entry.timestampMs)),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(entry.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                Text(entry.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            }
+                                            IconButton(onClick = { onSaveEntryToRadar(entry) }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Zapisz do Radaru", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(onClick = { onOpenLyrics(entry.trackTitle) }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(onClick = {
+                                                val search = android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH)
+                                                    .putExtra(android.app.SearchManager.QUERY, entry.trackTitle)
+                                                runCatching { context.startActivity(search) }
+                                            }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Rounded.Search, contentDescription = "Szukaj w sieci", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
                     }
                 }
             } else {

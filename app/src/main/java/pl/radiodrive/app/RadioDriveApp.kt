@@ -4,6 +4,9 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.AppPreferencesRepository
 import pl.radiodrive.app.data.ArtworkCacheManager
 import pl.radiodrive.app.data.IncrementalLibraryIndexer
@@ -36,5 +39,19 @@ class RadioDriveApp : Application() {
         artworkCache = ArtworkCacheManager(this)
         libraryIndexer = IncrementalLibraryIndexer(this, libraryDatabase, artworkCache)
         radioBrowserClient = RadioBrowserClient()
+        persistRadioHistory()
+    }
+
+    /** Loads the saved radio history once, then writes it back (debounced) whenever it changes. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun persistRadioHistory() {
+        applicationScope.launch {
+            val saved = pl.radiodrive.app.data.RadioHistoryStore.decode(preferencesRepository.loadRadioHistory())
+            pl.radiodrive.app.audio.PlaybackEngineBridge.restoreRadioHistory(saved)
+            pl.radiodrive.app.audio.PlaybackEngineBridge.radioHistory
+                .drop(1)
+                .debounce(3_000L)
+                .collect { preferencesRepository.saveRadioHistory(pl.radiodrive.app.data.RadioHistoryStore.encode(it)) }
+        }
     }
 }
