@@ -17,7 +17,6 @@ import android.location.LocationManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -30,7 +29,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -79,7 +77,6 @@ import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.AdGuardStatus
 import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppSettings
-import pl.radiodrive.app.model.AudioFormatBadge
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.DeviceAudioProfile
 import pl.radiodrive.app.model.LastSessionState
@@ -115,11 +112,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private val crossfadeTailProcessor = SonoraAudiophileProcessor()
     private lateinit var crossfadeTailPlayer: ExoPlayer
     private lateinit var trueCrossfade: TrueCrossfadeController
-    private var timeshiftRing: TimeshiftRing? = null
-    private var timeshiftRecorder: TimeshiftRecorder? = null
-    private val timeshiftCursor = TimeshiftCursor()
-    private var timeshiftMediaItem: MediaItem? = null
-    private var timeshiftSeq = 0
+    private val mediaItems by lazy { LibraryMediaItems(this) }
+    private lateinit var timeshift: RadioTimeshiftController
     private val radioAudiophileProcessor = SonoraAudiophileProcessor()
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -419,6 +413,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .setHandleAudioBecomingNoisy(false)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        timeshift = RadioTimeshiftController(
+            context = this,
+            player = radioPlayer,
+            mainHandler = mainHandler,
+            stripPreRoll = { currentSettings.adSkipEnabled },
+            onPreRollState = { isSkipping, reason ->
+                PlaybackEngineBridge.updateSnapshot { snap ->
+                    snap.copy(
+                        isBuffering = isSkipping || snap.isBuffering,
+                        adGuard = snap.adGuard.copy(
+                            isStrippingPreRoll = isSkipping,
+                            reason = if (isSkipping) reason else snap.adGuard.reason
+                        )
+                    )
+                }
+            },
+            onTitle = { raw, title -> handleIncomingRadioMetadata(rawTitle = title, rawArtist = null, rawIcyMetadata = raw) }
+        )
         trueCrossfade = TrueCrossfadeController(localPlayer, crossfadeTailPlayer, mainHandler, audiophileProcessor, crossfadeTailProcessor)
 
         initWifiLock()
@@ -489,50 +501,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         currentLoudnessGainDb = gainDb.coerceIn(0, 9)
         localDsp.attachToSession(localPlayer.audioSessionId)
         localDsp.updateLoudnessGain(currentLoudnessGainDb)
-    }
-
-    private fun extractAudioFormatBadge(tracks: Tracks): AudioFormatBadge {
-        for (group in tracks.groups) {
-            if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
-                for (i in 0 until group.length) {
-                    val fmt = group.getTrackFormat(i)
-                    val codec = when (fmt.sampleMimeType) {
-                        MimeTypes.AUDIO_FLAC -> "FLAC"
-                        MimeTypes.AUDIO_ALAC -> "ALAC"
-                        MimeTypes.AUDIO_MPEG -> "MP3"
-                        MimeTypes.AUDIO_AAC -> "AAC"
-                        MimeTypes.AUDIO_OPUS -> "OPUS"
-                        MimeTypes.AUDIO_VORBIS -> "OGG"
-                        MimeTypes.AUDIO_RAW -> "WAV/PCM"
-                        else -> fmt.sampleMimeType?.substringAfter('/')?.uppercase() ?: "AUDIO"
-                    }
-                    val bitrateKbps = if (fmt.bitrate > 0) fmt.bitrate / 1000 else 0
-                    val sr = if (fmt.sampleRate > 0) fmt.sampleRate else 0
-                    val ch = if (fmt.channelCount > 0) fmt.channelCount else 0
-                    val bitDepth = when (fmt.pcmEncoding) {
-                        C.ENCODING_PCM_8BIT -> 8
-                        C.ENCODING_PCM_16BIT -> 16
-                        C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
-                        C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
-                        else -> {
-                            // Infer lossless bit-depth cleanly for FLAC/ALAC when container omits pcmEncoding
-                            if (codec in setOf("FLAC", "ALAC") && sr > 0 && ch > 0 && bitrateKbps > 0) {
-                                val rawBitrate16 = (sr * ch * 16) / 1000
-                                if (sr > 48_000 || bitrateKbps > (rawBitrate16 * 0.92).toInt()) 24 else 16
-                            } else 0
-                        }
-                    }
-                    return AudioFormatBadge(
-                        codec = codec,
-                        sampleRateHz = sr,
-                        bitrateKbps = bitrateKbps,
-                        channelCount = ch,
-                        bitDepth = bitDepth
-                    )
-                }
-            }
-        }
-        return AudioFormatBadge()
     }
 
     private fun initWifiLock() {
@@ -872,7 +840,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                                 currentFolder = folders.firstOrNull { it.uriString == targetTrack.folderUriString },
                                 currentTrack = targetTrack,
                                 liveTitle = targetTrack.title,
-                                liveSubtitle = buildTrackSubtitle(targetTrack, queueTitle),
+                                liveSubtitle = LibraryMediaItems.trackSubtitle(targetTrack, queueTitle),
                                 liveArtworkPath = targetTrack.artworkPath,
                                 positionMs = safePos,
                                 durationMs = targetTrack.durationMs
@@ -882,7 +850,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         updateGpsRoadNoiseTracker()
                         localPlayer.shuffleModeEnabled = settings.shuffleOffline
                         localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
-                        localPlayer.setMediaItems(queue.map { trackToMediaItem(it) }, safeIdx, safePos)
+                        localPlayer.setMediaItems(queue.map { mediaItems.track(it) }, safeIdx, safePos)
                         localPlayer.prepare()
                         if (settings.autoPlayOnStartup) {
                             localPlayer.play()
@@ -926,7 +894,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         localPlayer.repeatMode = Player.REPEAT_MODE_OFF
                         localPlayer.skipSilenceEnabled = currentSkipSilence
                         localPlayer.playbackParameters = PlaybackParameters(currentAudiobookSpeed)
-                        val items = book.chapters.map { ch -> chapterToMediaItem(book, ch) }
+                        val items = book.chapters.map { ch -> mediaItems.chapter(book, ch) }
                         localPlayer.setMediaItems(items, safeIdx, safePos)
                         localPlayer.prepare()
                         applyLoudnessGain(currentLoudnessGainDb)
@@ -1349,30 +1317,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         preampDb = currentSettings.replayGainPreampDb.toDouble()
     )
 
-    private fun readReplayGain(tracks: Tracks): ReplayGainInfo {
-        val tags = mutableListOf<Pair<String, String>>()
-        for (group in tracks.groups) {
-            if (group.type != C.TRACK_TYPE_AUDIO) continue
-            for (i in 0 until group.length) {
-                if (!group.isTrackSelected(i)) continue
-                val metadata = group.getTrackFormat(i).metadata ?: continue
-                for (j in 0 until metadata.length()) {
-                    when (val entry = metadata.get(j)) {
-                        is androidx.media3.extractor.metadata.flac.VorbisComment -> tags += entry.key to entry.value
-                        is androidx.media3.extractor.metadata.id3.TextInformationFrame ->
-                            if (entry.description != null) tags += entry.description!! to entry.values.firstOrNull().orEmpty()
-                        is androidx.media3.extractor.metadata.id3.InternalFrame -> tags += entry.description to entry.text
-                        is androidx.media3.container.MdtaMetadataEntry ->
-                            if (entry.typeIndicator == androidx.media3.container.MdtaMetadataEntry.TYPE_INDICATOR_STRING) {
-                                tags += entry.key to String(entry.value, Charsets.UTF_8)
-                            }
-                    }
-                }
-            }
-        }
-        return ReplayGain.parse(tags)
-    }
-
     /** Listening time accumulated since the last flush, keyed by ListeningStats.sourceKey(). */
     private val pendingListeningMs = mutableMapOf<String, Long>()
 
@@ -1546,7 +1490,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         override fun onTracksChanged(tracks: Tracks) {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            val badge = extractAudioFormatBadge(tracks)
+            val badge = TrackInspection.formatBadge(tracks)
             if (badge.codec.isNotBlank()) {
                 radioAudiophileProcessor.dspCore.currentStreamIsLosslessCodec = badge.isLossless
                 PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
@@ -1647,12 +1591,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         override fun onTracksChanged(tracks: Tracks) {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
-            val rg = if (src == PlaybackSource.OFFLINE) readReplayGain(tracks) else ReplayGainInfo()
+            val rg = if (src == PlaybackSource.OFFLINE) TrackInspection.replayGain(tracks) else ReplayGainInfo()
             if (rg != currentReplayGainInfo) {
                 currentReplayGainInfo = rg
                 applyEffectiveDspForActiveSource()
             }
-            val badge = extractAudioFormatBadge(tracks)
+            val badge = TrackInspection.formatBadge(tracks)
             val currentTrack = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
             audiophileProcessor.dspCore.currentStreamIsLosslessCodec =
                 badge.isLossless || (src == PlaybackSource.OFFLINE && isLosslessTrackFilename(currentTrack))
@@ -1687,7 +1631,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         currentTrack = track,
                         currentQueueIndex = idx.coerceAtLeast(0),
                         liveTitle = track?.title ?: currentQueueTitle,
-                        liveSubtitle = buildTrackSubtitle(track, currentQueueTitle),
+                        liveSubtitle = LibraryMediaItems.trackSubtitle(track, currentQueueTitle),
                         liveArtworkPath = track?.artworkPath ?: "",
                         positionMs = 0L,
                         durationMs = localPlayer.duration.takeIf { d -> d > 0L } ?: (track?.durationMs ?: 0L)
@@ -1860,14 +1804,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             )
             .build()
 
-        val oldRing = timeshiftRing
-        val oldRecorder = timeshiftRecorder
-        timeshiftRing = null
-        timeshiftRecorder = null
-        timeshiftMediaItem = null
+        val retiredTimeshift = timeshift.detach()
         val isHls = url.contains(".m3u8", ignoreCase = true)
         val timeshiftSource = if (!isHls && station.id !in plainHttpStationIds && currentExtras.radioTimeshift) {
-            runCatching { startTimeshift(url, mediaItem) }
+            runCatching { timeshift.start(url, mediaItem) }
                 .onFailure { android.util.Log.w(TAG, "Timeshift unavailable, playing live", it) }
                 .getOrNull()
         } else null
@@ -1881,7 +1821,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         radioPlayer.setMediaSource(mediaSource)
         radioPlayer.prepare()
-        releaseTimeshift(oldRing, oldRecorder)
+        retiredTimeshift.release()
+        PlaybackEngineBridge.updateSnapshot {
+            if (timeshift.isActive) it.copy(radioBehindLiveMs = 0L, radioTimeshiftMaxMs = 0L)
+            else it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L)
+        }
         radioPlayer.play()
         armRadioStartWatchdog(station)
 
@@ -1908,102 +1852,20 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         applyEffectiveDspForActiveSource()
     }
 
-    /**
-     * Radio timeshift: a recorder thread keeps the live stream in a ring file and the player reads
-     * from that file, so it can lag behind live. ICY titles are queued in the ring and shown when
-     * playback reaches them.
-     */
-    private fun startTimeshift(url: String, mediaItem: MediaItem): MediaSource {
-        val dir = java.io.File(cacheDir, "radio_timeshift").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() } // leftovers from a killed process
-        val ring = TimeshiftRing(java.io.File(dir, "ring_${++timeshiftSeq}.bin"), TIMESHIFT_BYTES)
-        val upstream = AdStrippingIcyDataSource.Factory(
-            stripPreRoll = { currentSettings.adSkipEnabled },
-            listener = object : IcyStreamEventListener {
-                override fun onPreRollSkipState(isSkipping: Boolean, reason: String?, estimatedDurationMs: Long?) {
-                    mainHandler.post {
-                        if (timeshiftRing !== ring) return@post
-                        PlaybackEngineBridge.updateSnapshot { snap ->
-                            snap.copy(
-                                isBuffering = isSkipping || snap.isBuffering,
-                                adGuard = snap.adGuard.copy(
-                                    isStrippingPreRoll = isSkipping,
-                                    reason = if (isSkipping) reason else snap.adGuard.reason
-                                )
-                            )
-                        }
-                    }
-                }
-
-                override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {
-                    ring.markEvent {
-                        mainHandler.post {
-                            if (timeshiftRing !== ring) return@post
-                            handleIncomingRadioMetadata(rawTitle = streamTitle, rawArtist = null, rawIcyMetadata = rawMetadata)
-                        }
-                    }
-                }
-            }
-        )
-        val recorder = TimeshiftRecorder(upstream, url.toUri(), ring)
-        timeshiftCursor.startAt = 0L
-        timeshiftCursor.readPos = 0L
-        timeshiftRing = ring
-        timeshiftRecorder = recorder
-        timeshiftMediaItem = mediaItem
-        recorder.start()
-        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = 0L, radioTimeshiftMaxMs = 0L) }
-        return ProgressiveMediaSource.Factory(TimeshiftDataSource.Factory(ring, timeshiftCursor)).createMediaSource(mediaItem)
-    }
-
-    private fun releaseTimeshift(ring: TimeshiftRing?, recorder: TimeshiftRecorder?) {
-        recorder?.stop()
-        ring?.close()
-        if (timeshiftRing == null) {
-            PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L) }
-        }
-    }
-
     private fun stopTimeshift() {
-        val ring = timeshiftRing
-        val recorder = timeshiftRecorder
-        timeshiftRing = null
-        timeshiftRecorder = null
-        timeshiftMediaItem = null
-        releaseTimeshift(ring, recorder)
-    }
-
-    /** How far behind live the audible radio is: the lag of what was read plus what the player holds. */
-    private fun timeshiftBehindMs(ring: TimeshiftRing): Long =
-        ring.behindMsForPosition(timeshiftCursor.readPos) + radioPlayer.totalBufferedDuration.coerceAtLeast(0L)
-
-    private fun restartTimeshiftAt(ring: TimeshiftRing, position: Long, behindMs: Long) {
-        val item = timeshiftMediaItem ?: return
-        timeshiftCursor.startAt = position
-        timeshiftCursor.readPos = position
-        radioPlayer.setMediaSource(
-            ProgressiveMediaSource.Factory(TimeshiftDataSource.Factory(ring, timeshiftCursor)).createMediaSource(item)
-        )
-        radioPlayer.prepare()
-        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behindMs) }
+        timeshift.stop()
+        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L) }
     }
 
     private fun updateTimeshiftSnapshot() {
-        val ring = timeshiftRing ?: return
-        val behind = timeshiftBehindMs(ring)
-        PlaybackEngineBridge.updateSnapshot {
-            it.copy(
-                // A few seconds of player buffer still count as live.
-                radioBehindLiveMs = if (behind < TIMESHIFT_LIVE_SLACK_MS) 0L else behind,
-                radioTimeshiftMaxMs = ring.maxBehindMs()
-            )
-        }
+        val (behind, max) = timeshift.status() ?: return
+        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind, radioTimeshiftMaxMs = max) }
     }
 
     override fun radioGoLive() {
-        val ring = timeshiftRing ?: return
         if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-        restartTimeshiftAt(ring, ring.writePos, 0L)
+        if (!timeshift.goLive()) return
+        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = 0L) }
         if (!radioPlayer.playWhenReady) radioPlayer.play()
     }
 
@@ -2097,7 +1959,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     .firstOrNull { it.uriString == selected.folderUriString } ?: currentFolder,
                 currentTrack = selected,
                 liveTitle = selected.title,
-                liveSubtitle = buildTrackSubtitle(selected, queueTitle),
+                liveSubtitle = LibraryMediaItems.trackSubtitle(selected, queueTitle),
                 liveArtworkPath = selected.artworkPath,
                 playbackSpeed = 1.0f,
                 skipSilence = false,
@@ -2116,7 +1978,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         applyEffectiveDspForActiveSource()
 
-        val items = tracks.map { track -> trackToMediaItem(track) }
+        val items = tracks.map { track -> mediaItems.track(track) }
 
         localPlayer.setMediaItems(items, safeIndex, startPositionMs.coerceAtLeast(0L))
         applyPodcastSpeedIfNeeded()
@@ -2147,7 +2009,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         } else {
             localPlayer.mediaItemCount
         }
-        localPlayer.addMediaItems(insertAt, tracks.map { trackToMediaItem(it) })
+        localPlayer.addMediaItems(insertAt, tracks.map { mediaItems.track(it) })
         // currentOfflineQueue mirrors the player's playlist indices (also with shuffle on)
         currentOfflineQueue = currentOfflineQueue.toMutableList().apply {
             addAll(insertAt.coerceAtMost(size), tracks)
@@ -2260,7 +2122,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         localPlayer.skipSilenceEnabled = currentSkipSilence
         localPlayer.playbackParameters = PlaybackParameters(currentAudiobookSpeed)
 
-        val items = effectiveBook.chapters.map { ch -> chapterToMediaItem(effectiveBook, ch) }
+        val items = effectiveBook.chapters.map { ch -> mediaItems.chapter(effectiveBook, ch) }
 
         localPlayer.setMediaItems(items, safeIdx, startPos)
         localPlayer.prepare()
@@ -2373,10 +2235,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             localPlayer.seekTo(target)
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
         } else if (src == PlaybackSource.RADIO) {
-            val ring = timeshiftRing ?: return
-            val target = (timeshiftBehindMs(ring) - deltaMs).coerceIn(0L, ring.maxBehindMs())
-            if (target < TIMESHIFT_LIVE_SLACK_MS) radioGoLive()
-            else restartTimeshiftAt(ring, ring.positionForBehindMs(target), target)
+            val behind = timeshift.seekBy(deltaMs) ?: return
+            PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind) }
         }
     }
 
@@ -2386,28 +2246,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val cached = pl.radiodrive.app.data.PodcastStore.loadFeed(this, feedUrl) ?: return null
         // The subscription keeps the directory artwork/title when the feed has none.
         return cached.copy(subscription = sub.copy(imageUrl = sub.imageUrl.ifBlank { cached.subscription.imageUrl }))
-    }
-
-    private fun podcastEpisodeItem(feed: pl.radiodrive.app.data.PodcastFeed, idx: Int, ep: pl.radiodrive.app.data.PodcastEpisode): MediaItem {
-        val stored = cachedPodcastProgress[ep.audioUrl]
-        val status = when {
-            stored == pl.radiodrive.app.data.PodcastCodec.FINISHED -> "Wysłuchany"
-            stored != null && stored > 0L -> "Wznów od ${pl.radiodrive.app.util.TimeFormatters.formatTimestamp(stored)}"
-            pl.radiodrive.app.data.PodcastStore.downloadedFile(this, ep.audioUrl) != null -> "Pobrany"
-            else -> feed.subscription.title
-        }
-        return MediaItem.Builder()
-            .setMediaId("podcastplay:$idx:${feed.subscription.feedUrl}")
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(ep.title)
-                    .setSubtitle(status)
-                    .setArtworkUri(artworkUri(feed.subscription.imageUrl))
-                    .setIsBrowsable(false)
-                    .setIsPlayable(true)
-                    .build()
-            )
-            .build()
     }
 
     private fun startPlaybackForMediaId(mediaId: String) {
@@ -2965,15 +2803,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
-    private fun buildTrackSubtitle(track: OfflineTrack?, fallbackQueue: String): String {
-        if (track == null) return fallbackQueue
-        return listOf(track.artist, track.album.ifBlank { track.folderName })
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .joinToString(" · ")
-    }
-
     // ==================== ANDROID AUTO / MEDIA BROWSER TREE ====================
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
@@ -3018,7 +2847,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 .setOffline(params?.isOffline ?: false)
                 .setRecent(params?.isRecent ?: false)
                 .build()
-            return Futures.immediateFuture(LibraryResult.ofItem(browsableNode(NODE_ROOT, "3DAC Player"), rootParams))
+            return Futures.immediateFuture(LibraryResult.ofItem(mediaItems.node(NODE_ROOT, "3DAC Player"), rootParams))
         }
 
         override fun onSearch(
@@ -3060,16 +2889,16 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
             val items: List<MediaItem> = when {
                 parentId == NODE_ROOT -> listOf(
-                    browsableNode(NODE_RESUME, "Wznów"),
-                    browsableNode(NODE_RADIO, "Polskie Radio (357)"),
-                    browsableNode(NODE_AUDIOBOOKS, "Audiobooki (${books.size})"),
-                    browsableNode(NODE_BOOKMARKS, "Zakładki"),
-                    browsableNode(NODE_ALBUMS, "Albumy", gridChildren = true),
-                    browsableNode(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
-                    browsableNode(NODE_PODCASTS, "Podcasty (${cachedPodcasts.size})", gridChildren = true),
-                    browsableNode(NODE_ARTISTS, "Artyści"),
-                    browsableNode(NODE_FOLDERS, "Foldery"),
-                    browsableNode(NODE_SINGLES, "Single")
+                    mediaItems.node(NODE_RESUME, "Wznów"),
+                    mediaItems.node(NODE_RADIO, "Polskie Radio (357)"),
+                    mediaItems.node(NODE_AUDIOBOOKS, "Audiobooki (${books.size})"),
+                    mediaItems.node(NODE_BOOKMARKS, "Zakładki"),
+                    mediaItems.node(NODE_ALBUMS, "Albumy", gridChildren = true),
+                    mediaItems.node(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
+                    mediaItems.node(NODE_PODCASTS, "Podcasty (${cachedPodcasts.size})", gridChildren = true),
+                    mediaItems.node(NODE_ARTISTS, "Artyści"),
+                    mediaItems.node(NODE_FOLDERS, "Foldery"),
+                    mediaItems.node(NODE_SINGLES, "Single")
                 )
                 parentId == NODE_RESUME -> buildResumeItems(books)
                 parentId == NODE_RADIO -> resolvedStations.map { station ->
@@ -3093,7 +2922,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             MediaMetadata.Builder()
                                 .setTitle(book.title)
                                 .setSubtitle("${book.author} · ${(book.progressFraction * 100).toInt()}%")
-                                .setArtworkUri(artworkUri(book.artworkPath))
+                                .setArtworkUri(mediaItems.artworkUri(book.artworkPath))
                                 .setIsBrowsable(false)
                                 .setIsPlayable(true)
                                 .build()
@@ -3101,14 +2930,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         .build()
                 }
                 parentId == NODE_FOLDERS -> folders.map { folder ->
-                    browsableNode("folder:${folder.uriString}", "${folder.displayName} (${folder.trackCount})")
+                    mediaItems.node("folder:${folder.uriString}", "${folder.displayName} (${folder.trackCount})")
                 }
                 parentId == NODE_ARTISTS -> OfflineLibraryOrganizer.groupByArtists(allTracks, OfflineSortOrder.NAME_ASC)
-                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
+                    .map { g -> mediaItems.node(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
                 parentId == NODE_ALBUMS -> OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
-                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
+                    .map { g -> mediaItems.node(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
                 parentId == NODE_SINGLES -> OfflineLibraryOrganizer.extractSingles(allTracks, OfflineSortOrder.NAME_ASC)
-                    .map { trackToMediaItem(it) }
+                    .map { mediaItems.track(it) }
                 parentId == NODE_BOOKMARKS -> books
                     .flatMap { book -> book.bookmarks.map { book to it } }
                     .sortedByDescending { it.second.createdAtMs }
@@ -3120,7 +2949,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                                 MediaMetadata.Builder()
                                     .setTitle(bm.note.ifBlank { bm.chapterTitle })
                                     .setSubtitle("${book.title} · ${bm.chapterTitle} · ${pl.radiodrive.app.util.TimeFormatters.formatTimestamp(bm.positionMs)}")
-                                    .setArtworkUri(artworkUri(book.artworkPath))
+                                    .setArtworkUri(mediaItems.artworkUri(book.artworkPath))
                                     .setIsBrowsable(false)
                                     .setIsPlayable(true)
                                     .build()
@@ -3128,35 +2957,35 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             .build()
                     }
                 parentId == NODE_PODCASTS -> cachedPodcasts.map { sub ->
-                    browsableNode("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
+                    mediaItems.node("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
                 }
                 parentId.startsWith("podcast:") -> {
                     val feed = podcastFeedFor(parentId.removePrefix("podcast:"))
-                    feed?.episodes?.take(40)?.mapIndexed { idx, ep -> podcastEpisodeItem(feed, idx, ep) }.orEmpty()
+                    feed?.episodes?.take(40)?.mapIndexed { idx, ep -> mediaItems.podcastEpisode(feed, idx, ep, cachedPodcastProgress[ep.audioUrl]) }.orEmpty()
                 }
                 parentId == NODE_PLAYLISTS -> cachedPlaylists.map { p ->
-                    browsableNode("playlist:${p.id}", "${p.name} (${p.entries.size})")
+                    mediaItems.node("playlist:${p.id}", "${p.name} (${p.entries.size})")
                 }
                 parentId.startsWith("playlist:") -> {
                     val playlist = cachedPlaylists.firstOrNull { it.id == parentId.removePrefix("playlist:") }
                     if (playlist == null) emptyList() else {
                         val tracks = pl.radiodrive.app.data.PlaylistCodec.resolve(playlist.entries, allTracks)
                         tracks.mapIndexed { idx, t ->
-                            trackToMediaItem(t).buildUpon().setMediaId("playlistplay:${playlist.id}:$idx").build()
+                            mediaItems.track(t).buildUpon().setMediaId("playlistplay:${playlist.id}:$idx").build()
                         }
                     }
                 }
                 parentId.startsWith("folder:") -> {
                     val uri = parentId.removePrefix("folder:")
-                    folders.firstOrNull { it.uriString == uri }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
+                    folders.firstOrNull { it.uriString == uri }?.tracks?.map { mediaItems.track(it) } ?: emptyList()
                 }
                 parentId.startsWith("artist:") -> {
                     OfflineLibraryOrganizer.groupByArtists(allTracks, OfflineSortOrder.NAME_ASC)
-                        .firstOrNull { it.id == parentId }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
+                        .firstOrNull { it.id == parentId }?.tracks?.map { mediaItems.track(it) } ?: emptyList()
                 }
                 parentId.startsWith("album:") -> {
                     OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
-                        .firstOrNull { it.id == parentId }?.tracks?.map { trackToMediaItem(it) } ?: emptyList()
+                        .firstOrNull { it.id == parentId }?.tracks?.map { mediaItems.track(it) } ?: emptyList()
                 }
                 else -> emptyList()
             }
@@ -3210,8 +3039,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .filter { it.isStarted && !it.isCompleted }
             .sortedByDescending { it.lastPlayedAtMs }
             .take(5)
-            .map { audiobookToMediaItem(it) }
-        val station = currentStation?.let { listOf(stationToMediaItem(it)) }.orEmpty()
+            .map { mediaItems.audiobook(it) }
+        val station = currentStation?.let { listOf(mediaItems.station(it)) }.orEmpty()
         return recentBooks + station
     }
 
@@ -3225,49 +3054,20 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         val stations = resolvedStations
             .filter { LibrarySearch.matches(query, it.name, it.code) }
-            .map { stationToMediaItem(it) }
+            .map { mediaItems.station(it) }
         val bookItems = books
             .filter { LibrarySearch.matches(query, it.title, it.author) }
-            .map { audiobookToMediaItem(it) }
+            .map { mediaItems.audiobook(it) }
         val albums = OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
             .filter { LibrarySearch.matches(query, it.title, it.subtitle) }
             .take(15)
-            .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
+            .map { g -> mediaItems.node(g.id, "${g.title} (${g.trackCount})") }
         val tracks = allTracks
             .filter { LibrarySearch.matches(query, it.title, it.artist, it.album) }
             .take(40)
-            .map { trackToMediaItem(it) }
+            .map { mediaItems.track(it) }
         return stations + bookItems + tracks + albums
     }
-
-    private fun stationToMediaItem(station: RadioStation): MediaItem =
-        MediaItem.Builder()
-            .setMediaId("radio:${station.id}")
-            .setUri(station.streamUrl)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(station.name)
-                    .setSubtitle(station.subtitle)
-                    .setArtworkUri(artworkUri(station.faviconUrl))
-                    .setIsBrowsable(false)
-                    .setIsPlayable(true)
-                    .build()
-            )
-            .build()
-
-    private fun audiobookToMediaItem(book: Audiobook): MediaItem =
-        MediaItem.Builder()
-            .setMediaId("audiobook:${book.id}")
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(book.title)
-                    .setSubtitle("${book.author} · ${(book.progressFraction * 100).toInt()}%")
-                    .setArtworkUri(artworkUri(book.artworkPath))
-                    .setIsBrowsable(false)
-                    .setIsPlayable(true)
-                    .build()
-            )
-            .build()
 
     private fun resolvePlayableMediaItem(item: MediaItem): MediaItem? {
         if (item.localConfiguration != null) return item
@@ -3281,85 +3081,17 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             id.startsWith("bookmark:") -> pl.radiodrive.app.data.BookmarkExport.parseMediaId(id)?.let { (bookId, ch, _) ->
                 val book = PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId } ?: return null
-                return book.chapters.getOrNull(ch)?.let { chapterToMediaItem(book, it).buildUpon().setMediaId(id).build() }
+                return book.chapters.getOrNull(ch)?.let { mediaItems.chapter(book, it).buildUpon().setMediaId(id).build() }
             }
             id.startsWith("audiobook:") -> PlaybackEngineBridge.cachedAudiobooks.value
                 .firstOrNull { it.id == id.removePrefix("audiobook:") }
                 ?.let { book ->
                     val ch = book.chapters.getOrNull(book.currentChapterIndex) ?: book.chapters.firstOrNull()
-                    return ch?.let { chapterToMediaItem(book, it).buildUpon().setMediaId(id).build() }
+                    return ch?.let { mediaItems.chapter(book, it).buildUpon().setMediaId(id).build() }
                 }
             else -> null
         }
         return uri?.takeIf { it.isNotBlank() }?.let { item.buildUpon().setUri(it).build() }
-    }
-
-    /** Audiobook chapter item; chapters embedded in a single M4B/MP3 are clipped out of that file. */
-    private fun chapterToMediaItem(book: Audiobook, ch: pl.radiodrive.app.model.AudiobookChapter): MediaItem {
-        val builder = MediaItem.Builder()
-            .setMediaId("book:${book.id}:${ch.chapterIndex}")
-            .setUri(ch.fileUri.toUri())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(ch.title)
-                    .setArtist(book.author)
-                    .setAlbumTitle(book.title)
-                    .setArtworkUri(artworkUri(book.artworkPath))
-                    .setIsPlayable(true)
-                    .setIsBrowsable(false)
-                    .build()
-            )
-        ch.clipRange?.let { (start, end) ->
-            builder.setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(start)
-                    .setEndPositionMs(end)
-                    .build()
-            )
-        }
-        return builder.build()
-    }
-
-    private fun trackToMediaItem(track: OfflineTrack): MediaItem =
-        MediaItem.Builder()
-            .setMediaId("offline:${track.uriString}")
-            .setUri(playableUri(track))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album.ifBlank { track.folderName })
-                    .setArtworkUri(artworkUri(track.artworkPath))
-                    .setIsBrowsable(false)
-                    .setIsPlayable(true)
-                    .build()
-            )
-            .build()
-
-    /** A podcast episode plays from its auto-downloaded copy when there is one. */
-    private fun playableUri(track: OfflineTrack): android.net.Uri {
-        if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) {
-            pl.radiodrive.app.data.PodcastStore.downloadedFile(this, track.uriString)?.let { return android.net.Uri.fromFile(it) }
-        }
-        return track.uriString.toUri()
-    }
-
-    private fun artworkUri(artwork: String?): android.net.Uri? =
-        pl.radiodrive.app.data.ArtworkProvider.uriFor(this, artwork)
-
-    private fun browsableNode(id: String, title: String, gridChildren: Boolean = false, artwork: String? = null): MediaItem {
-        val meta = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtworkUri(artworkUri(artwork))
-            .setIsBrowsable(true)
-            .setIsPlayable(false)
-        if (gridChildren) {
-            // Children of this node (e.g. albums) are shown as grid tiles in Android Auto
-            meta.setExtras(Bundle().apply {
-                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
-            })
-        }
-        return MediaItem.Builder().setMediaId(id).setMediaMetadata(meta.build()).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -3434,9 +3166,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     companion object {
         private const val TAG = "RadioMediaService"
-        /** About 70 min of a 128 kbps stream, 27 min at 320 kbps. */
-        private const val TIMESHIFT_BYTES = 64L * 1024 * 1024
-        private const val TIMESHIFT_LIVE_SLACK_MS = 12_000L
         private const val NODE_ROOT = "radiodrive_root"
         private const val NODE_RESUME = "radiodrive_resume"
         /** Legacy MediaBrowserCompat root hint read by Android Auto to show the search button. */
