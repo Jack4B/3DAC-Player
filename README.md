@@ -26,6 +26,8 @@
 - **Studio Mastering HUD & Audytor Prawdziwego FLAC** — liczone w locie w 64-bit: **Dynamic Range (DR1–DR20)**, **głośność LUFS**, **True Peak (dBFS)**, **korelacja fazy stereo L↔R (`-1.0 .. +1.0`)** oraz **spektralny wykrywacz Fake-FLAC** (wykrywa transkody MP3 128k/320k ukryte w kontenerze FLAC — działa nawet w trybie Bit-Perfect Pure Direct!).
 - **Akustyka Jazdy GPS (Road-Noise Psychoacoustic Car DSP)** — powyżej 35 km/h płynnie kompensuje w 64-bit szum opon (90 Hz), wokal/mowę (2.8 kHz) i szum wiatru (10 kHz) bez zmiany zapisanego presetu EQ, z 3 profilami kabiny (`EV / Sedan / Autostrada`) i wbudowanym symulatorem prędkości `0–150 km/h`.
 
+- **Tryb Salon (praca przy suszarce)** — dla osób słuchających w hałasie, np. przy blasterze w salonie groomerskim. Kalibracja w słuchawkach przy włączonej suszarce mierzy, które pasma szum zagłusza, a korekcja podbija tylko je (maks. +8 dB, ze ściszeniem całości o szczyt podbicia), płynnie w ok. 1 s. Włącza się automatycznie, gdy mikrofon słyszy suszarkę (sam poziom, nic nie jest nagrywane), albo ręcznie: w ustawieniach, kafelkiem w szybkich ustawieniach lub na widżecie 2×2. Dla audiobooków i podcastów opcjonalna „wyraźna mowa”. Do tego limit głośności i przypomnienie o przerwie. Wyłączony albo czekający nie zmienia ani jednej próbki; przy Bit-Perfect nie działa.
+
 ### 2. Polskie Radio z 3-warstwową blokadą reklam (Ad-Guard)
 - Domyślne polskie stacje (m.in. Radio 357 z `?preroll=0` + failover RedCDN/Revma, Radio Nowy Świat, Antyradio, TOK FM i inne) + dodawanie stacji z otwartego **Radio Browser API** i własnych URL.
 - **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
@@ -60,7 +62,7 @@ Wymagania: **JDK 17+** (CI używa JDK 21), **Android SDK (API 37.2 do kompilacji
 # Testy jednostkowe
 ./gradlew testDebugUnitTest
 
-# Testy na urządzeniu lub emulatorze (start aplikacji, start radia, timeshift; wymaga internetu)
+# Testy na urządzeniu lub emulatorze (start aplikacji, start radia, timeshift, ekran Trybu Salon; wymaga internetu)
 ./gradlew connectedDebugAndroidTest
 
 # Zbudowanie paczki debug APK -> app/build/outputs/apk/debug/3DAC Player.apk

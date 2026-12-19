@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Salon mode: dryer detection by microphone level (nothing is recorded) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -112,6 +115,27 @@
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="false" />
         </service>
+
+        <!-- Quick Settings tile: Salon mode correction on / off -->
+        <service
+            android:name=".widget.SalonTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_salon"
+            android:label="@string/salon_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Salon mode: listens for the dryer (microphone level only) -->
+        <service
+            android:name=".audio.SalonListenerService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Lets headset / car "play" buttons resume playback after the app was closed -->
         <receiver

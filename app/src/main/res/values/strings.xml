@@ -20,4 +20,16 @@
     <string name="shortcut_audiobook_long">Wznów audiobooka</string>
     <string name="shortcut_car">Tryb auta</string>
     <string name="shortcut_car_long">Otwórz tryb auta</string>
+    <string name="salon_title">Tryb Salon</string>
+    <string name="salon_channel">Tryb Salon: nasłuch suszarki</string>
+    <string name="salon_listening_quiet">Nasłuch: cisza, korekcja czeka na suszarkę</string>
+    <string name="salon_listening_dryer">Słychać suszarkę: korekcja włączona</string>
+    <string name="salon_stop_listening">Wyłącz nasłuch</string>
+    <string name="salon_tile_on">Korekcja włączona</string>
+    <string name="salon_tile_off">Wyłączona</string>
+    <string name="salon_tile_waiting">Czeka na suszarkę</string>
+    <string name="salon_tile_setup">Skonfiguruj w aplikacji</string>
+    <string name="salon_toggle">Tryb Salon: włącz lub wyłącz korekcję</string>
+    <string name="salon_break_title">Czas na przerwę dla uszu</string>
+    <string name="salon_break_text">Słuchasz przy suszarce od %1$d min. Zdejmij słuchawki na kilka minut, odpoczną słuch i skóra pod nausznikami.</string>
 </resources>

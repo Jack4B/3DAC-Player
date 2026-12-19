@@ -44,6 +44,9 @@ data class ServicePlaybackSnapshot(
     /** Radio timeshift: how far behind live playback is (-1 when timeshift is off) and how far back it can go. */
     val radioBehindLiveMs: Long = -1L,
     val radioTimeshiftMaxMs: Long = 0L,
+    /** Salon mode: usable now (on, headphones calibrated, not Bit-Perfect) and correction applied. */
+    val salonAvailable: Boolean = false,
+    val salonActive: Boolean = false,
     val activeVehicleSpeedKmh: Float = 0f,
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,

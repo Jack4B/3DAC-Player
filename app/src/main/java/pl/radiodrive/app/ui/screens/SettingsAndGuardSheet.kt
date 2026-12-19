@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -107,6 +108,7 @@ enum class SettingsSection(val titlePl: String) {
     APPEARANCE("Wygląd i interfejs"),
     AUDIO("Dźwięk i Studio DSP"),
     RADIO("Radio i blokada reklam"),
+    SALON("Tryb Salon (praca przy suszarce)"),
     LIBRARY("Biblioteka, okładki i pamięć"),
     CAR_BATTERY("Samochód, OEM i Shizuku"),
     UPDATES("Aktualizacja aplikacji (GitHub)")
@@ -197,11 +199,13 @@ fun SettingsScreen(
     onRefreshShizuku: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit = {},
     onApplyShizukuOemGuard: () -> Unit = {},
-    onInspectShizukuAudio: () -> Unit = {}
+    onInspectShizukuAudio: () -> Unit = {},
+    salonActions: SalonActions? = null,
+    initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
     val brand = remember { BatteryGuardHelper.detectBrand() }
-    var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+    var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
 
     BackHandler {
         if (activeSection != null) activeSection = null else onClose()
@@ -313,6 +317,16 @@ fun SettingsScreen(
                                 accentColor = Color(0xFFEA580C),
                                 onClick = { activeSection = SettingsSection.RADIO }
                             )
+
+                            if (salonActions != null) {
+                                SettingsHubCategoryCard(
+                                    icon = Icons.Rounded.Air,
+                                    title = "Tryb Salon",
+                                    subtitle = salonHubSubtitle(state, extras.salon),
+                                    accentColor = Color(0xFF14B8A6),
+                                    onClick = { activeSection = SettingsSection.SALON }
+                                )
+                            }
 
                             SettingsHubCategoryCard(
                                 icon = Icons.Rounded.LibraryMusic,
@@ -1203,6 +1217,10 @@ fun SettingsScreen(
                         }
 
                         // ==================== 6. IN-APP GITHUB RELEASES UPDATER ====================
+                        SettingsSection.SALON -> {
+                            if (salonActions != null) SalonSettingsSection(state, extras.salon, salonActions)
+                        }
+
                         SettingsSection.UPDATES -> {
                             SettingsGroupCard("Aktualizacje 3DAC Player (GitHub Releases)") {
                                 Row(
@@ -1405,7 +1423,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsHubCategoryCard(
+internal fun SettingsHubCategoryCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -1469,7 +1487,7 @@ private fun SettingsHubCategoryCard(
 }
 
 @Composable
-private fun SettingsGroupCard(
+internal fun SettingsGroupCard(
     title: String,
     content: @Composable () -> Unit
 ) {
@@ -1501,7 +1519,7 @@ private fun SettingsGroupCard(
 }
 
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,

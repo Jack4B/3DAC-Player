@@ -98,5 +98,15 @@
             android:background="@android:color/transparent"
             android:contentDescription="@string/widget_fwd30"
             android:src="@drawable/ic_widget_fwd30" />
+
+        <ImageButton
+            android:id="@+id/widget_salon"
+            android:layout_width="40dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="@string/salon_toggle"
+            android:src="@drawable/ic_salon_off"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

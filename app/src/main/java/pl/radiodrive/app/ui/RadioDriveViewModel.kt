@@ -230,6 +230,32 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { prefs.updateExtras { it.copy(radioTimeshift = enabled) } }
     }
 
+    // ---- Salon mode (Tryb Salon) ----
+
+    val salonCalibration = SalonCalibrationController(viewModelScope, application)
+
+    fun updateSalon(transform: (pl.radiodrive.app.data.SalonSettings) -> pl.radiodrive.app.data.SalonSettings) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(salon = transform(it.salon)) } }
+    }
+
+    fun openSalonCalibration() {
+        val snap = uiState.value
+        salonCalibration.open(snap.activeDeviceKey, snap.activeDeviceProfileLabel.ifBlank { snap.activeDeviceKey })
+    }
+
+    /** Saves the finished calibration for the headphones it was made with. */
+    fun saveSalonCalibration() {
+        val st = salonCalibration.state.value ?: return
+        val profile = st.profile(System.currentTimeMillis()) ?: return
+        salonCalibration.close()
+        updateSalon { it.copy(enabled = true, profiles = it.profiles + (st.deviceKey to profile)) }
+        showFeedback("Tryb Salon: zapisano kalibrację dla ${st.deviceLabel}")
+    }
+
+    fun deleteSalonProfile(deviceKey: String) {
+        updateSalon { it.copy(profiles = it.profiles - deviceKey) }
+    }
+
     fun setDailyGoal(minutes: Int) {
         viewModelScope.launch { prefs.updateExtras { it.copy(dailyGoalMin = minutes.coerceIn(0, 600)) } }
     }
@@ -538,6 +564,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             activeDeviceKey = snap.activeDeviceKey,
             radioBehindLiveMs = snap.radioBehindLiveMs,
             radioTimeshiftMaxMs = snap.radioTimeshiftMaxMs,
+            salonAvailable = snap.salonAvailable,
+            salonActive = snap.salonActive,
             activeVehicleSpeedKmh = snap.activeVehicleSpeedKmh,
             roadSubBassBoostDb = snap.roadSubBassBoostDb,
             roadVocalBoostDb = snap.roadVocalBoostDb,
@@ -1808,6 +1836,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     override fun onCleared() {
+        salonCalibration.close()
         shizukuBridge.release()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null

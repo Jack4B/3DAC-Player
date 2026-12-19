@@ -259,3 +259,29 @@ class SalonModeTest {
         assertArrayEquals(input, out, 0.0)
     }
 }
+
+class SalonToneAndMicTest {
+    @Test
+    fun calibrationPulsesHaveTheExactLevelAndSoftEdges() {
+        val buf = SalonTonePlayer.buildPulses(1000.0, -40.0)
+        val peak = buf.maxOf { abs(it.toDouble()) }
+        assertEquals(-40.0, 20 * log10(peak), 0.1)
+        // Lead-in silence for Bluetooth wake-up, and no hard onset.
+        assertEquals(0f, buf[0], 0f)
+        val firstNonZero = buf.indexOfFirst { it != 0f } / 2
+        val onset = abs(buf[firstNonZero * 2].toDouble())
+        assertTrue(onset < peak * 0.05)
+        // Never louder than the -6 dBFS ceiling.
+        val loud = SalonTonePlayer.buildPulses(1000.0, 0.0)
+        assertEquals(-6.0, 20 * log10(loud.maxOf { abs(it.toDouble()) }), 0.1)
+    }
+
+    @Test
+    fun micRmsInDbfs() {
+        val full = ShortArray(1600) { if (it % 2 == 0) Short.MAX_VALUE else Short.MIN_VALUE }
+        assertEquals(0.0, MicLevelMeter.rmsDbfs(full, full.size), 0.01)
+        val quiet = ShortArray(1600) { (3277 * sin(2 * PI * it / 16.0)).toInt().toShort() }
+        assertEquals(-23.0, MicLevelMeter.rmsDbfs(quiet, quiet.size), 0.2)
+        assertEquals(-120.0, MicLevelMeter.rmsDbfs(ShortArray(10), 10), 0.0)
+    }
+}

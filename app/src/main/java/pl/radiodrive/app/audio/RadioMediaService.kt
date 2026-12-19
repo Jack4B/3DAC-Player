@@ -667,7 +667,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         activeDeviceLabel = newLabel
         PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = newLabel, activeDeviceKey = newKey) }
         // The AutoEQ correction follows the headphones that are actually playing.
-        if (currentExtras.autoEqByDevice.isNotEmpty()) applyEffectiveDspForActiveSource()
+        if (currentExtras.autoEqByDevice.isNotEmpty() || currentExtras.salon.enabled) applyEffectiveDspForActiveSource()
 
         if (!currentSettings.perDeviceAudioProfilesEnabled) return
         val saved = savedDeviceProfiles[newKey] ?: return
@@ -996,8 +996,21 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             )
         } else RoadNoiseCompensation()
 
+        // Salon mode: masking compensation while the dryer runs (never in Bit-Perfect Direct).
+        val salon = currentExtras.salon
+        val salonProfile = if (salon.enabled && !pureDirect) salon.profileFor(activeDeviceKey) else null
+        val salonOn = salonProfile != null && (salon.manualActive || (salon.autoDetect && SalonRuntime.dryerDetected.value))
+        val radioSpeech = salonOn && salon.speechClarity && currentStation?.isTalkHeavy == true
+        val localSpeech = salonOn && salon.speechClarity && (isAudiobook ||
+            (activeSrc == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex))))
+        val radioSalon = if (salonOn && salonProfile != null) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, radioSpeech) else null
+        val localSalon = if (salonOn && salonProfile != null) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, localSpeech) else null
+        salonActiveNow = salonOn
+
         PlaybackEngineBridge.updateSnapshot { snap ->
             snap.copy(
+                salonAvailable = salonProfile != null,
+                salonActive = salonOn,
                 activeVehicleSpeedKmh = roadComp.speedKmh,
                 roadSubBassBoostDb = roadComp.subBassBoostDb.toFloat(),
                 roadVocalBoostDb = roadComp.vocalPresenceBoostDb.toFloat()
@@ -1021,7 +1034,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 roadVocalPresenceBoostDb = roadComp.vocalPresenceBoostDb,
                 roadAirDetailBoostDb = roadComp.airDetailBoostDb,
                 truePeakLimiterEnabled = currentSettings.limiterEnabled,
-                parametricEq = autoEq
+                parametricEq = autoEq,
+                salonFilterGainsDb = radioSalon?.filterGainsDb,
+                salonTrimDb = radioSalon?.trimDb ?: 0.0,
+                salonSpeech = radioSpeech
             )
         )
         radioDsp.updateEqualizer(enabled = false, gainsDb = listOf(0f, 0f, 0f, 0f, 0f), bassBoostStrength = 0)
@@ -1047,7 +1063,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 roadAirDetailBoostDb = roadComp.airDetailBoostDb,
                 truePeakLimiterEnabled = currentSettings.limiterEnabled,
                 replayGainDb = if (isAudiobook) 0.0 else currentReplayGainDb(),
-                parametricEq = autoEq
+                parametricEq = autoEq,
+                salonFilterGainsDb = localSalon?.filterGainsDb,
+                salonTrimDb = localSalon?.trimDb ?: 0.0,
+                salonSpeech = localSpeech
             )
         )
 
@@ -1058,6 +1077,39 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             carCompressor = !pureDirect && currentSettings.carCompressorEnabled,
             antiClipLimiter = false // Handled with superior 64-bit tanh true-peak precision inside SonoraAudiophileProcessor
         )
+    }
+
+    /** Correction applied right now (set in [applyEffectiveDspForActiveSource]). */
+    private var salonActiveNow = false
+    private var salonBreak: pl.radiodrive.app.data.BreakTracker? = null
+    private var salonBreakLimit = 0
+
+    /** Once a second: Salon mode volume cap and break reminder. */
+    private fun salonTick(audible: Boolean) {
+        val salon = currentExtras.salon
+        if (salonActiveNow && salon.volumeCapPercent > 0) {
+            val am = audioManager
+            if (am != null) {
+                runCatching {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val cap = pl.radiodrive.app.data.SalonMode.volumeCapIndex(salon.volumeCapPercent, max)
+                    if (am.getStreamVolume(AudioManager.STREAM_MUSIC) > cap) am.setStreamVolume(AudioManager.STREAM_MUSIC, cap, 0)
+                }
+            }
+        }
+        val limit = if (salon.enabled) salon.breakReminderMin else 0
+        if (limit != salonBreakLimit) {
+            salonBreakLimit = limit
+            salonBreak = if (limit > 0) pl.radiodrive.app.data.BreakTracker(limit) else null
+        }
+        if (salonBreak?.tick(1_000L, audible && salonActiveNow) == true) {
+            pl.radiodrive.app.work.MaintenanceWorker.notify(
+                this, SALON_BREAK_NOTIFICATION_ID,
+                getString(pl.radiodrive.app.R.string.salon_break_title),
+                getString(pl.radiodrive.app.R.string.salon_break_text, limit),
+                channelId = "salon_break", channelName = "Tryb Salon: przerwy"
+            )
+        }
     }
 
     private fun startProgressTicker() {
@@ -1073,6 +1125,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     if (src == PlaybackSource.OFFLINE) countTrackPlayIfDue()
                 }
                 if (tickCount % 120 == 0) flushListeningStats() // every ~30 s
+                if (tickCount % 4 == 0) salonTick(audible)
                 if (src == PlaybackSource.RADIO && tickCount % 4 == 0) updateTimeshiftSnapshot()
                 if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
                     val pos = localPlayer.currentPosition.coerceAtLeast(0L)
@@ -1160,7 +1213,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         serviceAlive = true,
                         artworkPath = snap.liveArtworkPath.ifBlank { if (isRadio) snap.currentStation?.faviconUrl.orEmpty() else "" },
                         progressPermille = if (isRadio) -1 else pl.radiodrive.app.widget.PlayerWidgetProvider.progressPermille(snap.positionMs, snap.durationMs),
-                        isRadio = isRadio
+                        isRadio = isRadio,
+                        salonShown = snap.salonAvailable,
+                        salonOn = snap.salonActive
                     )
                 }
                 .distinctUntilChanged()
@@ -1171,6 +1226,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     } else null
                     pl.radiodrive.app.widget.PlayerWidgetProvider.update(applicationContext, state, art)
                     pl.radiodrive.app.widget.PlaybackTileService.requestRefresh(applicationContext)
+                    pl.radiodrive.app.widget.SalonTileService.requestRefresh(applicationContext)
                 }
         }
     }
@@ -1196,8 +1252,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val before = currentExtras
                 currentExtras = extras
                 if (before.podcastPrefs != extras.podcastPrefs) mainHandler.post { applyPodcastSpeedIfNeeded() }
-                if (before.autoEqByDevice != extras.autoEqByDevice) mainHandler.post { applyEffectiveDspForActiveSource() }
+                if (before.autoEqByDevice != extras.autoEqByDevice || before.salon != extras.salon) {
+                    mainHandler.post { applyEffectiveDspForActiveSource() }
+                }
             }
+        }
+        serviceScope.launch {
+            SalonRuntime.dryerDetected.collect { mainHandler.post { applyEffectiveDspForActiveSource() } }
         }
     }
 
@@ -1625,6 +1686,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val track = currentOfflineQueue.getOrNull(idx)
                 applyPodcastSpeedIfNeeded()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) skipPodcastIntroIfNeeded()
+                // Salon speech clarity follows the item: podcasts on, music off.
+                if (salonActiveNow && currentExtras.salon.speechClarity) applyEffectiveDspForActiveSource()
                 audiophileProcessor.dspCore.currentStreamIsLosslessCodec = isLosslessTrackFilename(track)
                 PlaybackEngineBridge.updateSnapshot {
                     it.copy(
@@ -3181,5 +3244,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_BOOKMARKS = "radiodrive_bookmarks"
         private const val ALARM_CHANNEL_ID = "alarm"
         private const val ALARM_NOTIFICATION_ID = 4107
+        private const val SALON_BREAK_NOTIFICATION_ID = 3602
     }
 }

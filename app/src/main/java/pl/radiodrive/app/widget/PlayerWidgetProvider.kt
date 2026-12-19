@@ -9,6 +9,7 @@ import android.content.Intent
 import android.widget.RemoteViews
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
+import kotlinx.coroutines.launch
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 
 /**
@@ -29,6 +30,10 @@ class PlayerWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val action = intent.action ?: return
+        if (action == ACTION_SALON) {
+            toggleSalon(context)
+            return
+        }
         if (action !in CONTROL_ACTIONS) return
         val receiver = PlaybackEngineBridge.commandReceiver
         if (receiver == null) {
@@ -45,6 +50,19 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    /** Forces the Salon correction on or off (the playback service re-renders the widget). */
+    private fun toggleSalon(context: Context) {
+        val app = context.applicationContext as? pl.radiodrive.app.RadioDriveApp ?: return
+        val pending = goAsync()
+        app.applicationScope.launch {
+            try {
+                app.preferencesRepository.updateExtras { it.copy(salon = it.salon.copy(manualActive = !it.salon.manualActive)) }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
     data class WidgetState(
         val title: String = "",
         val subtitle: String = "",
@@ -54,7 +72,10 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         /** 0..1000, or -1 when there is no progress to show (live radio). */
         val progressPermille: Int = -1,
         /** Radio: the side buttons change station instead of skipping 30 s. */
-        val isRadio: Boolean = false
+        val isRadio: Boolean = false,
+        /** Salon mode button on the 2x2 widget: hidden when the module is off, else correction on/off. */
+        val salonShown: Boolean = false,
+        val salonOn: Boolean = false
     )
 
     companion object {
@@ -63,6 +84,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         private const val ACTION_PREVIOUS = "pl.radiodrive.app.widget.PREVIOUS"
         private const val ACTION_BACK30 = "pl.radiodrive.app.widget.BACK30"
         private const val ACTION_FWD30 = "pl.radiodrive.app.widget.FWD30"
+        private const val ACTION_SALON = "pl.radiodrive.app.widget.SALON"
         private val CONTROL_ACTIONS = setOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREVIOUS, ACTION_BACK30, ACTION_FWD30)
 
         @Volatile
@@ -142,6 +164,9 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_back, openApp)
                 views.setOnClickPendingIntent(R.id.widget_forward, openApp)
             }
+            views.setViewVisibility(R.id.widget_salon, if (state.salonShown) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setImageViewResource(R.id.widget_salon, if (state.salonOn) R.drawable.ic_salon else R.drawable.ic_salon_off)
+            views.setOnClickPendingIntent(R.id.widget_salon, controlIntent(context, ACTION_SALON, 6))
             runCatching { manager.updateAppWidget(ids, views) }
         }
 

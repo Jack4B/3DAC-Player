@@ -41,6 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.LibraryDeleteTarget
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.SmartLibraryEngine
@@ -67,6 +72,9 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: RadioDriveViewModel by viewModels()
 
+    /** Set by the Salon quick tile: open Settings → Salon mode. */
+    private val salonSettingsRequest = mutableStateOf(false)
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -86,6 +94,7 @@ class MainActivity : ComponentActivity() {
             LaunchActions.PLAY_RADIO -> viewModel.playLastStation()
             LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
             LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
+            LaunchActions.SALON_SETTINGS -> salonSettingsRequest.value = true
             else -> return
         }
         // Consume the action so a configuration change / process restore does not replay it.
@@ -97,6 +106,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         if (savedInstanceState == null) handleLaunchIntent(intent)
+        startSalonListenerWhenVisible()
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -132,6 +142,25 @@ class MainActivity : ComponentActivity() {
             val selectedAlbumDetail = albumDetailStack.lastOrNull()
             var selectedAudiobookDetailId by rememberSaveable { mutableStateOf<String?>(null) }
             var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+            var settingsInitialSection by remember { mutableStateOf<pl.radiodrive.app.ui.screens.SettingsSection?>(null) }
+            val salonRequested by salonSettingsRequest
+            androidx.compose.runtime.LaunchedEffect(salonRequested) {
+                if (salonRequested) {
+                    settingsInitialSection = pl.radiodrive.app.ui.screens.SettingsSection.SALON
+                    showSettingsScreen = true
+                    salonSettingsRequest.value = false
+                }
+            }
+            val salonActions = remember {
+                pl.radiodrive.app.ui.screens.SalonActions(
+                    update = viewModel::updateSalon,
+                    openCalibration = viewModel::openSalonCalibration,
+                    calibration = viewModel.salonCalibration,
+                    saveCalibration = viewModel::saveSalonCalibration,
+                    deleteProfile = viewModel::deleteSalonProfile,
+                    startListening = { pl.radiodrive.app.audio.SalonListenerService.start(this@MainActivity) }
+                )
+            }
             var showEqualizerSheet by rememberSaveable { mutableStateOf(false) }
             var optionsAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
             var coverEditAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -149,6 +178,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.refreshBatteryStatus()
                 viewModel.refreshCacheSize()
                 viewModel.refreshShizukuStatus()
+                settingsInitialSection = null
                 showSettingsScreen = true
             }
             val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
@@ -798,7 +828,9 @@ class MainActivity : ComponentActivity() {
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
                             onApplyShizukuOemGuard = viewModel::applyOemGuardWithShizuku,
-                            onInspectShizukuAudio = viewModel::inspectAudioOutputWithShizuku
+                            onInspectShizukuAudio = viewModel::inspectAudioOutputWithShizuku,
+                            salonActions = salonActions,
+                            initialSection = settingsInitialSection
                         )
                     }
 
@@ -1018,6 +1050,21 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshBatteryStatus()
         viewModel.refreshShizukuStatus()
+    }
+
+    /**
+     * Salon mode, automatic detection: the microphone service may only start while the app is
+     * visible, so it is (re)started whenever the app comes to the foreground with it switched on.
+     */
+    private fun startSalonListenerWhenVisible() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                viewModel.extras
+                    .map { it.salon.enabled && it.salon.autoDetect }
+                    .distinctUntilChanged()
+                    .collect { on -> if (on) pl.radiodrive.app.audio.SalonListenerService.start(this@MainActivity) }
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {

@@ -6,4 +6,6 @@ object LaunchActions {
     const val PLAY_RADIO = "pl.radiodrive.app.action.PLAY_RADIO"
     const val RESUME_AUDIOBOOK = "pl.radiodrive.app.action.RESUME_AUDIOBOOK"
     const val CAR_MODE = "pl.radiodrive.app.action.CAR_MODE"
+    /** Opens Settings → Salon mode (quick tile tap before the module is set up). */
+    const val SALON_SETTINGS = "pl.radiodrive.app.action.SALON_SETTINGS"
 }

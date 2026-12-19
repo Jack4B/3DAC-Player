@@ -515,6 +515,8 @@ data class PlayerUiState(
     val activeDeviceKey: String = "SPEAKER",
     val radioBehindLiveMs: Long = -1L,
     val radioTimeshiftMaxMs: Long = 0L,
+    val salonAvailable: Boolean = false,
+    val salonActive: Boolean = false,
     val activeVehicleSpeedKmh: Float = 0f,
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,
