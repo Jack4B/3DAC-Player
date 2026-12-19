@@ -2559,7 +2559,7 @@ private fun RadioHistorySheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    var selectedTab by remember { mutableStateOf(0) } // 0 = Historia, 1 = Radar (Zapisane)
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Historia, 1 = Radar (Zapisane)
     var historyQuery by remember { mutableStateOf("") }
     var historyStation by remember { mutableStateOf<String?>(null) }
     val historyStations = remember(entries) { entries.map { it.stationName }.filter { it.isNotBlank() }.distinct() }
