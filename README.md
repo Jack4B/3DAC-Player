@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Kotlin 2.1 · Jetpack Compose (Material 3) · Haze GPU Glassmorphism · Media3 ExoPlayer · 64-bit Float DSP · SQLite WAL
+  Kotlin 2.5 · Jetpack Compose (Material 3) · Haze GPU Glassmorphism · Media3 ExoPlayer · 64-bit Float DSP · SQLite WAL
 </p>
 
 ---
@@ -54,11 +54,14 @@ Najnowszą gotową paczkę **`3DAC Player.apk`** (Android 8.0+, API 26+) pobierz
 
 ## Budowanie ze źródeł
 
-Wymagania: **JDK 17**, **Android SDK (API 36)**.
+Wymagania: **JDK 17+** (CI używa JDK 21), **Android SDK (API 37.2 do kompilacji)**. Gradle 9.9, AGP 9.5.
 
 ```bash
-# Uruchomienie pełnego zestawu testów jednostkowych (90 testów)
+# Testy jednostkowe
 ./gradlew testDebugUnitTest
+
+# Testy na urządzeniu lub emulatorze (start aplikacji, start radia, timeshift; wymaga internetu)
+./gradlew connectedDebugAndroidTest
 
 # Zbudowanie paczki debug APK -> app/build/outputs/apk/debug/3DAC Player.apk
 ./gradlew assembleDebug
