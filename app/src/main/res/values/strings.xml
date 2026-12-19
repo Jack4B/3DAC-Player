@@ -7,6 +7,10 @@
     <string name="widget_next">Następny</string>
     <string name="widget_play">Odtwarzaj</string>
     <string name="widget_pause">Pauza</string>
+    <string name="widget_large_description">Okładka, postęp i przeskok o 30 sekund</string>
+    <string name="widget_back30">Cofnij 30 sekund</string>
+    <string name="widget_fwd30">Do przodu 30 sekund</string>
+    <string name="widget_large_label">3DAC Player · okładka</string>
     <string name="tile_subtitle_idle">Wznów odtwarzanie</string>
     <string name="shortcut_resume">Wznów</string>
     <string name="shortcut_resume_long">Wznów ostatnie odtwarzanie</string>

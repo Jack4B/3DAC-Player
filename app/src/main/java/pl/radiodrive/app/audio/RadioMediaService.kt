@@ -1122,16 +1122,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         serviceScope.launch {
             PlaybackEngineBridge.snapshot
                 .map { snap ->
+                    val isRadio = snap.activeSource == PlaybackSource.RADIO
                     pl.radiodrive.app.widget.PlayerWidgetProvider.WidgetState(
                         title = snap.liveTitle.ifBlank { snap.currentStation?.name.orEmpty() },
                         subtitle = snap.liveSubtitle,
                         isPlaying = snap.isPlaying,
-                        serviceAlive = true
+                        serviceAlive = true,
+                        artworkPath = snap.liveArtworkPath.ifBlank { if (isRadio) snap.currentStation?.faviconUrl.orEmpty() else "" },
+                        progressPermille = if (isRadio) -1 else pl.radiodrive.app.widget.PlayerWidgetProvider.progressPermille(snap.positionMs, snap.durationMs),
+                        isRadio = isRadio
                     )
                 }
                 .distinctUntilChanged()
                 .collect { state ->
-                    pl.radiodrive.app.widget.PlayerWidgetProvider.update(applicationContext, state)
+                    // Artwork is decoded (or downloaded) only when a 2x2 widget is on the home screen.
+                    val art = if (pl.radiodrive.app.widget.PlayerWidgetProvider.hasLargeWidget(applicationContext)) {
+                        withContext(Dispatchers.IO) { pl.radiodrive.app.widget.WidgetArtwork.load(applicationContext, state.artworkPath) }
+                    } else null
+                    pl.radiodrive.app.widget.PlayerWidgetProvider.update(applicationContext, state, art)
                     pl.radiodrive.app.widget.PlaybackTileService.requestRefresh(applicationContext)
                 }
         }
