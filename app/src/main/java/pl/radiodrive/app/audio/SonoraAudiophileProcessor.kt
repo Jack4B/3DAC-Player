@@ -50,12 +50,18 @@ data class AudiophileDspConfig(
     val truePeakLimiterEnabled: Boolean = true,
     val replayGainDb: Double = 0.0,                    // ReplayGain / R128 normalisation (per track)
     /** Per-device AutoEQ correction (headphones), applied before the user's EQ. */
-    val parametricEq: pl.radiodrive.app.data.ParametricEq? = null
+    val parametricEq: pl.radiodrive.app.data.ParametricEq? = null,
+    /** Salon mode (dryer noise) band boosts, [SalonMode.BANDS_HZ] order; null = off. */
+    val salonFilterGainsDb: DoubleArray? = null,
+    val salonTrimDb: Double = 0.0,
+    /** Salon mode speech compressor (audiobooks / podcasts). */
+    val salonSpeech: Boolean = false
 ) {
     fun hasAnyActiveProcessing(): Boolean {
         if (bitPerfectDirect) return false
         if (abs(replayGainDb) >= 0.05) return true
         if (parametricEq?.isEffective == true) return true
+        if (salonSpeech || salonFilterGainsDb?.any { abs(it) >= 0.05 } == true) return true
         if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
         if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
         if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
@@ -84,7 +90,10 @@ data class AudiophileDspConfig(
             abs(roadAirDetailBoostDb - other.roadAirDetailBoostDb) < 0.05 &&
             truePeakLimiterEnabled == other.truePeakLimiterEnabled &&
             abs(replayGainDb - other.replayGainDb) < 0.01 &&
-            parametricEq == other.parametricEq
+            parametricEq == other.parametricEq &&
+            salonFilterGainsDb.contentEquals(other.salonFilterGainsDb) &&
+            salonTrimDb == other.salonTrimDb &&
+            salonSpeech == other.salonSpeech
     }
 
     override fun hashCode(): Int {
@@ -104,6 +113,9 @@ data class AudiophileDspConfig(
         r = 31 * r + truePeakLimiterEnabled.hashCode()
         r = 31 * r + (replayGainDb * 100).toInt()
         r = 31 * r + (parametricEq?.hashCode() ?: 0)
+        r = 31 * r + (salonFilterGainsDb?.contentHashCode() ?: 0)
+        r = 31 * r + salonTrimDb.hashCode()
+        r = 31 * r + salonSpeech.hashCode()
         return r
     }
 }
@@ -296,6 +308,7 @@ class SonoraAudiophileDspCore {
     private val roadSubShelf = StereoBiquad64()
     private val roadPresencePeak = StereoBiquad64()
     private val roadAirShelf = StereoBiquad64()
+    private val salonStage = SalonStage()
     private var preAmpGainLinear: Double = 1.0
 
     // Zero-allocation 256-pt Radix-2 FFT state for real-time 16-band Live Audio Spectrum
@@ -364,6 +377,7 @@ class SonoraAudiophileDspCore {
         sideLowLpAlpha = 1.0 - exp(-2.0 * PI * 120.0 / sampleRateHz)
         crossfeedLpAlpha = 1.0 - exp(-2.0 * PI * 700.0 / sampleRateHz)
         dcCoeff = exp(-2.0 * PI * 10.0 / sampleRateHz)
+        salonStage.configure(sampleRateHz.toInt())
         coeffsDirty = true
         resetStates()
     }
@@ -386,6 +400,7 @@ class SonoraAudiophileDspCore {
         roadSubShelf.resetState()
         roadPresencePeak.resetState()
         roadAirShelf.resetState()
+        salonStage.resetState()
         sideLowState = 0.0
         cfStateL = 0.0
         cfStateR = 0.0
@@ -519,6 +534,8 @@ class SonoraAudiophileDspCore {
         val applyLimiter = cfg.truePeakLimiterEnabled
         val preGain = preAmpGainLinear
         val peqCount = peqActiveCount
+        salonStage.setTarget(cfg.salonFilterGainsDb, cfg.salonTrimDb, cfg.salonSpeech)
+        val applySalon = !salonStage.isIdle
 
         var idx = 0
         for (f in 0 until frameCount) {
@@ -568,6 +585,12 @@ class SonoraAudiophileDspCore {
                 r = roadPresencePeak.processRight(r)
                 l = roadAirShelf.processLeft(l)
                 r = roadAirShelf.processRight(r)
+            }
+
+            if (applySalon) {
+                salonStage.process(l, r)
+                l = salonStage.outL
+                r = salonStage.outR
             }
 
             if (applyWidth) {
@@ -662,6 +685,8 @@ class SonoraAudiophileDspCore {
         val applyLimiter = cfg.truePeakLimiterEnabled
         val preGain = preAmpGainLinear
         val peqCount = peqActiveCount
+        salonStage.setTarget(cfg.salonFilterGainsDb, cfg.salonTrimDb, cfg.salonSpeech)
+        val applySalon = !salonStage.isIdle
 
         for (i in 0 until frameCount) {
             val rawX = samples[i]
@@ -682,6 +707,7 @@ class SonoraAudiophileDspCore {
                 x = roadPresencePeak.processLeft(x)
                 x = roadAirShelf.processLeft(x)
             }
+            if (applySalon) x = salonStage.processMono(x)
             if (antiPopSamplesRemaining > 0) {
                 val progress = 1.0 - (antiPopSamplesRemaining.toDouble() / antiPopSamplesTotal.toDouble())
                 x *= (0.5 - 0.5 * cos(PI * progress))
