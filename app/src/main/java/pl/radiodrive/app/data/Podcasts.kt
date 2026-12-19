@@ -27,8 +27,16 @@ data class PodcastEpisode(
     val audioUrl: String,
     val pubDateMs: Long = 0L,
     val durationMs: Long = 0L,
-    val description: String = ""
-)
+    val description: String = "",
+    /** Podcasting 2.0 chapters JSON (`<podcast:chapters>`), fetched when the list is opened. */
+    val chaptersUrl: String = "",
+    /** Chapters written straight into the feed (Podlove Simple Chapters). */
+    val chapters: List<PodcastChapter> = emptyList()
+) {
+    val hasChapters: Boolean get() = chapters.isNotEmpty() || chaptersUrl.isNotBlank()
+}
+
+data class PodcastChapter(val startMs: Long, val title: String)
 
 data class PodcastFeed(val subscription: PodcastSubscription, val episodes: List<PodcastEpisode>)
 
@@ -85,7 +93,10 @@ object PodcastCodec {
         .put("image", feed.subscription.imageUrl)
         .put("eps", JSONArray().apply {
             feed.episodes.take(limit).forEach { e ->
-                put(JSONObject().put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs))
+                val o = JSONObject().put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs)
+                if (e.chaptersUrl.isNotBlank()) o.put("cu", e.chaptersUrl)
+                if (e.chapters.isNotEmpty()) o.put("ch", encodeChapters(e.chapters))
+                put(o)
             }
         }).toString()
 
@@ -102,7 +113,9 @@ object PodcastCodec {
                 title = e.optString("t").ifBlank { "Odcinek" },
                 audioUrl = audio,
                 pubDateMs = e.optLong("d"),
-                durationMs = e.optLong("l")
+                durationMs = e.optLong("l"),
+                chaptersUrl = e.optString("cu").takeIf { isHttpUrl(it) }.orEmpty(),
+                chapters = decodeChapters(e.optJSONArray("ch"))
             )
         }
         PodcastFeed(PodcastSubscription(url, o.optString("title").ifBlank { url }, o.optString("author"), o.optString("image")), eps)
@@ -139,7 +152,9 @@ object PodcastCodec {
                 audioUrl = url,
                 pubDateMs = parseRfc822(childText(item, "pubDate")),
                 durationMs = parseDuration(childText(item, "duration", ITUNES_NS)),
-                description = stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(600)
+                description = stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(600),
+                chaptersUrl = (firstChild(item, "chapters", PODCAST_NS) ?: firstChild(item, "chapters", PODCAST_NS_OLD))?.getAttribute("url")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty(),
+                chapters = firstChild(item, "chapters", PSC_NS)?.let { pscChapters(it) }.orEmpty()
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
         PodcastFeed(sub, episodes)
@@ -166,6 +181,73 @@ object PodcastCodec {
         return 0L
     }
 
+    // ---------- chapters ----------
+
+    private const val MAX_CHAPTERS = 300
+
+    fun encodeChapters(list: List<PodcastChapter>): JSONArray = JSONArray().apply {
+        list.forEach { put(JSONObject().put("s", it.startMs).put("t", it.title)) }
+    }
+
+    fun decodeChapters(arr: JSONArray?): List<PodcastChapter> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            PodcastChapter(o.optLong("s").coerceAtLeast(0L), o.optString("t"))
+        }
+    }
+
+    /** Podcasting 2.0 chapters file: `{"chapters":[{"startTime":12.5,"title":"…","toc":false}]}`. */
+    fun parseChaptersJson(json: String): List<PodcastChapter> = runCatching {
+        val arr = JSONObject(json).optJSONArray("chapters") ?: return emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            if (o.has("toc") && !o.optBoolean("toc", true)) return@mapNotNull null
+            val start = o.optDouble("startTime", Double.NaN)
+            if (start.isNaN() || start < 0) return@mapNotNull null
+            PodcastChapter((start * 1000).toLong(), o.optString("title").trim())
+        }.let(::tidyChapters)
+    }.getOrDefault(emptyList())
+
+    /** Podlove Simple Chapters: `<psc:chapter start="00:01:02.500" title="…"/>`. */
+    private fun pscChapters(parent: Element): List<PodcastChapter> {
+        val nodes = parent.childNodes
+        val out = mutableListOf<PodcastChapter>()
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            if ((el.localName ?: el.nodeName.substringAfter(':')) != "chapter") continue
+            val start = parseNormalPlayTime(el.getAttribute("start")) ?: continue
+            out += PodcastChapter(start, el.getAttribute("title").trim())
+        }
+        return tidyChapters(out)
+    }
+
+    /** "12", "01:02", "1:02:03" and "1:02:03.250" -> milliseconds; null when it is not a time. */
+    fun parseNormalPlayTime(raw: String): Long? {
+        val s = raw.trim()
+        if (s.isEmpty()) return null
+        val parts = s.split(':')
+        if (parts.size > 3) return null
+        var seconds = 0.0
+        for (p in parts) {
+            val v = p.toDoubleOrNull() ?: return null
+            if (v < 0) return null
+            seconds = seconds * 60 + v
+        }
+        return (seconds * 1000).toLong()
+    }
+
+    /** Sorted by start, duplicates of the same start dropped, untitled ones numbered. */
+    fun tidyChapters(list: List<PodcastChapter>): List<PodcastChapter> =
+        list.sortedBy { it.startMs }
+            .distinctBy { it.startMs }
+            .take(MAX_CHAPTERS)
+            .mapIndexed { i, c -> if (c.title.isBlank()) c.copy(title = "Rozdział ${i + 1}") else c }
+
+    /** Index of the chapter that plays at [positionMs], or -1 before the first one. */
+    fun chapterAt(chapters: List<PodcastChapter>, positionMs: Long): Int =
+        chapters.indexOfLast { it.startMs <= positionMs }
+
     // ---------- iTunes directory search ----------
 
     fun parseItunesSearch(json: String): List<PodcastSubscription> = runCatching {
@@ -178,9 +260,38 @@ object PodcastCodec {
         }
     }.getOrDefault(emptyList())
 
+    /** Apple top-chart RSS (`/rss/toppodcasts/…/json`): podcast ids in chart order. */
+    fun parseTopChartIds(json: String): List<String> = runCatching {
+        val entries = JSONObject(json).optJSONObject("feed")?.optJSONArray("entry") ?: return emptyList()
+        (0 until entries.length()).mapNotNull { i ->
+            entries.optJSONObject(i)?.optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id")
+                ?.takeIf { id -> id.isNotBlank() && id.all { it.isDigit() } }
+        }.distinct()
+    }.getOrDefault(emptyList())
+
+    /** Lookup results keep the chart order (the lookup API returns them in any order). */
+    fun orderByIds(results: List<Pair<String, PodcastSubscription>>, ids: List<String>): List<PodcastSubscription> {
+        val byId = results.toMap()
+        return ids.mapNotNull { byId[it] }
+    }
+
+    fun parseItunesLookup(json: String): List<Pair<String, PodcastSubscription>> = runCatching {
+        val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
+        (0 until results.length()).mapNotNull { i ->
+            val o = results.optJSONObject(i) ?: return@mapNotNull null
+            val feed = o.optString("feedUrl")
+            val id = o.optLong("collectionId").takeIf { it > 0 }?.toString() ?: return@mapNotNull null
+            if (!isHttpUrl(feed)) null
+            else id to PodcastSubscription(feed, o.optString("collectionName"), o.optString("artistName"), o.optString("artworkUrl600").ifBlank { o.optString("artworkUrl100") })
+        }
+    }.getOrDefault(emptyList())
+
     fun isHttpUrl(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://")
 
     private const val ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+    private const val PODCAST_NS = "https://podcastindex.org/namespace/1.0"
+    private const val PODCAST_NS_OLD = "https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/1.0.md"
+    private const val PSC_NS = "http://podlove.org/simple-chapters"
 
     private fun firstChild(parent: Element, name: String, ns: String? = null): Element? {
         val children = parent.childNodes
@@ -245,6 +356,60 @@ object PodcastClient {
         return null
     }
 
+    /** Chapters JSON of one episode (small file, size-capped). */
+    fun fetchChapters(url: String): List<PodcastChapter> {
+        if (!PodcastCodec.isHttpUrl(url)) return emptyList()
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", AppHttp.USER_AGENT)
+            setRequestProperty("Accept", "application/json+chapters, application/json, */*")
+        }
+        return try {
+            if (conn.responseCode != 200) return emptyList()
+            val text = readCapped(conn, 2 * 1024 * 1024) ?: return emptyList()
+            PodcastCodec.parseChaptersJson(text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Polish top chart of an Apple Podcasts category ([PodcastDirectory]); feed urls via the lookup API. */
+    fun topChart(genreId: Int?, limit: Int = 30): List<PodcastSubscription> {
+        val genre = genreId?.let { "/genre=$it" }.orEmpty()
+        val ids = httpText("https://itunes.apple.com/pl/rss/toppodcasts/limit=$limit$genre/json")
+            ?.let(PodcastCodec::parseTopChartIds).orEmpty()
+        if (ids.isEmpty()) return emptyList()
+        val lookup = httpText("https://itunes.apple.com/lookup?entity=podcast&country=PL&id=" + ids.joinToString(","))
+            ?.let(PodcastCodec::parseItunesLookup).orEmpty()
+        return PodcastCodec.orderByIds(lookup, ids)
+    }
+
+    private fun httpText(url: String): String? {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 12_000
+            setRequestProperty("User-Agent", AppHttp.USER_AGENT)
+        }
+        return try {
+            if (conn.responseCode != 200) null else readCapped(conn, 4 * 1024 * 1024)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun readCapped(conn: HttpURLConnection, max: Int): String? = conn.inputStream.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > max) return null
+        }
+        out.toString("UTF-8")
+    }
+
     fun search(term: String): List<PodcastSubscription> {
         val q = URLEncoder.encode(term.trim(), "UTF-8")
         val conn = (URL("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=25&country=PL&term=$q").openConnection() as HttpURLConnection).apply {
@@ -259,4 +424,27 @@ object PodcastClient {
             conn.disconnect()
         }
     }
+}
+
+/** Categories of the Apple Podcasts chart shown in the "Przeglądaj" view. */
+object PodcastDirectory {
+    data class Category(val genreId: Int?, val label: String)
+
+    val categories = listOf(
+        Category(null, "Najpopularniejsze"),
+        Category(1489, "Wiadomości"),
+        Category(1488, "Kryminalne"),
+        Category(1303, "Komedia"),
+        Category(1324, "Społeczeństwo"),
+        Category(1487, "Historia"),
+        Category(1533, "Nauka"),
+        Category(1321, "Biznes"),
+        Category(1304, "Edukacja"),
+        Category(1512, "Zdrowie"),
+        Category(1318, "Technologia"),
+        Category(1545, "Sport"),
+        Category(1301, "Sztuka"),
+        Category(1310, "Muzyka"),
+        Category(1305, "Dzieci i rodzina")
+    )
 }

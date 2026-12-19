@@ -305,6 +305,21 @@ class MainActivity : ComponentActivity() {
             val autoBackupFolderLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree()
             ) { uri -> if (uri != null) viewModel.setAutoBackupFolder(uri) }
+            val syncCreateLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri -> if (uri != null) viewModel.setSyncFile(uri) }
+            val syncPickLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) viewModel.setSyncFile(uri) }
+            val syncActions = remember(viewModel) {
+                pl.radiodrive.app.ui.screens.ProgressSyncActions(
+                    createFile = { syncCreateLauncher.launch(pl.radiodrive.app.data.ProgressSync.FILE_NAME) },
+                    pickFile = { syncPickLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    syncNow = { viewModel.syncProgressNow() },
+                    setAuto = viewModel::setSyncAuto,
+                    disconnect = viewModel::disconnectSync
+                )
+            }
             val extrasState by viewModel.extras.collectAsStateWithLifecycle()
             // The device is captured when the picker opens, so switching headphones meanwhile changes nothing.
             var pendingAutoEqDevice by rememberSaveable { mutableStateOf("") }
@@ -428,7 +443,15 @@ class MainActivity : ComponentActivity() {
                         markPlayed = viewModel::markPodcastEpisodePlayed,
                         setPrefs = viewModel::setPodcastPrefs,
                         setNotify = viewModel::setPodcastNotify,
-                        setAutoDownload = viewModel::setPodcastAutoDownload
+                        setAutoDownload = viewModel::setPodcastAutoDownload,
+                        loadChapters = viewModel::loadPodcastChapters,
+                        playAt = viewModel::playPodcastEpisodeAt,
+                        browseCategory = viewModel::browsePodcastCategory,
+                        closeDirectory = viewModel::closePodcastDirectory,
+                        toggleQueue = viewModel::togglePodcastQueue,
+                        moveQueue = viewModel::movePodcastQueue,
+                        removeFromQueue = viewModel::removeFromPodcastQueue,
+                        playQueue = viewModel::playPodcastQueue
                     )
                 }
                 pl.radiodrive.app.ui.screens.PodcastsSheet(
@@ -436,7 +459,7 @@ class MainActivity : ComponentActivity() {
                     progress = podcastProgress,
                     browse = podcastBrowse,
                     actions = podcastActions,
-                    onDismiss = { showPodcasts = false; viewModel.closePodcastFeed() },
+                    onDismiss = { showPodcasts = false; viewModel.closePodcastFeed(); viewModel.closePodcastDirectory() },
                     extras = extrasState
                 )
             }
@@ -880,6 +903,7 @@ class MainActivity : ComponentActivity() {
                             onPickAutoBackupFolder = { autoBackupFolderLauncher.launch(null) },
                             onAutoBackupEnabledChange = viewModel::setAutoBackupEnabled,
                             onAutoBackupNow = viewModel::runAutoBackupNow,
+                            syncActions = syncActions,
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
@@ -1106,6 +1130,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshBatteryStatus()
         viewModel.refreshShizukuStatus()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.syncProgressNow(silent = true)
+    }
+
+    override fun onStop() {
+        // Leaving the app hands the latest positions to the other devices.
+        if (!isChangingConfigurations) viewModel.syncProgressNow(silent = true)
+        super.onStop()
     }
 
     /**

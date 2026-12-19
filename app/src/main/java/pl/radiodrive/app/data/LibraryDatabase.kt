@@ -505,6 +505,12 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         writableDatabase.update("audiobooks", cv, "id = ?", arrayOf(audiobookId))
     }
 
+    /** Only the "finished" flag; the position stays (progress sync). */
+    fun updateAudiobookCompletedFlag(audiobookId: String, completed: Boolean) {
+        val cv = ContentValues().apply { put("is_completed", if (completed) 1 else 0) }
+        writableDatabase.update("audiobooks", cv, "id = ?", arrayOf(audiobookId))
+    }
+
     fun resetAudiobookProgress(audiobookId: String) {
         val cv = ContentValues().apply {
             put("is_completed", 0)

@@ -184,6 +184,7 @@ fun SettingsScreen(
     onPickAutoBackupFolder: () -> Unit = {},
     onAutoBackupEnabledChange: (Boolean) -> Unit = {},
     onAutoBackupNow: () -> Unit = {},
+    syncActions: ProgressSyncActions = ProgressSyncActions(),
     onTrueCrossfadeChange: (Boolean) -> Unit = {},
     onRadioTimeshiftChange: (Boolean) -> Unit = {},
     listeningStatsLabel: String = "",
@@ -983,6 +984,10 @@ fun SettingsScreen(
                                 )
                             }
 
+                            SettingsGroupCard("Synchronizacja postępów") {
+                                ProgressSyncSettings(extras, syncActions)
+                            }
+
                             SettingsGroupCard("ListenBrainz (scrobbling)") {
                                 ListenBrainzSettings(
                                     state = listenBrainz,
@@ -1614,6 +1619,50 @@ private fun ListenBrainzSettings(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.queued > 0) OutlinedButton(onClick = onFlush) { Text("Wyślij teraz") }
             TextButton(onClick = onDisconnect) { Text("Rozłącz") }
+        }
+    }
+}
+
+class ProgressSyncActions(
+    val createFile: () -> Unit = {},
+    val pickFile: () -> Unit = {},
+    val syncNow: () -> Unit = {},
+    val setAuto: (Boolean) -> Unit = {},
+    val disconnect: () -> Unit = {}
+)
+
+@Composable
+private fun ProgressSyncSettings(extras: pl.radiodrive.app.data.ExtrasSettings, actions: ProgressSyncActions) {
+    val connected = extras.syncUri.isNotBlank()
+    Text(
+        if (!connected) {
+            "Jeden plik w Dysku Google (lub folderze synchronizowanym z innym telefonem) trzyma miejsca w audiobookach, " +
+                "postęp odcinków, ulubione stacje i subskrypcje podcastów. Na pierwszym urządzeniu utwórz plik, " +
+                "na kolejnych wskaż ten sam."
+        } else {
+            val last = if (extras.lastSyncMs > 0) {
+                java.text.SimpleDateFormat("d.MM.yyyy HH:mm", java.util.Locale.forLanguageTag("pl")).format(java.util.Date(extras.lastSyncMs))
+            } else "jeszcze nie było"
+            "Ostatnia synchronizacja: $last" + (if (extras.lastSyncResult.isNotBlank()) "\n${extras.lastSyncResult}" else "")
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (extras.lastSyncResult.startsWith("Błąd")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (connected) {
+        SettingsSwitchRow(
+            title = "Synchronizuj automatycznie",
+            subtitle = "Przy otwarciu aplikacji i po wyjściu z niej.",
+            checked = extras.syncAuto,
+            onCheckedChange = actions.setAuto
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(onClick = actions.syncNow, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) { Text("Synchronizuj teraz") }
+            TextButton(onClick = actions.disconnect) { Text("Odłącz") }
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = actions.createFile, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) { Text("Utwórz plik") }
+            OutlinedButton(onClick = actions.pickFile, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) { Text("Wskaż istniejący") }
         }
     }
 }

@@ -90,6 +90,10 @@ object PodcastStore {
     fun downloadedFile(context: Context, audioUrl: String): File? =
         audioFile(context, audioUrl).takeIf { it.isFile && it.length() > 0L }
 
+    fun deleteDownload(context: Context, audioUrl: String) {
+        runCatching { audioFile(context, audioUrl).delete() }
+    }
+
     fun downloadedCount(context: Context): Int = audioDir(context).listFiles()?.count { !it.name.endsWith(".part") } ?: 0
 
     /** Downloads one episode (follows redirects, size cap). Returns true when the file is ready. */

@@ -11,12 +11,20 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -50,7 +58,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.PodcastDirectory
+import pl.radiodrive.app.data.PodcastQueue
+import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.PodcastPrefs
 import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastEpisode
@@ -66,7 +78,14 @@ data class PodcastBrowseState(
     val feed: PodcastFeed? = null,
     val searching: Boolean = false,
     val searchResults: List<PodcastSubscription> = emptyList(),
-    val message: String? = null
+    val message: String? = null,
+    /** Chapters by episode audio url, once loaded. */
+    val chapters: Map<String, List<PodcastChapter>> = emptyMap(),
+    val loadingChapters: Set<String> = emptySet(),
+    /** Selected category of the directory, or -1 when it is closed. */
+    val directoryIndex: Int = -1,
+    val directory: List<PodcastSubscription> = emptyList(),
+    val directoryLoading: Boolean = false
 )
 
 class PodcastActions(
@@ -80,7 +99,15 @@ class PodcastActions(
     val markPlayed: (String, Boolean) -> Unit,
     val setPrefs: (String, PodcastPrefs) -> Unit = { _, _ -> },
     val setNotify: (Boolean) -> Unit = {},
-    val setAutoDownload: (Boolean, Int) -> Unit = { _, _ -> }
+    val setAutoDownload: (Boolean, Int) -> Unit = { _, _ -> },
+    val loadChapters: (PodcastEpisode) -> Unit = {},
+    val playAt: (PodcastFeed, Int, Long) -> Unit = { _, _, _ -> },
+    val browseCategory: (Int) -> Unit = {},
+    val closeDirectory: () -> Unit = {},
+    val toggleQueue: (PodcastSubscription, PodcastEpisode) -> Unit = { _, _ -> },
+    val moveQueue: (String, Int) -> Unit = { _, _ -> },
+    val removeFromQueue: (String) -> Unit = {},
+    val playQueue: (Int) -> Unit = {}
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,21 +131,38 @@ fun PodcastsSheet(
         ) {
             val feed = browse.feed
             if (feed != null) {
-                FeedView(feed, subscriptions.any { it.feedUrl == feed.subscription.feedUrl }, progress, actions, extras.prefsFor(feed.subscription.feedUrl))
+                FeedView(
+                    feed = feed,
+                    subscribed = subscriptions.any { it.feedUrl == feed.subscription.feedUrl },
+                    progress = progress,
+                    actions = actions,
+                    prefs = extras.prefsFor(feed.subscription.feedUrl),
+                    browse = browse,
+                    queuedUrls = extras.podcastQueue.map { it.audioUrl }.toSet()
+                )
             } else if (browse.loadingFeed) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(22.dp))
                     Text("Pobieram listę odcinków…")
                 }
+            } else if (browse.directoryIndex >= 0) {
+                CategoryView(subscriptions, browse, actions)
             } else {
-                DirectoryView(subscriptions, browse, actions, extras)
+                DirectoryView(subscriptions, progress, browse, actions, extras)
             }
         }
     }
 }
 
 @Composable
-private fun DirectoryView(subscriptions: List<PodcastSubscription>, browse: PodcastBrowseState, actions: PodcastActions, extras: ExtrasSettings) {
+private fun DirectoryView(
+    subscriptions: List<PodcastSubscription>,
+    progress: Map<String, Long>,
+    browse: PodcastBrowseState,
+    actions: PodcastActions,
+    extras: ExtrasSettings
+) {
+    val queue = PodcastQueue.withoutFinished(extras.podcastQueue, progress)
     var query by rememberSaveable { mutableStateOf("") }
     val isUrl = PodcastCodec.isHttpUrl(query.trim())
     Text("Podcasty", style = MaterialTheme.typography.titleLarge)
@@ -134,6 +178,10 @@ private fun DirectoryView(subscriptions: List<PodcastSubscription>, browse: Podc
             Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z adresu RSS") }
         } else {
             Button(onClick = { actions.search(query) }, enabled = query.trim().length >= 2) { Text("Szukaj") }
+        }
+        OutlinedButton(onClick = { actions.browseCategory(0) }) {
+            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Przeglądaj", modifier = Modifier.padding(start = 6.dp))
         }
         if (browse.searching) CircularProgressIndicator(modifier = Modifier.size(22.dp).align(Alignment.CenterVertically))
     }
@@ -154,6 +202,20 @@ private fun DirectoryView(subscriptions: List<PodcastSubscription>, browse: Podc
                 )
             }
         }
+        if (queue.isNotEmpty()) {
+            item(key = "pod_queue_h") { SectionLabel("Do posłuchania (${queue.size})") }
+            itemsIndexed(queue, key = { _, q -> "q_" + q.audioUrl }) { idx, q ->
+                QueueRow(
+                    item = q,
+                    stored = progress[q.audioUrl],
+                    first = idx == 0,
+                    last = idx == queue.lastIndex,
+                    onPlay = { actions.playQueue(idx) },
+                    onMove = { delta -> actions.moveQueue(q.audioUrl, delta) },
+                    onRemove = { actions.removeFromQueue(q.audioUrl) }
+                )
+            }
+        }
         item(key = "pod_subs_h") { SectionLabel("Twoje podcasty (${subscriptions.size})") }
         if (subscriptions.isEmpty()) {
             item(key = "pod_empty") {
@@ -169,6 +231,73 @@ private fun DirectoryView(subscriptions: List<PodcastSubscription>, browse: Podc
         }
         if (subscriptions.isNotEmpty()) {
             item(key = "pod_auto") { AutomationCard(extras, actions) }
+        }
+    }
+}
+
+@Composable
+private fun CategoryView(subscriptions: List<PodcastSubscription>, browse: PodcastBrowseState, actions: PodcastActions) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = actions.closeDirectory) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć") }
+        Text("Katalog podcastów", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        if (browse.directoryLoading) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(PodcastDirectory.categories, key = { i, _ -> "cat_$i" }) { i, cat ->
+            FilterChip(selected = browse.directoryIndex == i, onClick = { actions.browseCategory(i) }, label = { Text(cat.label) })
+        }
+    }
+    browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    Text(
+        "Ranking Apple Podcasts w Polsce. Stuknij, aby zobaczyć odcinki.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    LazyColumn(modifier = Modifier.fillMaxWidth().height(460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(browse.directory, key = { i, sub -> "dir_${i}_" + sub.feedUrl }) { i, sub ->
+            val subscribed = subscriptions.any { it.feedUrl == sub.feedUrl }
+            PodcastRow(
+                sub = sub,
+                subscribed = subscribed,
+                rank = i + 1,
+                onOpen = { actions.open(sub) },
+                onToggle = { if (subscribed) actions.unsubscribe(sub.feedUrl) else actions.subscribe(sub) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(
+    item: QueuedEpisode,
+    stored: Long?,
+    first: Boolean,
+    last: Boolean,
+    onPlay: () -> Unit,
+    onMove: (Int) -> Unit,
+    onRemove: () -> Unit
+) {
+    val ep = item.episode
+    val status = when {
+        stored != null && stored > 0 && ep.durationMs > 0 -> "zostało ${TimeFormatters.formatCompactRemaining(ep.durationMs - stored)}"
+        ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
+        else -> ""
+    }
+    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(item.subscription.title, status).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = { onMove(-1) }, enabled = !first) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Wyżej") }
+            IconButton(onClick = { onMove(1) }, enabled = !last) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Niżej") }
+            IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, contentDescription = "Usuń z listy") }
         }
     }
 }
@@ -271,9 +400,17 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: () -> Unit, onToggle: () -> Unit) {
+private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, rank: Int = 0) {
     Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (rank > 0) {
+                Text(
+                    "$rank",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(sub.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (sub.author.isNotBlank()) {
@@ -292,7 +429,15 @@ private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: ()
 }
 
 @Composable
-private fun FeedView(feed: PodcastFeed, subscribed: Boolean, progress: Map<String, Long>, actions: PodcastActions, prefs: PodcastPrefs) {
+private fun FeedView(
+    feed: PodcastFeed,
+    subscribed: Boolean,
+    progress: Map<String, Long>,
+    actions: PodcastActions,
+    prefs: PodcastPrefs,
+    browse: PodcastBrowseState,
+    queuedUrls: Set<String>
+) {
     val dateFmt = remember { SimpleDateFormat("d.MM.yyyy", Locale.forLanguageTag("pl-PL")) }
     val context = LocalContext.current
     val downloaded by produceState(emptySet<String>(), feed) {
@@ -324,15 +469,35 @@ private fun FeedView(feed: PodcastFeed, subscribed: Boolean, progress: Map<Strin
                 stored = progress[ep.audioUrl],
                 dateText = if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "",
                 downloaded = ep.audioUrl in downloaded,
+                queued = ep.audioUrl in queuedUrls,
+                chapters = browse.chapters[ep.audioUrl],
+                chaptersLoading = ep.audioUrl in browse.loadingChapters,
                 onPlay = { actions.play(feed, idx) },
-                onTogglePlayed = { played -> actions.markPlayed(ep.audioUrl, played) }
+                onTogglePlayed = { played -> actions.markPlayed(ep.audioUrl, played) },
+                onToggleQueue = { actions.toggleQueue(feed.subscription, ep) },
+                onLoadChapters = { actions.loadChapters(ep) },
+                onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) }
             )
         }
     }
 }
 
 @Composable
-private fun EpisodeRow(ep: PodcastEpisode, stored: Long?, dateText: String, downloaded: Boolean, onPlay: () -> Unit, onTogglePlayed: (Boolean) -> Unit) {
+private fun EpisodeRow(
+    ep: PodcastEpisode,
+    stored: Long?,
+    dateText: String,
+    downloaded: Boolean,
+    queued: Boolean,
+    chapters: List<PodcastChapter>?,
+    chaptersLoading: Boolean,
+    onPlay: () -> Unit,
+    onTogglePlayed: (Boolean) -> Unit,
+    onToggleQueue: () -> Unit,
+    onLoadChapters: () -> Unit,
+    onPlayChapter: (Long) -> Unit
+) {
+    var chaptersOpen by rememberSaveable(ep.audioUrl) { mutableStateOf(false) }
     val finished = stored == PodcastCodec.FINISHED
     val status = when {
         finished -> "Wysłuchany"
@@ -357,12 +522,56 @@ private fun EpisodeRow(ep: PodcastEpisode, stored: Long?, dateText: String, down
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (ep.hasChapters) {
+                IconButton(onClick = { chaptersOpen = !chaptersOpen; if (chaptersOpen) onLoadChapters() }) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.FormatListBulleted,
+                        contentDescription = if (chaptersOpen) "Zwiń rozdziały" else "Rozdziały",
+                        tint = if (chaptersOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            IconButton(onClick = onToggleQueue) {
+                Icon(
+                    if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = if (queued) "Usuń z listy Do posłuchania" else "Dodaj do listy Do posłuchania",
+                    tint = if (queued) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             IconButton(onClick = { onTogglePlayed(!finished) }) {
                 Icon(
                     if (finished) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = if (finished) "Oznacz jako niewysłuchany" else "Oznacz jako wysłuchany",
                     tint = if (finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+    if (chaptersOpen) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            when {
+                chaptersLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("Wczytuję rozdziały…", style = MaterialTheme.typography.bodySmall)
+                }
+                chapters.isNullOrEmpty() -> Text(
+                    "Nie udało się wczytać rozdziałów.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> chapters.forEach { ch ->
+                    Surface(onClick = { onPlayChapter(ch.startMs) }, shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Text(
+                                TimeFormatters.formatTimestamp(ch.startMs),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 10.dp)
+                            )
+                            Text(ch.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }

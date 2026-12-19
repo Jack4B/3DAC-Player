@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.PodcastAutomation
 import pl.radiodrive.app.data.PodcastClient
+import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastStore
 import java.util.concurrent.TimeUnit
 
@@ -62,6 +63,12 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     wanted.forEach { ep -> if (!isStopped) runCatching { PodcastStore.download(app, ep.audioUrl) } }
                 }
             }
+        }
+        if (extras.podcastAutoDownload) {
+            // "Do posłuchania" episodes are kept offline too.
+            val queued = PodcastQueue.withoutFinished(extras.podcastQueue, progress)
+            keep += queued.map { it.audioUrl }
+            if (unmetered) queued.forEach { q -> if (!isStopped) runCatching { PodcastStore.download(app, q.audioUrl) } }
         }
         if (!isStopped) {
             // Finished or unsubscribed episodes (or the feature switched off) free their space.

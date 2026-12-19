@@ -1,0 +1,75 @@
+package pl.radiodrive.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One episode on the "Do posłuchania" list, with enough of its podcast to play it offline. */
+data class QueuedEpisode(val subscription: PodcastSubscription, val episode: PodcastEpisode) {
+    val audioUrl: String get() = episode.audioUrl
+}
+
+/** The "Do posłuchania" list: order kept by the user, finished episodes drop off. */
+object PodcastQueue {
+    const val MAX_SIZE = 200
+
+    fun contains(queue: List<QueuedEpisode>, audioUrl: String): Boolean = queue.any { it.audioUrl == audioUrl }
+
+    /** Adds to the end (or moves nothing when already queued). */
+    fun add(queue: List<QueuedEpisode>, item: QueuedEpisode): List<QueuedEpisode> =
+        if (contains(queue, item.audioUrl)) queue else (queue + item).takeLast(MAX_SIZE)
+
+    fun remove(queue: List<QueuedEpisode>, audioUrl: String): List<QueuedEpisode> = queue.filterNot { it.audioUrl == audioUrl }
+
+    fun toggle(queue: List<QueuedEpisode>, item: QueuedEpisode): List<QueuedEpisode> =
+        if (contains(queue, item.audioUrl)) remove(queue, item.audioUrl) else add(queue, item)
+
+    /** Moves the episode one place up (-1) or down (+1). */
+    fun move(queue: List<QueuedEpisode>, audioUrl: String, delta: Int): List<QueuedEpisode> {
+        val from = queue.indexOfFirst { it.audioUrl == audioUrl }
+        if (from < 0) return queue
+        val to = (from + delta).coerceIn(0, queue.lastIndex)
+        if (to == from) return queue
+        return queue.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    fun withoutFinished(queue: List<QueuedEpisode>, progress: Map<String, Long>): List<QueuedEpisode> =
+        queue.filterNot { progress[it.audioUrl] == PodcastCodec.FINISHED }
+
+    fun encode(queue: List<QueuedEpisode>): JSONArray = JSONArray().apply {
+        queue.forEach { q ->
+            val e = q.episode
+            val s = q.subscription
+            put(
+                JSONObject()
+                    .put("f", s.feedUrl).put("pt", s.title).put("pa", s.author).put("pi", s.imageUrl)
+                    .put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs)
+                    .apply {
+                        if (e.chaptersUrl.isNotBlank()) put("cu", e.chaptersUrl)
+                        if (e.chapters.isNotEmpty()) put("ch", PodcastCodec.encodeChapters(e.chapters))
+                    }
+            )
+        }
+    }
+
+    fun decode(arr: JSONArray?): List<QueuedEpisode> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val feed = o.optString("f")
+            val audio = o.optString("u")
+            if (!PodcastCodec.isHttpUrl(feed) || !PodcastCodec.isHttpUrl(audio)) return@mapNotNull null
+            QueuedEpisode(
+                PodcastSubscription(feed, o.optString("pt").ifBlank { feed }, o.optString("pa"), o.optString("pi")),
+                PodcastEpisode(
+                    guid = o.optString("g").ifBlank { audio },
+                    title = o.optString("t").ifBlank { "Odcinek" },
+                    audioUrl = audio,
+                    pubDateMs = o.optLong("d"),
+                    durationMs = o.optLong("l"),
+                    chaptersUrl = o.optString("cu").takeIf { PodcastCodec.isHttpUrl(it) }.orEmpty(),
+                    chapters = PodcastCodec.decodeChapters(o.optJSONArray("ch"))
+                )
+            )
+        }.distinctBy { it.audioUrl }.take(MAX_SIZE)
+    }
+}

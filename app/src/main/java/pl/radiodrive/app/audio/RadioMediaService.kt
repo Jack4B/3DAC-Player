@@ -1401,7 +1401,28 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val pos = localPlayer.currentPosition.coerceAtLeast(0L)
         val dur = localPlayer.duration.takeIf { it > 0L } ?: track.durationMs
         val value = if (dur > 0L && dur - pos < 30_000L) pl.radiodrive.app.data.PodcastCodec.FINISHED else pos
-        app.applicationScope.launch { app.preferencesRepository.setPodcastProgress(track.uriString, value) }
+        if (value == pl.radiodrive.app.data.PodcastCodec.FINISHED) {
+            if (cachedPodcastProgress[track.uriString] == value) return
+            finishedPodcastDownloads += track.uriString
+            app.applicationScope.launch { app.preferencesRepository.finishPodcastEpisode(track.uriString) }
+        } else {
+            app.applicationScope.launch { app.preferencesRepository.setPodcastProgress(track.uriString, value) }
+        }
+    }
+
+    /** Downloaded copies of finished episodes, deleted once they stop playing. */
+    private val finishedPodcastDownloads = mutableSetOf<String>()
+
+    private fun deleteFinishedPodcastDownloads(keepCurrent: Boolean = true) {
+        if (finishedPodcastDownloads.isEmpty()) return
+        val current = if (keepCurrent) currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)?.uriString else null
+        val toDelete = finishedPodcastDownloads.filter { it != current }
+        if (toDelete.isEmpty()) return
+        finishedPodcastDownloads.removeAll(toDelete.toSet())
+        val ctx = applicationContext
+        app.applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            toDelete.forEach { url -> pl.radiodrive.app.data.PodcastStore.deleteDownload(ctx, url) }
+        }
     }
 
     private fun countTrackPlayIfDue() {
@@ -1687,6 +1708,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val track = currentOfflineQueue.getOrNull(idx)
                 applyPodcastSpeedIfNeeded()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) skipPodcastIntroIfNeeded()
+                deleteFinishedPodcastDownloads()
                 // Salon speech clarity follows the item: podcasts on, music off.
                 if (salonActiveNow && currentExtras.salon.speechClarity) applyEffectiveDspForActiveSource()
                 audiophileProcessor.dspCore.currentStreamIsLosslessCodec = isLosslessTrackFilename(track)
@@ -3237,6 +3259,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         persistLastSessionSnapshot(force = true)
         flushListeningStats()
+        deleteFinishedPodcastDownloads(keepCurrent = false)
         audiophileProcessor.dspCore.onSpectrumFrame = null
         audiophileProcessor.dspCore.onMasteringTelemetry = null
         radioAudiophileProcessor.dspCore.onSpectrumFrame = null

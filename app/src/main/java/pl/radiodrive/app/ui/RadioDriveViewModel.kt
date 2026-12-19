@@ -1655,7 +1655,144 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun markPodcastEpisodePlayed(audioUrl: String, played: Boolean) {
         viewModelScope.launch {
-            prefs.setPodcastProgress(audioUrl, if (played) pl.radiodrive.app.data.PodcastCodec.FINISHED else 0L)
+            if (played) {
+                prefs.finishPodcastEpisode(audioUrl)
+                // A finished episode frees its space at once (unless it is the one playing).
+                if (PlaybackEngineBridge.snapshot.value.currentTrack?.uriString != audioUrl) {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.deleteDownload(app, audioUrl) }
+                }
+            } else {
+                prefs.setPodcastProgress(audioUrl, 0L)
+            }
+        }
+    }
+
+    // ---------- chapters ----------
+
+    fun loadPodcastChapters(ep: pl.radiodrive.app.data.PodcastEpisode) {
+        val st = _podcastBrowse.value
+        if (ep.audioUrl in st.chapters || ep.audioUrl in st.loadingChapters) return
+        if (ep.chapters.isNotEmpty() || ep.chaptersUrl.isBlank()) {
+            _podcastBrowse.update { it.copy(chapters = it.chapters + (ep.audioUrl to ep.chapters)) }
+            return
+        }
+        _podcastBrowse.update { it.copy(loadingChapters = it.loadingChapters + ep.audioUrl) }
+        viewModelScope.launch {
+            val list = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.PodcastClient.fetchChapters(ep.chaptersUrl) }.getOrDefault(emptyList())
+            }
+            _podcastBrowse.update { it.copy(chapters = it.chapters + (ep.audioUrl to list), loadingChapters = it.loadingChapters - ep.audioUrl) }
+        }
+    }
+
+    // ---------- directory ----------
+
+    fun browsePodcastCategory(index: Int) {
+        val cat = pl.radiodrive.app.data.PodcastDirectory.categories.getOrNull(index) ?: return
+        podcastJob?.cancel()
+        _podcastBrowse.update { it.copy(directoryIndex = index, directoryLoading = true, directory = emptyList(), message = null) }
+        podcastJob = viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.PodcastClient.topChart(cat.genreId) }
+            }
+            _podcastBrowse.update {
+                it.copy(
+                    directoryLoading = false,
+                    directory = result.getOrDefault(emptyList()),
+                    message = when {
+                        result.isFailure -> "Brak połączenia z katalogiem podcastów."
+                        result.getOrNull().isNullOrEmpty() -> "Katalog nie zwrócił podcastów w tej kategorii."
+                        else -> null
+                    }
+                )
+            }
+        }
+    }
+
+    fun closePodcastDirectory() = _podcastBrowse.update { it.copy(directoryIndex = -1, directory = emptyList(), directoryLoading = false) }
+
+    // ---------- "Do posłuchania" ----------
+
+    fun togglePodcastQueue(sub: pl.radiodrive.app.data.PodcastSubscription, ep: pl.radiodrive.app.data.PodcastEpisode) {
+        viewModelScope.launch {
+            val queued = pl.radiodrive.app.data.PodcastQueue.contains(extras.value.podcastQueue, ep.audioUrl)
+            prefs.updateExtras { it.copy(podcastQueue = pl.radiodrive.app.data.PodcastQueue.toggle(it.podcastQueue, pl.radiodrive.app.data.QueuedEpisode(sub, ep))) }
+            showFeedback(if (queued) "Usunięto z listy „Do posłuchania”." else "Dodano do listy „Do posłuchania”.")
+            if (!queued && extras.value.podcastAutoDownload) runCatching { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
+        }
+    }
+
+    fun movePodcastQueue(audioUrl: String, delta: Int) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastQueue = pl.radiodrive.app.data.PodcastQueue.move(it.podcastQueue, audioUrl, delta)) } }
+    }
+
+    fun removeFromPodcastQueue(audioUrl: String) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastQueue = pl.radiodrive.app.data.PodcastQueue.remove(it.podcastQueue, audioUrl)) } }
+    }
+
+    /** Plays the list from [index]; each episode resumes where it was left. */
+    fun playPodcastQueue(index: Int) {
+        val queue = pl.radiodrive.app.data.PodcastQueue.withoutFinished(extras.value.podcastQueue, podcastProgress.value)
+        val item = queue.getOrNull(index) ?: return
+        val tracks = queue.map { pl.radiodrive.app.data.PodcastCodec.toTrack(it.subscription, it.episode) }
+        playOfflineQueue("Do posłuchania", tracks, index, podcastStartMs(item.subscription.feedUrl, item.episode, null))
+    }
+
+    // ---------- progress sync ----------
+
+    private var lastSyncStartMs = 0L
+
+    fun setSyncFile(uri: android.net.Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(syncUri = uri.toString(), lastSyncResult = "") }
+            syncProgressNow()
+        }
+    }
+
+    fun setSyncAuto(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(syncAuto = enabled) } }
+    }
+
+    fun disconnectSync() {
+        viewModelScope.launch {
+            val old = extras.value.syncUri
+            if (old.isNotBlank()) runCatching {
+                app.contentResolver.releasePersistableUriPermission(
+                    old.toUri(),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            prefs.updateExtras { it.copy(syncUri = "", lastSyncMs = 0L, lastSyncResult = "") }
+        }
+    }
+
+    /** Manual sync shows the result; the automatic one (app start / leaving the app) stays quiet unless it changed something. */
+    fun syncProgressNow(silent: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (silent && now - lastSyncStartMs < 15_000L) return
+        lastSyncStartMs = now
+        app.applicationScope.launch {
+            val ex = prefs.extrasFlow.first()
+            if (ex.syncUri.isBlank() || (silent && !ex.syncAuto)) return@launch
+            val result = runCatching {
+                pl.radiodrive.app.data.ProgressSync.run(app, prefs, db, ex.syncUri.toUri())
+            }
+            val message = result.fold(
+                onSuccess = { it.first },
+                onFailure = { "Błąd synchronizacji: ${it.message ?: it.javaClass.simpleName}" }
+            )
+            prefs.updateExtras { it.copy(lastSyncMs = System.currentTimeMillis(), lastSyncResult = message) }
+            val changes = result.getOrNull()?.second
+            if (changes != null && changes.books.isNotEmpty()) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { reloadAudiobooksFromDb() }
+            }
+            if (!silent || (changes != null && !changes.isEmpty)) PlaybackEngineBridge.postUserMessage(message)
         }
     }
 
@@ -1663,11 +1800,22 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun playPodcastEpisode(feed: pl.radiodrive.app.data.PodcastFeed, index: Int) {
         val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
         val ep = feed.episodes.getOrNull(index) ?: return
+        playOfflineQueue(feed.subscription.title, tracks, index, podcastStartMs(feed.subscription.feedUrl, ep, null))
+    }
+
+    /** Starts an episode at a chapter. */
+    fun playPodcastEpisodeAt(feed: pl.radiodrive.app.data.PodcastFeed, index: Int, positionMs: Long) {
+        val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
+        val ep = feed.episodes.getOrNull(index) ?: return
+        playOfflineQueue(feed.subscription.title, tracks, index, podcastStartMs(feed.subscription.feedUrl, ep, positionMs))
+    }
+
+    private fun podcastStartMs(feedUrl: String, ep: pl.radiodrive.app.data.PodcastEpisode, explicitMs: Long?): Long {
+        if (explicitMs != null) return explicitMs.coerceAtLeast(0L)
         val stored = podcastProgress.value[ep.audioUrl] ?: 0L
         val resume = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
-        val skipIntro = extras.value.prefsFor(feed.subscription.feedUrl).skipIntroSec
-        val start = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(resume, skipIntro, ep.durationMs)
-        playOfflineQueue(feed.subscription.title, tracks, index, start)
+        val skipIntro = extras.value.prefsFor(feedUrl).skipIntroSec
+        return pl.radiodrive.app.data.PodcastAutomation.startPositionMs(resume, skipIntro, ep.durationMs)
     }
 
     val alarm: StateFlow<pl.radiodrive.app.alarm.AlarmConfig> = prefs.alarmFlow

@@ -272,6 +272,13 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun addFavoriteStations(stationIds: Set<String>) {
+        context.radioDriveDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_STATION_IDS] ?: setOf(DefaultStations.RADIO_357_ID)
+            prefs[Keys.FAVORITE_STATION_IDS] = current + stationIds
+        }
+    }
+
     suspend fun toggleFavoriteTrack(trackUri: String) {
         context.radioDriveDataStore.edit { prefs ->
             val current = prefs[Keys.FAVORITE_TRACK_URIS] ?: emptySet()
@@ -818,6 +825,30 @@ class AppPreferencesRepository(private val context: Context) {
             map.remove(audioUrl)
             map[audioUrl] = positionMs
             p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+        }
+    }
+
+    /** Several episode positions at once (progress sync). */
+    suspend fun setPodcastProgressAll(updates: Map<String, Long>) {
+        if (updates.isEmpty()) return
+        context.radioDriveDataStore.edit { p ->
+            val map = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()).toMutableMap()
+            updates.forEach { (url, pos) -> map.remove(url); map[url] = pos }
+            p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+        }
+    }
+
+    /** Marks an episode finished and takes it off the "Do posłuchania" list in one write. */
+    suspend fun finishPodcastEpisode(audioUrl: String) {
+        context.radioDriveDataStore.edit { p ->
+            val map = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()).toMutableMap()
+            map.remove(audioUrl)
+            map[audioUrl] = PodcastCodec.FINISHED
+            p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+            val extras = ExtrasSettings.decode(p[extrasKey])
+            if (PodcastQueue.contains(extras.podcastQueue, audioUrl)) {
+                p[extrasKey] = extras.copy(podcastQueue = PodcastQueue.remove(extras.podcastQueue, audioUrl)).encode()
+            }
         }
     }
 

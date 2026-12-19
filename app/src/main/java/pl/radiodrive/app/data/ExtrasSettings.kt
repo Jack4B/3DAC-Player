@@ -26,7 +26,13 @@ data class ExtrasSettings(
     val autoEqByDevice: Map<String, String> = emptyMap(),
     val radioTimeshift: Boolean = false,
     val salon: SalonSettings = SalonSettings(),
-    val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList()
+    val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList(),
+    val podcastQueue: List<QueuedEpisode> = emptyList(),
+    /** Shared progress file (a document the user picked, e.g. in Google Drive). */
+    val syncUri: String = "",
+    val syncAuto: Boolean = true,
+    val lastSyncMs: Long = 0L,
+    val lastSyncResult: String = ""
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
@@ -50,6 +56,11 @@ data class ExtrasSettings(
         .put("tshift", radioTimeshift)
         .put("salon", salon.encode())
         .put("recs", pl.radiodrive.app.alarm.RecordingSchedule.encodeList(recordings))
+        .put("podQ", PodcastQueue.encode(podcastQueue))
+        .put("syncUri", syncUri)
+        .put("syncAuto", syncAuto)
+        .put("syncLast", lastSyncMs)
+        .put("syncRes", lastSyncResult)
         .toString()
 
     companion object {
@@ -83,7 +94,12 @@ data class ExtrasSettings(
                     autoEqByDevice = eq?.keys()?.asSequence()?.associateWith { eq.optString(it) }.orEmpty(),
                     radioTimeshift = o.optBoolean("tshift"),
                     salon = SalonSettings.decode(o.optJSONObject("salon")),
-                    recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs"))
+                    recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs")),
+                    podcastQueue = PodcastQueue.decode(o.optJSONArray("podQ")),
+                    syncUri = o.optString("syncUri"),
+                    syncAuto = o.optBoolean("syncAuto", true),
+                    lastSyncMs = o.optLong("syncLast"),
+                    lastSyncResult = o.optString("syncRes")
                 )
             }.getOrDefault(ExtrasSettings())
         }
