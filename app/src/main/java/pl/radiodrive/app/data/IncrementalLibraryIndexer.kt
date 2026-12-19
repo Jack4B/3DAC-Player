@@ -18,6 +18,7 @@ import pl.radiodrive.app.model.AudiobookChapter
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineTrack
 import java.io.File
+import pl.radiodrive.app.util.quietly
 
 data class SafChildEntry(
     val documentId: String,
@@ -546,7 +547,7 @@ class IncrementalLibraryIndexer(
             }
         } catch (_: Exception) {
         } finally {
-            runCatching { retriever.release() }
+            quietly { retriever.release() }
         }
 
         val embedded = readEmbeddedChapters(file, durationMs)
@@ -647,7 +648,7 @@ class IncrementalLibraryIndexer(
             }
         } catch (_: Exception) {
         } finally {
-            runCatching { retriever.release() }
+            quietly { retriever.release() }
         }
 
         val resolvedTitle = tagTitle?.takeIf { it.isNotBlank() } ?: fallbackTitle
@@ -724,7 +725,7 @@ class IncrementalLibraryIndexer(
     private fun listDirectoryChildrenFast(treeUri: Uri, parentDocId: String): List<SafChildEntry> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val result = ArrayList<SafChildEntry>(32)
-        runCatching {
+        quietly {
             context.contentResolver.query(
                 childrenUri,
                 SAF_CHILD_PROJECTION,

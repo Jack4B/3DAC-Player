@@ -11,6 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import pl.radiodrive.app.util.quietly
 
 data class BookRichInfo(
     val title: String,
@@ -226,7 +227,7 @@ class BookInfoRepository(context: Context) {
     }.getOrNull()
 
     private fun writeCache(file: File, info: BookRichInfo) {
-        runCatching {
+        quietly {
             val obj = JSONObject().apply {
                 put("year", info.publishYear)
                 put("genre", info.genre)

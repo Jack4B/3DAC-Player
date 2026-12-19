@@ -12,6 +12,7 @@ import pl.radiodrive.app.data.ArtworkCacheManager
 import pl.radiodrive.app.data.IncrementalLibraryIndexer
 import pl.radiodrive.app.data.LibraryDatabase
 import pl.radiodrive.app.data.RadioBrowserClient
+import pl.radiodrive.app.util.quietly
 
 class RadioDriveApp : Application() {
     /**
@@ -54,8 +55,8 @@ class RadioDriveApp : Application() {
         radioBrowserClient = RadioBrowserClient()
         persistRadioHistory()
         listenBrainz.flush()
-        runCatching { pl.radiodrive.app.work.MaintenanceWorker.schedule(this) }
-        runCatching { pl.radiodrive.app.work.PodcastWorker.schedule(this) }
+        quietly { pl.radiodrive.app.work.MaintenanceWorker.schedule(this) }
+        quietly { pl.radiodrive.app.work.PodcastWorker.schedule(this) }
     }
 
     /** Loads the saved radio history once, then writes it back (debounced) whenever it changes. */

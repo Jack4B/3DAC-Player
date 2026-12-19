@@ -52,7 +52,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,6 +70,7 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import java.util.Locale
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 private val SpeedOptions = listOf(0.8f, 1.0f, 1.15f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f)
 private val SleepOptions = listOf(0 to "Wył", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m")
@@ -92,7 +92,7 @@ fun AudiobookOptionsSheet(
     onClearCover: () -> Unit,
     onDeleteBook: () -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var showRenameDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -289,7 +289,7 @@ fun AudiobookDetailSheet(
     onDeleteBookmark: (Long) -> Unit
 ) {
     val livePositionMs = LocalPlaybackPositionMs.current.value
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val isThisBookPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
         state.currentAudiobook?.id == book.id
 

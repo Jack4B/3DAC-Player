@@ -20,6 +20,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import pl.radiodrive.app.util.quietly
 
 /**
  * Local disk artwork cache + embedded/folder extractor + multi-source direct-image cover searcher
@@ -282,14 +283,14 @@ class ArtworkCacheManager(private val context: Context) {
         for (f in files) {
             if (f.name.startsWith(".")) continue
             if (f.absolutePath !in referencedPaths) {
-                runCatching { f.delete() }
+                quietly { f.delete() }
             }
         }
     }
 
     fun clearNegativeLookupCache() {
         negativeOnlineLookups.clear()
-        runCatching { missCacheFile.delete() }
+        quietly { missCacheFile.delete() }
     }
 
     private fun isRecordedMiss(key: String): Boolean {
@@ -310,8 +311,8 @@ class ArtworkCacheManager(private val context: Context) {
 
     private fun loadMissCacheFromDisk(): ConcurrentHashMap<String, Long> {
         val map = ConcurrentHashMap<String, Long>()
-        runCatching {
-            if (!missCacheFile.exists()) return@runCatching
+        quietly {
+            if (!missCacheFile.exists()) return@quietly
             val json = JSONObject(missCacheFile.readText())
             val now = System.currentTimeMillis()
             val keys = json.keys()
@@ -328,7 +329,7 @@ class ArtworkCacheManager(private val context: Context) {
 
     @Synchronized
     private fun persistMissCacheToDisk() {
-        runCatching {
+        quietly {
             val now = System.currentTimeMillis()
             val obj = JSONObject()
             for ((k, ts) in negativeOnlineLookups) {

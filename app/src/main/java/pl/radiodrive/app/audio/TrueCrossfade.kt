@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import pl.radiodrive.app.util.quietly
 
 /** When to get the second player ready and when to start the overlap. Pure, unit-tested. */
 object CrossfadePlanner {
@@ -177,7 +178,7 @@ class TrueCrossfadeController(
     private fun releaseTail() {
         if (preparedForIndex == NONE && tail.mediaItemCount == 0) return
         preparedForIndex = NONE
-        runCatching {
+        quietly {
             tail.stop()
             tail.clearMediaItems()
         }
@@ -185,7 +186,7 @@ class TrueCrossfadeController(
 
     fun release() {
         cancel()
-        runCatching { tail.release() }
+        quietly { tail.release() }
     }
 
     private companion object {

@@ -14,6 +14,7 @@ import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.OptionsProvider
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.common.images.WebImage
+import pl.radiodrive.app.util.quietly
 
 /** Google Cast with the Default Media Receiver: no own receiver app is needed for audio. */
 class CastOptionsProvider : OptionsProvider {
@@ -86,8 +87,8 @@ internal class CastBridge(private val context: Context, private val listener: Li
     fun currentSession(): CastSession? = castContext?.sessionManager?.currentCastSession
 
     fun disconnect() {
-        runCatching { castContext?.sessionManager?.endCurrentSession(true) }
-        router?.let { r -> runCatching { r.selectRoute(r.defaultRoute) } }
+        quietly { castContext?.sessionManager?.endCurrentSession(true) }
+        router?.let { r -> quietly { r.selectRoute(r.defaultRoute) } }
     }
 
     fun load(session: CastSession, media: RemoteMedia, url: String) {

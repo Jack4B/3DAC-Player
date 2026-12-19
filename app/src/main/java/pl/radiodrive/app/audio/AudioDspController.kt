@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import pl.radiodrive.app.util.quietly
 
 /**
  * Audiophile Studio DSP 2.0 processor managing Android's native 5-band Equalizer,
@@ -37,9 +38,9 @@ class AudioDspController {
         if (sessionId != attachedSessionId) {
             release()
             attachedSessionId = sessionId
-            runCatching { equalizer = Equalizer(0, sessionId) }
-            runCatching { bassBoost = BassBoost(0, sessionId) }
-            runCatching { loudnessEnhancer = LoudnessEnhancer(sessionId) }
+            quietly { equalizer = Equalizer(0, sessionId) }
+            quietly { bassBoost = BassBoost(0, sessionId) }
+            quietly { loudnessEnhancer = LoudnessEnhancer(sessionId) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 initDynamicsProcessing(sessionId)
             }
@@ -80,7 +81,7 @@ class AudioDspController {
 
     @RequiresApi(Build.VERSION_CODES.P)
     private fun initDynamicsProcessing(sessionId: Int) {
-        runCatching {
+        quietly {
             val config = DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                 2,
@@ -96,7 +97,7 @@ class AudioDspController {
     @RequiresApi(Build.VERSION_CODES.P)
     private fun applyDynamicsProcessing() {
         val dp = dynamicsProcessing ?: return
-        runCatching {
+        quietly {
             val shouldEnable = carCompressorEnabled || (limiterEnabled && (eqEnabled || loudnessGainDb > 0))
             dp.enabled = shouldEnable
             if (!shouldEnable) return
@@ -142,7 +143,7 @@ class AudioDspController {
 
     private fun applyEqualizer() {
         val eq = equalizer ?: return
-        runCatching {
+        quietly {
             eq.enabled = eqEnabled
             if (!eqEnabled) return
             val bandCount = eq.numberOfBands.toInt()
@@ -160,7 +161,7 @@ class AudioDspController {
 
     private fun applyBassBoost() {
         val bb = bassBoost ?: return
-        runCatching {
+        quietly {
             val active = eqEnabled && bassStrength > 0
             bb.enabled = active
             if (active && bb.strengthSupported) {
@@ -171,7 +172,7 @@ class AudioDspController {
 
     private fun applyLoudness() {
         val le = loudnessEnhancer ?: return
-        runCatching {
+        quietly {
             val active = loudnessGainDb > 0
             le.enabled = active
             if (active) {
@@ -181,11 +182,11 @@ class AudioDspController {
     }
 
     fun release() {
-        runCatching { equalizer?.release() }
-        runCatching { bassBoost?.release() }
-        runCatching { loudnessEnhancer?.release() }
+        quietly { equalizer?.release() }
+        quietly { bassBoost?.release() }
+        quietly { loudnessEnhancer?.release() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching { dynamicsProcessing?.release() }
+            quietly { dynamicsProcessing?.release() }
         }
         equalizer = null
         bassBoost = null

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,7 +77,7 @@ fun PrecisionSeekBar(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Slider(
+        ValueSlider(
             value = displayedPosMs.toFloat(),
             onValueChange = { newVal ->
                 isDragging = true

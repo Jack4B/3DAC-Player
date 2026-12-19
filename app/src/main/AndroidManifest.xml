@@ -7,6 +7,8 @@
     <!-- DLNA: finding TVs and speakers on Wi-Fi (SSDP multicast) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Android 17+: finding and streaming to Chromecast / DLNA devices on the home network -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Salon mode: dryer detection by microphone level (nothing is recorded) -->

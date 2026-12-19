@@ -106,6 +106,10 @@ import pl.radiodrive.app.system.ShizukuStatusSnapshot
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import java.util.Locale
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.material3.OutlinedSecureTextField
 
 enum class SettingsSection(val titlePl: String) {
     APPEARANCE("Wygląd i interfejs"),
@@ -1605,19 +1609,18 @@ private fun ListenBrainzSettings(
     onFlush: () -> Unit
 ) {
     if (state.token.isBlank()) {
-        var token by remember { mutableStateOf("") }
+        val tokenState = rememberTextFieldState()
+        val token = tokenState.text.toString().trim().take(64)
         Text(
             "Wysyłaj odsłuchane utwory z biblioteki do swojego profilu ListenBrainz (otwarta alternatywa Last.fm). " +
                 "Token znajdziesz na listenbrainz.org w ustawieniach konta. Token nie trafia do kopii zapasowej.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it.trim().take(64) },
+        OutlinedSecureTextField(
+            state = tokenState,
             label = { Text("Token użytkownika") },
-            singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            inputTransformation = InputTransformation.maxLengthTrim(80),
             modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = { onConnect(token) }, enabled = token.length >= 8) { Text("Połącz") }

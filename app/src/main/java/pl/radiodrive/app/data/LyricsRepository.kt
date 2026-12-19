@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import pl.radiodrive.app.util.quietly
 
 data class LyricsResult(
     val trackTitle: String,
@@ -188,7 +189,7 @@ class LyricsRepository(context: Context) {
     }
 
     private fun writeCache(file: File, result: LyricsResult) {
-        runCatching {
+        quietly {
             val obj = JSONObject().apply {
                 put("trackTitle", result.trackTitle)
                 put("artistName", result.artistName)

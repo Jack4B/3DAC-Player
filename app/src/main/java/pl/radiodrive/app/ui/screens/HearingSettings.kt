@@ -34,7 +34,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,6 +57,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 /** Everything the hearing correction settings need from the ViewModel. */
 class HearingActions(
@@ -239,7 +239,7 @@ private fun EarLegend(color: Color, label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HearingTestSheet(st: HearingTestState, hearing: HearingSettings, actions: HearingActions) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val c = actions.test
     ModalBottomSheet(onDismissRequest = c::close, sheetState = sheetState) {
         Column(

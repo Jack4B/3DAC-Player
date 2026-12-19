@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.RadioMediaService
+import pl.radiodrive.app.util.quietly
 
 object AlarmScheduler {
     const val ACTION_FIRE = "pl.radiodrive.app.alarm.FIRE"
@@ -62,7 +63,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (intent.action != AlarmScheduler.ACTION_FIRE) return
         val app = context.applicationContext as RadioDriveApp
         val pending = goAsync()
-        runCatching {
+        quietly {
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, RadioMediaService::class.java).setAction(AlarmScheduler.ACTION_ALARM_PLAY)

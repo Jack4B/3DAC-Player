@@ -42,7 +42,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +71,7 @@ import pl.radiodrive.app.util.TimeFormatters
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 data class PodcastBrowseState(
     val loadingFeed: Boolean = false,
@@ -120,7 +120,7 @@ fun PodcastsSheet(
     onDismiss: () -> Unit,
     extras: ExtrasSettings = ExtrasSettings()
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier

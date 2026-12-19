@@ -1,5 +1,11 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,29 +38,49 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.radiodrive.app.cast.RemoteKind
 import pl.radiodrive.app.cast.RemotePlayback
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+
+private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+
+private fun hasLocalNetworkAccess(context: Context): Boolean =
+    Build.VERSION.SDK_INT < 37 ||
+        ContextCompat.checkSelfPermission(context, LOCAL_NETWORK_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
 /** "Odtwarzaj na urządzeniu": Chromecast and DLNA devices on the same Wi‑Fi. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemotePlaybackSheet(remote: RemotePlayback, onDismiss: () -> Unit) {
     val st by remote.state.collectAsStateWithLifecycle()
-    DisposableEffect(remote) {
-        remote.startDiscovery()
-        onDispose { remote.stopDiscovery() }
+    val context = LocalContext.current
+    // Android 17+: reaching Wi‑Fi speakers and TVs needs the runtime "local network" permission.
+    var localNetworkAllowed by remember { mutableStateOf(hasLocalNetworkAccess(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        localNetworkAllowed = granted
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    LaunchedEffect(Unit) {
+        if (!localNetworkAllowed) permissionLauncher.launch(LOCAL_NETWORK_PERMISSION)
+    }
+    DisposableEffect(remote, localNetworkAllowed) {
+        if (localNetworkAllowed) remote.startDiscovery()
+        onDispose { if (localNetworkAllowed) remote.stopDiscovery() }
+    }
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -134,7 +160,14 @@ fun RemotePlaybackSheet(remote: RemotePlayback, onDismiss: () -> Unit) {
             }
 
             Text("Urządzenia w tej sieci", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (st.devices.isEmpty()) {
+            if (!localNetworkAllowed) {
+                Text(
+                    "Bez zgody na dostęp do sieci lokalnej aplikacja nie zobaczy głośników ani telewizorów.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(onClick = { permissionLauncher.launch(LOCAL_NETWORK_PERMISSION) }) { Text("Zezwól na sieć lokalną") }
+            } else if (st.devices.isEmpty()) {
                 Text(
                     if (st.scanning) "Szukam Chromecastów, telewizorów i głośników DLNA…"
                     else "Nic nie znaleziono. Telefon i urządzenie muszą być w tej samej sieci Wi‑Fi, a telewizor włączony (DLNA / „udostępnianie multimediów”).",

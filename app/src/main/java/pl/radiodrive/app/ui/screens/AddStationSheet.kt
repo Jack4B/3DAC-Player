@@ -34,7 +34,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.model.RemoteStationResult
 import pl.radiodrive.app.ui.RemoteSearchUiState
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 private data class QuickDirectoryFilter(
     val label: String,
@@ -77,7 +77,7 @@ fun AddStationSheet(
     onAddRemoteStation: (RemoteStationResult) -> Unit,
     onAddManualStation: (name: String, code: String, url: String, isAdFree: Boolean) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Radio Browser API, 1 = Manual URL
 
     var query by remember { mutableStateOf("") }

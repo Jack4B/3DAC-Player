@@ -8,6 +8,7 @@ import org.jaudiotagger.tag.TagOptionSingleton
 import java.io.File
 import java.util.logging.Level
 import java.util.logging.Logger
+import pl.radiodrive.app.util.quietly
 
 /** The tags the editor shows. Empty strings mean "not set". */
 data class TrackTags(
@@ -57,7 +58,7 @@ object TagEditor {
         val tag = audio.tagOrCreateAndSetDefault
         fun set(key: FieldKey, value: String) {
             val v = value.trim()
-            if (v.isEmpty()) runCatching { tag.deleteField(key) } else tag.setField(key, v)
+            if (v.isEmpty()) quietly { tag.deleteField(key) } else tag.setField(key, v)
         }
         set(FieldKey.TITLE, tags.title)
         set(FieldKey.ARTIST, tags.artist)

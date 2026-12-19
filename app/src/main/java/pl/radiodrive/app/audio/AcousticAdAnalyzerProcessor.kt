@@ -236,14 +236,14 @@ class AcousticAdAnalyzerProcessor(
 
     override fun isEnded(): Boolean = inputEnded && outputBuffer === AudioProcessor.EMPTY_BUFFER
 
-    override fun flush() {
+    override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
         outputBuffer = AudioProcessor.EMPTY_BUFFER
         inputEnded = false
         windowPos = 0
     }
 
     override fun reset() {
-        flush()
+        flush(AudioProcessor.StreamMetadata.DEFAULT)
         inputFormat = AudioFormat.NOT_SET
         classifier.reset()
     }

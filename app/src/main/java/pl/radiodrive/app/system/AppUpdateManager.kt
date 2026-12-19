@@ -19,6 +19,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import pl.radiodrive.app.util.quietly
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -187,7 +188,7 @@ class AppUpdateManager(private val context: Context) {
         // Clean stale APKs from older versions
         updatesDir.listFiles()?.forEach { old ->
             if (old.name.endsWith(".apk") || old.name.endsWith(".part")) {
-                runCatching { old.delete() }
+                quietly { old.delete() }
             }
         }
 
@@ -249,7 +250,7 @@ class AppUpdateManager(private val context: Context) {
                 conn.disconnect()
             }
         }.getOrElse { err ->
-            runCatching { tempFile.delete() }
+            quietly { tempFile.delete() }
             AppUpdateUiState.Error("Błąd pobierania aktualizacji: ${err.localizedMessage ?: "przerwano"}")
         }
 
@@ -270,7 +271,7 @@ class AppUpdateManager(private val context: Context) {
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(permIntent) }
+            quietly { context.startActivity(permIntent) }
             return "Zezwól 3DAC Player na instalację aplikacji z tego źródła, a następnie kliknij Zainstaluj ponownie."
         }
 
@@ -296,7 +297,7 @@ class AppUpdateManager(private val context: Context) {
         val intent = Intent(Intent.ACTION_VIEW, AppUpdateVersionUtil.RELEASES_PAGE_URL.toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
+        quietly { context.startActivity(intent) }
     }
 
     private fun targetApkFile(versionName: String): File {

@@ -32,7 +32,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -55,6 +54,8 @@ import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 class GlobalSearchActions(
     val playStation: (RadioStation) -> Unit,
@@ -77,9 +78,9 @@ fun GlobalSearchSheet(
     actions: GlobalSearchActions,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { quietly { focus.requestFocus() } }
     // Every pick closes the search, so the player / detail screen is visible right away.
     val pick: (() -> Unit) -> Unit = { action -> action(); onDismiss() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {

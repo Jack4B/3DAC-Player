@@ -22,6 +22,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.sqrt
+import androidx.media3.common.audio.AudioProcessor
 
 class SonoraAudiophileDspTest {
 
@@ -226,7 +227,7 @@ class SonoraAudiophileDspTest {
         // 1. Mono 22.05 kHz audiobook buffer
         val bookOutFmt = processor.configure(AudioFormat(22_050, 1, C.ENCODING_PCM_16BIT))
         assertEquals(C.ENCODING_PCM_16BIT, bookOutFmt.encoding)
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
 
         val monoIn = ByteBuffer.allocateDirect(64 * 2).order(ByteOrder.nativeOrder())
         for (i in 0 until 64) monoIn.putShort(((i * 100) % 16000).toShort())
@@ -238,7 +239,7 @@ class SonoraAudiophileDspTest {
         // 2. Seamless transition to 24-bit 96 kHz stereo FLAC buffer
         val flacOutFmt = processor.configure(AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
         assertEquals(C.ENCODING_PCM_FLOAT, flacOutFmt.encoding)
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
 
         val flacIn = ByteBuffer.allocateDirect(32 * 2 * 3).order(ByteOrder.nativeOrder())
         repeat(32 * 2) {

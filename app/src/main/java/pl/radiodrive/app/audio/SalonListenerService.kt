@@ -25,6 +25,7 @@ import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.DryerDetector
 import pl.radiodrive.app.data.SalonMode
+import pl.radiodrive.app.util.quietly
 
 /**
  * Salon mode, automatic activation: listens to the phone's microphone and switches the correction on
@@ -101,7 +102,7 @@ class SalonListenerService : Service() {
     }
 
     private fun refreshNotification(textRes: Int) {
-        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(getString(textRes))) }
+        quietly { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(getString(textRes))) }
     }
 
     private fun notification(text: String): android.app.Notification {
@@ -148,11 +149,11 @@ class SalonListenerService : Service() {
         /** Starts listening; call only while the app is in the foreground. */
         fun start(context: Context) {
             if (SalonRuntime.listening.value || !SalonMic.hasPermission(context)) return
-            runCatching { context.startForegroundService(Intent(context, SalonListenerService::class.java)) }
+            quietly { context.startForegroundService(Intent(context, SalonListenerService::class.java)) }
         }
 
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, SalonListenerService::class.java)) }
+            quietly { context.stopService(Intent(context, SalonListenerService::class.java)) }
         }
     }
 }

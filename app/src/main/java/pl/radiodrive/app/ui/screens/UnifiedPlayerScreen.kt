@@ -95,11 +95,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -146,6 +144,8 @@ import pl.radiodrive.app.ui.components.rememberDynamicArtworkColors
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import java.util.Locale
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.components.ValueSlider
 
 private val UnifiedGainOptions = listOf(0 to "0 dB", 3 to "+3 dB", 6 to "+6 dB", 9 to "+9 dB")
 private val UnifiedSleepPresets = listOf(
@@ -1233,7 +1233,7 @@ private fun UnifiedMusicQueueSheet(
     onSelectTrack: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -1349,7 +1349,7 @@ private fun UnifiedChaptersSheet(
     onSelectChapter: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -1418,7 +1418,7 @@ private fun UnifiedBookmarksSheet(
     onDeleteBookmark: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var noteDraft by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -1512,7 +1512,7 @@ private fun UnifiedSpeedAudioSheet(
     onAudioFxChange: (Boolean, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -1533,7 +1533,7 @@ private fun UnifiedSpeedAudioSheet(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            Slider(
+            ValueSlider(
                 value = speed.coerceIn(0.5f, 2.5f),
                 onValueChange = { raw ->
                     onSpeedChange((Math.round(raw * 20f) / 20f).coerceIn(0.5f, 2.5f))
@@ -1593,7 +1593,7 @@ private fun UnifiedSleepTimerSheet(
     onSelectMinutes: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier

@@ -10,6 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import pl.radiodrive.app.util.quietly
 
 data class AlbumRichInfo(
     val title: String,
@@ -268,7 +269,7 @@ class AlbumInfoRepository(context: Context) {
     }
 
     private fun writeCache(file: File, info: AlbumRichInfo) {
-        runCatching {
+        quietly {
             val obj = JSONObject().apply {
                 put("year", info.releaseYear)
                 put("genre", info.genre)

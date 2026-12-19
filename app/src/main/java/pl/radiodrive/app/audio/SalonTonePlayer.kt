@@ -10,6 +10,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
+import pl.radiodrive.app.util.quietly
 
 /**
  * Calibration tones for Salon mode: three short sine pulses at an exact level (dBFS), played
@@ -84,7 +85,7 @@ object SalonTonePlayer {
             track.play()
             delay(data.size / 2 * 1000L / SAMPLE_RATE + 60L)
         } finally {
-            runCatching { track.stop() }
+            quietly { track.stop() }
             track.release()
         }
     }

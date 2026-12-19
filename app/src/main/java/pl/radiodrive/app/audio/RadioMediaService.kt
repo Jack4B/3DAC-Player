@@ -86,6 +86,7 @@ import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.model.RepeatModeOption
+import pl.radiodrive.app.util.quietly
 
 @OptIn(UnstableApi::class)
 class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
@@ -227,7 +228,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private val gpsSpeedListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            val rawKmh = if (location.hasSpeed()) (location.speed * 3.6).toDouble() else 0.0
+            val rawKmh = if (location.hasSpeed()) location.speed * 3.6 else 0.0
             smoothedGpsSpeedKmh = RoadNoiseAcousticEngine.smoothSpeedKmh(smoothedGpsSpeedKmh, rawKmh)
             applyEffectiveDspForActiveSource()
         }
@@ -332,7 +333,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             ): AudioSink {
                 val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
-                    .setEnableAudioTrackPlaybackParams(false)
+                    .setEnableAudioOutputPlaybackParameters(false)
                     // Not setAudioProcessors(): Media3 would append silence skipping + Sonic AFTER the
                     // DSP, and they reject its float output ("Unhandled input format", no radio).
                     .setAudioProcessorChain(
@@ -356,7 +357,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             ): AudioSink {
                 val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
-                    .setEnableAudioTrackPlaybackParams(false)
+                    .setEnableAudioOutputPlaybackParameters(false)
                     .setAudioProcessorChain(AudiophileAudioProcessorChain(audiophileProcessor))
                     .build()
                 return AudiophileHiResAudioSink(delegate, audiophileProcessor)
@@ -402,7 +403,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             ): AudioSink {
                 val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
-                    .setEnableAudioTrackPlaybackParams(false)
+                    .setEnableAudioOutputPlaybackParameters(false)
                     .setAudioProcessorChain(AudiophileAudioProcessorChain(crossfadeTailProcessor))
                     .build()
                 return AudiophileHiResAudioSink(delegate, crossfadeTailProcessor)
@@ -479,7 +480,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         activeDeviceKey = initKey
         activeDeviceLabel = initLabel
         PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = initLabel, activeDeviceKey = initKey) }
-        runCatching { audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
+        quietly { audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
 
         observePreferences()
         observeAndRestoreLastSession()
@@ -487,7 +488,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         observeWidgetState()
         observePlaylists()
         observePodcastsAndExtras()
-        runCatching {
+        quietly {
             val filter = IntentFilter(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(bluetoothReceiver, filter, RECEIVER_EXPORTED)
@@ -519,7 +520,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private fun updateWifiLock(shouldHold: Boolean) {
         val lock = wifiLock ?: return
-        runCatching {
+        quietly {
             if (shouldHold && !lock.isHeld) lock.acquire()
             else if (!shouldHold && lock.isHeld) lock.release()
         }
@@ -746,7 +747,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         if (shouldListen && hasPerm) {
             if (!isGpsListening) {
-                runCatching {
+                quietly {
                     val provider = when {
                         lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
                         lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
@@ -760,7 +761,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
         } else {
             if (isGpsListening) {
-                runCatching { lm.removeUpdates(gpsSpeedListener) }
+                quietly { lm.removeUpdates(gpsSpeedListener) }
                 isGpsListening = false
             }
             if (!shouldListen && smoothedGpsSpeedKmh > 0.0) {
@@ -1004,8 +1005,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val radioSpeech = salonOn && salon.speechClarity && currentStation?.isTalkHeavy == true
         val localSpeech = salonOn && salon.speechClarity && (isAudiobook ||
             (activeSrc == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex))))
-        val radioSalon = if (salonOn && salonProfile != null) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, radioSpeech) else null
-        val localSalon = if (salonOn && salonProfile != null) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, localSpeech) else null
+        val radioSalon = if (salonOn) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, radioSpeech) else null
+        val localSalon = if (salonOn) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, localSpeech) else null
         salonActiveNow = salonOn
         // Hearing correction for these headphones (never in Bit-Perfect Direct).
         val hearing = currentExtras.hearing
@@ -1098,7 +1099,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (salonActiveNow && salon.volumeCapPercent > 0) {
             val am = audioManager
             if (am != null) {
-                runCatching {
+                quietly {
                     val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     val cap = pl.radiodrive.app.data.SalonMode.volumeCapIndex(salon.volumeCapPercent, max)
                     if (am.getStreamVolume(AudioManager.STREAM_MUSIC) > cap) am.setStreamVolume(AudioManager.STREAM_MUSIC, cap, 0)
@@ -1581,7 +1582,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val buffering = playbackState == Player.STATE_BUFFERING
             if (playbackState == Player.STATE_READY) {
                 radioStartWatchdog?.cancel()
-                runCatching { radioDsp.attachToSession(radioPlayer.audioSessionId) }
+                quietly { radioDsp.attachToSession(radioPlayer.audioSessionId) }
             }
             PlaybackEngineBridge.updateSnapshot {
                 it.copy(isBuffering = buffering || it.adGuard.isStrippingPreRoll)
@@ -2587,7 +2588,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     private fun startAlarmForeground() {
-        runCatching {
+        quietly {
             androidx.core.app.ServiceCompat.startForeground(
                 this,
                 ALARM_NOTIFICATION_ID,
@@ -2863,7 +2864,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             while (remaining > 0 && isActive) {
                 PlaybackEngineBridge.updateSnapshot { snap ->
                     snap.copy(
-                        liveSubtitle = fallbackSubtitle ?: snap.liveSubtitle,
+                        liveSubtitle = fallbackSubtitle,
                         adGuard = AdGuardStatus(
                             enabled = currentSettings.adSkipEnabled,
                             action = action,
@@ -2982,7 +2983,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             session: MediaSession,
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult =
-            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            MediaSession.ConnectionResult.AcceptedResultBuilder()
+                .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
                 .setAvailableSessionCommands(
                     SessionButtons.withCustomCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
                 )
@@ -3171,14 +3173,16 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
-            controller: MediaSession.ControllerInfo
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             // "Play" pressed on a car head unit / headset / system media controls while nothing is
             // loaded (e.g. after the app was killed). Our own engine restores the full session
             // (queue, audiobook state, DSP, the right player). We deliberately do not hand items to
             // Media3: it would set them on whichever player the session currently wraps and race
             // with that restore. Media3 then only calls play() on the still-empty player (no-op).
-            mainHandler.post { resumePlayback() }
+            // A metadata-only request (isForPlayback = false, e.g. System UI preparing its card) must not start audio.
+            if (isForPlayback) mainHandler.post { resumePlayback() }
             return Futures.immediateFailedFuture(
                 UnsupportedOperationException("Playback resumption is handled by RadioMediaService")
             )
@@ -3327,10 +3331,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         PlaybackEngineBridge.clearLiveSpectrum()
         PlaybackEngineBridge.clearMasteringTelemetry()
         if (isGpsListening) {
-            runCatching { locationManager?.removeUpdates(gpsSpeedListener) }
+            quietly { locationManager?.removeUpdates(gpsSpeedListener) }
             isGpsListening = false
         }
-        runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        quietly { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
         PlaybackEngineBridge.commandReceiver = null
         val lastSnap = PlaybackEngineBridge.snapshot.value
         pl.radiodrive.app.widget.PlayerWidgetProvider.update(
@@ -3341,7 +3345,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             )
         )
         updateWifiLock(false)
-        runCatching { unregisterReceiver(bluetoothReceiver) }
+        quietly { unregisterReceiver(bluetoothReceiver) }
         radioDsp.release()
         localDsp.release()
         adCountdownJob?.cancel()

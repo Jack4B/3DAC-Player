@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.io.RandomAccessFile
+import pl.radiodrive.app.util.quietly
 
 /**
  * Rolling on-disk buffer of a live radio stream (compressed bytes, ICY metadata already removed).
@@ -24,6 +25,7 @@ class TimeshiftRing(
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 ) {
     private val raf = RandomAccessFile(file, "rw").apply { setLength(0) }
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // wait()/notifyAll() need a java.lang.Object monitor
     private val lock = Object()
     private val index = ArrayDeque<LongArray>() // [timeMs, position]
     private val events = ArrayList<Pair<Long, () -> Unit>>()
@@ -132,7 +134,7 @@ class TimeshiftRing(
     /** After a jump to [pos]: runs the newest event at or before it, so the shown title matches the audio. */
     fun replayEventAt(pos: Long) {
         val action = synchronized(lock) { events.lastOrNull { it.first <= pos }?.second }
-        action?.let { runCatching(it) }
+        action?.let { quietly(it) }
     }
 
     /**
@@ -167,7 +169,7 @@ class TimeshiftRing(
                 -1
             }
         }
-        due.forEach { runCatching(it) }
+        due.forEach { quietly(it) }
         return n
     }
 
@@ -213,8 +215,8 @@ class TimeshiftRing(
         synchronized(lock) {
             closed = true
             lock.notifyAll()
-            runCatching { raf.close() }
-            runCatching { file.delete() }
+            quietly { raf.close() }
+            quietly { file.delete() }
         }
     }
 
@@ -346,7 +348,7 @@ class TimeshiftRecorder(
                     break
                 }
             } finally {
-                runCatching { source?.close() }
+                quietly { source?.close() }
                 source = null
             }
         }
@@ -354,7 +356,7 @@ class TimeshiftRecorder(
 
     fun stop() {
         running = false
-        runCatching { source?.close() }
+        quietly { source?.close() }
         thread.interrupt()
     }
 

@@ -37,11 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -69,6 +67,8 @@ import pl.radiodrive.app.model.LosslessAuditVerdict
 import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import pl.radiodrive.app.system.AudioOutputRouteInfo
 import java.util.Locale
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.components.ValueSlider
 
 private val BandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
 
@@ -112,7 +112,7 @@ fun EqualizerSheet(
     onImportAutoEq: () -> Unit = {},
     onRemoveAutoEq: (String) -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val bands = if (settings.eqBandGainsDb.size == 5) settings.eqBandGainsDb else EqPreset.FLAT.bandGainsDb
     val pureDirect = settings.bitPerfectDirect
 
@@ -329,7 +329,7 @@ fun EqualizerSheet(
                                     softWrap = false,
                                     modifier = Modifier.width(52.dp)
                                 )
-                                Slider(
+                                ValueSlider(
                                     value = gain.coerceIn(-6f, 6f),
                                     enabled = !pureDirect,
                                     onValueChange = { newVal ->
@@ -719,7 +719,7 @@ private fun DspSliderControlBlock(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Slider(
+        ValueSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             enabled = enabled,
             onValueChange = onValueChange,

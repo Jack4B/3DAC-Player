@@ -19,12 +19,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +39,8 @@ import pl.radiodrive.app.model.RadioStation
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.components.ValueSlider
 
 /** One-line description of the alarm for the settings card. */
 fun alarmSummary(config: AlarmConfig, nowMs: Long = System.currentTimeMillis()): String {
@@ -63,7 +63,7 @@ fun AlarmSheet(
     onOpenExactAlarmSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var draft by remember(config) { mutableStateOf(config.copy(enabled = true)) }
     val time = rememberTimePickerState(initialHour = config.hour, initialMinute = config.minute, is24Hour = true)
     val current = draft.copy(hour = time.hour, minute = time.minute)
@@ -154,7 +154,7 @@ fun AlarmSheet(
                 if (draft.fadeInSec == 0) "Narastanie głośności: wyłączone" else "Narastanie głośności: ${draft.fadeInSec} s",
                 style = MaterialTheme.typography.labelLarge
             )
-            Slider(
+            ValueSlider(
                 value = draft.fadeInSec.toFloat(),
                 onValueChange = { draft = draft.copy(fadeInSec = (it / 15f).toInt() * 15) },
                 valueRange = 0f..180f,

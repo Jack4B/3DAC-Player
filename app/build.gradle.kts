@@ -12,7 +12,7 @@ android {
     defaultConfig {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 20
         versionName = "2.9.1"
 
@@ -27,6 +27,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Releases are signed with the same key as the debug builds, so an R8 release APK
+            // installs over the existing app without losing data.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

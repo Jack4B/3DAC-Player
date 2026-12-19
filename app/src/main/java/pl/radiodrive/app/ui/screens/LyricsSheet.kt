@@ -40,7 +40,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import pl.radiodrive.app.data.LrcParser
 import pl.radiodrive.app.data.LyricsResult
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 data class LyricsUiState(
     val isOpen: Boolean = false,
@@ -86,7 +87,7 @@ fun LyricsSheet(
 ) {
     val currentPositionMs = LocalPlaybackPositionMs.current.value
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var showSearchEditor by remember { mutableStateOf(false) }
     var artistDraft by remember(lyricsState.queryArtist) { mutableStateOf(lyricsState.queryArtist) }
     var titleDraft by remember(lyricsState.queryTitle) { mutableStateOf(lyricsState.queryTitle) }
@@ -102,7 +103,7 @@ fun LyricsSheet(
     LaunchedEffect(activeIdx) {
         if (activeIdx >= 0 && syncedLines.isNotEmpty()) {
             val target = (activeIdx - 2).coerceAtLeast(0)
-            runCatching { listState.animateScrollToItem(target) }
+            quietly { listState.animateScrollToItem(target) }
         }
     }
 
@@ -334,7 +335,7 @@ fun LyricsSheet(
                             .padding(vertical = 6.dp)
                     ) {
                         Text(
-                            text = lyricsState.result!!.plainLyrics,
+                            text = lyricsState.result.plainLyrics,
                             style = MaterialTheme.typography.bodyLarge,
                             lineHeight = 26.sp,
                             color = MaterialTheme.colorScheme.onSurface

@@ -64,7 +64,7 @@ object TrackInspection {
                 val metadata = group.getTrackFormat(i).metadata ?: continue
                 for (j in 0 until metadata.length()) {
                     when (val entry = metadata.get(j)) {
-                        is androidx.media3.extractor.metadata.flac.VorbisComment -> tags += entry.key to entry.value
+                        is androidx.media3.extractor.metadata.vorbis.VorbisComment -> tags += entry.key to entry.value
                         is androidx.media3.extractor.metadata.id3.TextInformationFrame ->
                             if (entry.description != null) tags += entry.description!! to entry.values.firstOrNull().orEmpty()
                         is androidx.media3.extractor.metadata.id3.InternalFrame -> tags += entry.description to entry.text

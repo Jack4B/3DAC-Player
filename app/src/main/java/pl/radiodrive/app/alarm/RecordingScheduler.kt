@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.util.quietly
 
 /** Wakes the phone for the next scheduled radio recording. */
 object RecordingScheduler {
@@ -60,7 +61,7 @@ class RecordingAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != RecordingScheduler.ACTION_START) return
         val id = intent.getStringExtra(RecordingScheduler.EXTRA_ID) ?: return
-        runCatching {
+        quietly {
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, RecordingService::class.java).setAction(RecordingScheduler.ACTION_START).putExtra(RecordingScheduler.EXTRA_ID, id)
@@ -138,11 +139,11 @@ class RecordingService : Service() {
     }
 
     private fun updateNotification(text: String) {
-        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(text, ongoing = true)) }
+        quietly { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(text, ongoing = true)) }
     }
 
     private fun notifyResult(text: String) {
-        runCatching { getSystemService(NotificationManager::class.java)?.notify(RESULT_ID, notification(text, ongoing = false)) }
+        quietly { getSystemService(NotificationManager::class.java)?.notify(RESULT_ID, notification(text, ongoing = false)) }
     }
 
     private fun notification(text: String, ongoing: Boolean): android.app.Notification {

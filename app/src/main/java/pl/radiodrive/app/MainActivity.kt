@@ -73,6 +73,7 @@ import pl.radiodrive.app.ui.screens.MainScreen
 import pl.radiodrive.app.ui.screens.SettingsScreen
 import pl.radiodrive.app.ui.screens.UnifiedPlayerScreen
 import pl.radiodrive.app.ui.theme.RadioDriveTheme
+import pl.radiodrive.app.util.quietly
 
 class MainActivity : ComponentActivity() {
 
@@ -270,7 +271,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }.isSuccess
                     if (!persistedRw) {
-                        runCatching {
+                        quietly {
                             contentResolver.takePersistableUriPermission(
                                 uri,
                                 Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -292,7 +293,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }.isSuccess
                     if (!persistedRw) {
-                        runCatching {
+                        quietly {
                             contentResolver.takePersistableUriPermission(
                                 uri,
                                 Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -514,7 +515,7 @@ class MainActivity : ComponentActivity() {
                     onTestNow = viewModel::testAlarm,
                     onOpenExactAlarmSettings = {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            runCatching {
+                            quietly {
                                 startActivity(
                                     Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                                         .setData("package:$packageName".toUri())
@@ -565,7 +566,7 @@ class MainActivity : ComponentActivity() {
                     onDelete = viewModel::deleteRecordingSchedule,
                     onOpenExactAlarmSettings = {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            runCatching {
+                            quietly {
                                 startActivity(
                                     Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                                         .setData("package:$packageName".toUri())
@@ -1117,7 +1118,7 @@ class MainActivity : ComponentActivity() {
                         autoEqProfiles = extrasState.autoEqByDevice,
                         onImportAutoEq = {
                             pendingAutoEqDevice = state.activeDeviceKey
-                            runCatching { autoEqLauncher.launch(arrayOf("text/plain", "text/*", "application/octet-stream")) }
+                            quietly { autoEqLauncher.launch(arrayOf("text/plain", "text/*", "application/octet-stream")) }
                         },
                         onRemoveAutoEq = viewModel::removeAutoEq,
                         onDismiss = { showEqualizerSheet = false },

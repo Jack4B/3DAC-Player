@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.radiodrive.app.BuildConfig
 import rikka.shizuku.Shizuku
+import pl.radiodrive.app.util.quietly
 
 enum class ShizukuConnectionState(val labelPl: String) {
     NOT_INSTALLED("Shizuku niezainstalowane"),
@@ -71,7 +72,7 @@ class ShizukuBridgeManager(private val context: Context) {
     }
 
     init {
-        runCatching {
+        quietly {
             Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
             Shizuku.addBinderDeadListener(binderDeadListener)
             Shizuku.addRequestPermissionResultListener(permissionResultListener)
@@ -183,12 +184,12 @@ class ShizukuBridgeManager(private val context: Context) {
         } catch (_: Throwable) {
             null
         } finally {
-            runCatching { Shizuku.unbindUserService(args, connection, true) }
+            quietly { Shizuku.unbindUserService(args, connection, true) }
         }
     }
 
     fun release() {
-        runCatching {
+        quietly {
             Shizuku.removeBinderReceivedListener(binderReceivedListener)
             Shizuku.removeBinderDeadListener(binderDeadListener)
             Shizuku.removeRequestPermissionResultListener(permissionResultListener)

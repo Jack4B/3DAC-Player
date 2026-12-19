@@ -455,7 +455,7 @@ fun AudiobookDetailScreen(
 
                         if (!bookInfo?.description.isNullOrBlank()) {
                             Text(
-                                text = bookInfo!!.description,
+                                text = bookInfo.description,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                                 maxLines = if (expandDescription) 24 else 4,
@@ -480,14 +480,14 @@ fun AudiobookDetailScreen(
                                 }
                                 if (!bookInfo?.publisher.isNullOrBlank()) {
                                     Text(
-                                        text = "Wydawnictwo: ${bookInfo!!.publisher}",
+                                        text = "Wydawnictwo: ${bookInfo.publisher}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (!bookInfo?.sourceLabel.isNullOrBlank()) {
                                     Text(
-                                        text = "Źródło opisu: ${bookInfo!!.sourceLabel}",
+                                        text = "Źródło opisu: ${bookInfo.sourceLabel}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )

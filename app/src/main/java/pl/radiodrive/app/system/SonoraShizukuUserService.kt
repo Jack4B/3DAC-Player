@@ -53,7 +53,13 @@ class SonoraShizukuUserService : ISonoraShizukuService.Stub() {
     private fun runShellExitCode(cmd: Array<String>): Int {
         return runCatching {
             val proc = ProcessBuilder(*cmd).redirectErrorStream(true).start()
-            proc.inputStream.bufferedReader().use { it.readText() }
+            // Drain the output so the process cannot block on a full pipe; only the exit code matters.
+            proc.inputStream.use { input ->
+                val buffer = ByteArray(4096)
+                while (input.read(buffer) != -1) {
+                    // Discard.
+                }
+            }
             proc.waitFor()
         }.getOrDefault(-1)
     }

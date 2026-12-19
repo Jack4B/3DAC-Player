@@ -13,6 +13,7 @@ import pl.radiodrive.app.LaunchActions
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
 import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.util.quietly
 
 /**
  * Quick Settings tile: play / pause. With the playback service alive the tap goes straight to it;
@@ -71,7 +72,7 @@ class PlaybackTileService : TileService() {
     companion object {
         /** Asks the system to refresh the tile (it calls onStartListening when it is visible). */
         fun requestRefresh(context: Context) {
-            runCatching {
+            quietly {
                 requestListeningState(context, ComponentName(context, PlaybackTileService::class.java))
             }
         }

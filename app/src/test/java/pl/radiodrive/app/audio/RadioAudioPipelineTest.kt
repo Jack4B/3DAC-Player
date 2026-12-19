@@ -25,9 +25,9 @@ class RadioAudioPipelineTest {
         val acoustic = AcousticAdAnalyzerProcessor({ true }, {})
         val pipeline = pipeline(acoustic)
         pipeline.configure(pcm16)
-        pipeline.flush()
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
         val out = pipeline.configure(float)
-        pipeline.flush()
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
         assertFalse(acoustic.isActive)
         assertEquals(44_100, out.sampleRate)
     }
@@ -37,9 +37,9 @@ class RadioAudioPipelineTest {
         val acoustic = AcousticAdAnalyzerProcessor({ true }, {})
         val pipeline = pipeline(acoustic)
         pipeline.configure(float)
-        pipeline.flush()
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
         pipeline.configure(pcm16)
-        pipeline.flush()
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
         assert(acoustic.isActive)
     }
 
@@ -73,7 +73,7 @@ class RadioAudioPipelineTest {
         val pipeline = AudioProcessingPipeline(ImmutableList.copyOf(chain.audioProcessors))
         for (f in formats) {
             val out = pipeline.configure(f)
-            pipeline.flush()
+            pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
             assertEquals(f.sampleRate, out.sampleRate)
             assertEquals(f.channelCount, out.channelCount)
         }

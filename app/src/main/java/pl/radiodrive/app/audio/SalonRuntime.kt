@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.log10
 import kotlin.math.sqrt
+import pl.radiodrive.app.util.quietly
 
 /** Process-wide live state of Salon mode, shared by the listener service, the player and the UI. */
 object SalonRuntime {
@@ -109,7 +110,7 @@ class MicLevelMeter(private val audioSource: Int) {
                     onLevel(rmsDbfs(buf, filled))
                 }
             } finally {
-                runCatching { record.stop() }
+                quietly { record.stop() }
                 record.release()
             }
         }, "SalonMic").apply { isDaemon = true; start() }

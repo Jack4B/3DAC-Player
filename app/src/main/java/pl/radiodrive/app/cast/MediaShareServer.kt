@@ -16,6 +16,7 @@ import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import pl.radiodrive.app.util.quietly
 
 /**
  * A tiny HTTP server on the phone's Wi‑Fi address, so a TV or speaker can fetch a file from the
@@ -49,7 +50,7 @@ class MediaShareServer(context: Context) {
     @Synchronized
     fun stop() {
         shared.clear()
-        runCatching { server?.close() }
+        quietly { server?.close() }
         server = null
         pool?.shutdownNow()
         pool = null
@@ -58,7 +59,7 @@ class MediaShareServer(context: Context) {
     private fun acceptLoop(s: ServerSocket, executor: ExecutorService) {
         while (!s.isClosed) {
             val client = try { s.accept() } catch (e: SocketException) { break } catch (e: IOException) { continue }
-            runCatching { executor.execute { handle(client) } }.onFailure { runCatching { client.close() } }
+            runCatching { executor.execute { handle(client) } }.onFailure { quietly { client.close() } }
         }
     }
 

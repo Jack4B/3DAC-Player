@@ -176,7 +176,7 @@ class RoadNoiseAndMasteringAuditTest {
         }
         assertNotNull(latestInPhase)
         assertTrue("In-phase stereo should have correlation near +1.0", latestInPhase!!.phaseCorrelation > 0.95f)
-        assertTrue("True peak should be around -6 dBFS", abs(latestInPhase!!.truePeakDbfs - (-6.0f)) < 1.0f)
+        assertTrue("True peak should be around -6 dBFS", abs(latestInPhase.truePeakDbfs - (-6.0f)) < 1.0f)
 
         // Out-of-phase stereo (L == -R) should drop phase correlation near -1.0
         var latestOutPhase: MasteringTelemetrySnapshot? = null
@@ -225,10 +225,10 @@ class RoadNoiseAndMasteringAuditTest {
         core.processStereoFrames(trueFlacBuf, frames)
         assertNotNull(trueFlacSnap)
         assertTrue("Quiet true FLAC should accumulate >= 10 frames (got ${trueFlacSnap!!.analyzedFrames})",
-            trueFlacSnap!!.analyzedFrames >= 10)
-        assertTrue("True FLAC cutoff should exceed 19.5 kHz (got ${trueFlacSnap!!.detectedCutoffKhz})",
-            trueFlacSnap!!.detectedCutoffKhz > 19.5f)
-        assertEquals(LosslessAuditVerdict.VERIFIED_LOSSLESS, trueFlacSnap!!.auditVerdict)
+            trueFlacSnap.analyzedFrames >= 10)
+        assertTrue("True FLAC cutoff should exceed 19.5 kHz (got ${trueFlacSnap.detectedCutoffKhz})",
+            trueFlacSnap.detectedCutoffKhz > 19.5f)
+        assertEquals(LosslessAuditVerdict.VERIFIED_LOSSLESS, trueFlacSnap.auditVerdict)
 
         // 2. Fake-FLAC 128k transcode (FLAC container, brickwalled below 15.5 kHz)
         var fakeFlacSnap: MasteringTelemetrySnapshot? = null
@@ -247,9 +247,9 @@ class RoadNoiseAndMasteringAuditTest {
         core.processStereoFrames(fakeFlacBuf, frames)
         assertNotNull(fakeFlacSnap)
         assertTrue("Fake FLAC should accumulate >= 10 frames", fakeFlacSnap!!.analyzedFrames >= 10)
-        assertTrue("Fake FLAC cutoff should be < 16 kHz (got ${fakeFlacSnap!!.detectedCutoffKhz})",
-            fakeFlacSnap!!.detectedCutoffKhz < 16.0f)
-        assertEquals(LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K, fakeFlacSnap!!.auditVerdict)
+        assertTrue("Fake FLAC cutoff should be < 16 kHz (got ${fakeFlacSnap.detectedCutoffKhz})",
+            fakeFlacSnap.detectedCutoffKhz < 16.0f)
+        assertEquals(LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K, fakeFlacSnap.auditVerdict)
 
         // 3. Live Radio / MP3 lossy stream (16 kHz cutoff)
         var radioSnap: MasteringTelemetrySnapshot? = null
@@ -268,8 +268,8 @@ class RoadNoiseAndMasteringAuditTest {
         core.processStereoFrames(radioBuf, frames)
         assertNotNull(radioSnap)
         assertTrue("Radio stream should show live cutoff ~15 kHz (got ${radioSnap!!.detectedCutoffKhz})",
-            radioSnap!!.detectedCutoffKhz in 13.5f..16.5f)
-        assertEquals(LosslessAuditVerdict.LOSSY_SOURCE, radioSnap!!.auditVerdict)
+            radioSnap.detectedCutoffKhz in 13.5f..16.5f)
+        assertEquals(LosslessAuditVerdict.LOSSY_SOURCE, radioSnap.auditVerdict)
     }
 
     @Test
@@ -309,7 +309,10 @@ class RoadNoiseAndMasteringAuditTest {
         ) { _, method, args ->
             when (method.name) {
                 "configure" -> {
-                    val fmt = args!![0] as Format
+                    val fmt = when (val arg = args!![0]) {
+                        is AudioSink.AudioSinkConfig -> arg.format
+                        else -> arg as Format
+                    }
                     configuredEncoding = fmt.pcmEncoding
                     null
                 }
@@ -382,7 +385,7 @@ class RoadNoiseAndMasteringAuditTest {
 
         assertNotNull(lastTelemetry)
         assertEquals(LosslessAuditVerdict.VERIFIED_LOSSLESS, lastTelemetry!!.auditVerdict)
-        assertTrue("24-bit FLAC cutoff should exceed 19.5 kHz", lastTelemetry!!.detectedCutoffKhz > 19.5f)
+        assertTrue("24-bit FLAC cutoff should exceed 19.5 kHz", lastTelemetry.detectedCutoffKhz > 19.5f)
     }
 
     @Test

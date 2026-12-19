@@ -27,7 +27,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +44,7 @@ import pl.radiodrive.app.data.LibraryAudit
 import pl.radiodrive.app.data.LibraryAuditReport
 import pl.radiodrive.app.data.TrackTags
 import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 /** Opens the tag editor for a track (provided by MainActivity). */
 val LocalTagEditor = staticCompositionLocalOf<((OfflineTrack) -> Unit)?> { null }
@@ -59,7 +59,7 @@ fun TagEditorSheet(
     onSave: (TrackTags) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -120,7 +120,7 @@ fun LibraryAuditSheet(
     onFixArtwork: (AuditAlbum) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier

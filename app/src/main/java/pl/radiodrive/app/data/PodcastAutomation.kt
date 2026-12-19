@@ -6,6 +6,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import pl.radiodrive.app.util.quietly
 
 /** Pure decisions of the podcast worker: what is new, what to keep downloaded, where playback starts. */
 object PodcastAutomation {
@@ -63,7 +64,7 @@ object PodcastStore {
         File(File(context.filesDir, CACHE_DIR), PodcastAutomation.fileKey(feedUrl) + ".json")
 
     fun saveFeed(context: Context, feed: PodcastFeed) {
-        runCatching {
+        quietly {
             val f = cacheFile(context, feed.subscription.feedUrl)
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, f.name + ".tmp")
@@ -78,7 +79,7 @@ object PodcastStore {
     }.getOrNull()
 
     fun deleteFeed(context: Context, feedUrl: String) {
-        runCatching { cacheFile(context, feedUrl).delete() }
+        quietly { cacheFile(context, feedUrl).delete() }
     }
 
     private fun audioDir(context: Context) = File(context.getExternalFilesDir(null) ?: context.filesDir, AUDIO_DIR)
@@ -91,7 +92,7 @@ object PodcastStore {
         audioFile(context, audioUrl).takeIf { it.isFile && it.length() > 0L }
 
     fun deleteDownload(context: Context, audioUrl: String) {
-        runCatching { audioFile(context, audioUrl).delete() }
+        quietly { audioFile(context, audioUrl).delete() }
     }
 
     fun downloadedCount(context: Context): Int = audioDir(context).listFiles()?.count { !it.name.endsWith(".part") } ?: 0

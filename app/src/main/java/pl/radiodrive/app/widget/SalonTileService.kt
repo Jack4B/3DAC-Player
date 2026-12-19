@@ -23,6 +23,7 @@ import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.audio.SalonRuntime
 import pl.radiodrive.app.data.SalonSettings
+import pl.radiodrive.app.util.quietly
 
 /**
  * Quick Settings tile for Salon mode: one tap forces the dryer correction on or off. Until the
@@ -105,7 +106,7 @@ class SalonTileService : TileService() {
 
     companion object {
         fun requestRefresh(context: Context) {
-            runCatching { requestListeningState(context, ComponentName(context, SalonTileService::class.java)) }
+            quietly { requestListeningState(context, ComponentName(context, SalonTileService::class.java)) }
         }
     }
 }

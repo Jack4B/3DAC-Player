@@ -10,6 +10,7 @@ import pl.radiodrive.app.model.AudiobookBookmark
 import pl.radiodrive.app.model.AudiobookChapter
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.util.quietly
 
 data class CachedFileFingerprint(
     val uriString: String,
@@ -22,7 +23,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
-        runCatching { db.enableWriteAheadLogging() }
+        quietly { db.enableWriteAheadLogging() }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -110,13 +111,13 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
-            runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN is_completed INTEGER NOT NULL DEFAULT 0") }
-            runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN skip_silence INTEGER NOT NULL DEFAULT 0") }
-            runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN loudness_gain_db INTEGER NOT NULL DEFAULT 0") }
-            runCatching { db.execSQL("ALTER TABLE audiobooks ADD COLUMN custom_meta INTEGER NOT NULL DEFAULT 0") }
+            quietly { db.execSQL("ALTER TABLE audiobooks ADD COLUMN is_completed INTEGER NOT NULL DEFAULT 0") }
+            quietly { db.execSQL("ALTER TABLE audiobooks ADD COLUMN skip_silence INTEGER NOT NULL DEFAULT 0") }
+            quietly { db.execSQL("ALTER TABLE audiobooks ADD COLUMN loudness_gain_db INTEGER NOT NULL DEFAULT 0") }
+            quietly { db.execSQL("ALTER TABLE audiobooks ADD COLUMN custom_meta INTEGER NOT NULL DEFAULT 0") }
         }
         if (oldVersion < 3) {
-            runCatching {
+            quietly {
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS hidden_library_items (

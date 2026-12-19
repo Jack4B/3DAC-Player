@@ -73,6 +73,12 @@ import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 
 @Composable
 internal fun StationRowCard(
@@ -745,10 +751,19 @@ internal fun SonoraPillSearchBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                // State-based field, kept in step with the hoisted query both ways (typing and the clear button).
+                val fieldState = rememberTextFieldState(query)
+                val latestQuery by rememberUpdatedState(query)
+                val latestOnChange by rememberUpdatedState(onQueryChange)
+                LaunchedEffect(fieldState) {
+                    snapshotFlow { fieldState.text.toString() }.collect { if (it != latestQuery) latestOnChange(it) }
+                }
+                LaunchedEffect(query) {
+                    if (fieldState.text.toString() != query) fieldState.setTextAndPlaceCursorAtEnd(query)
+                }
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
+                    state = fieldState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface
                     ),

@@ -28,7 +28,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.ListeningStats
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 data class ListeningStatsDetails(
     val days: List<ListeningStats.DayStat> = emptyList(),
@@ -95,7 +95,7 @@ fun StatsSheet(
     onSetGoal: (Int) -> Unit = {},
     onSetWeeklySummary: (Boolean) -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val colors = seriesColors()
     var selected by remember(details.days.size) { mutableIntStateOf(details.days.lastIndex) }
     var showTable by remember { mutableStateOf(false) }

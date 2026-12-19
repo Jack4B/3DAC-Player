@@ -76,6 +76,7 @@ import pl.radiodrive.app.system.ShizukuBridgeManager
 import pl.radiodrive.app.system.ShizukuStatusSnapshot
 import pl.radiodrive.app.ui.screens.LyricsUiState
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.quietly
 
 data class RemoteSearchUiState(
     val isLoading: Boolean = false,
@@ -141,7 +142,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Folder picked for weekly automatic backups: keep the permission and make the first copy now. */
     fun setAutoBackupFolder(uri: Uri) {
-        runCatching {
+        quietly {
             app.contentResolver.takePersistableUriPermission(
                 uri,
                 android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -1403,9 +1404,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearOnlineMetadataCaches() {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { java.io.File(app.cacheDir, "lyrics_cache").deleteRecursively() }
-            runCatching { java.io.File(app.cacheDir, "album_info_cache").deleteRecursively() }
-            runCatching { java.io.File(app.cacheDir, "book_info_cache").deleteRecursively() }
+            quietly { java.io.File(app.cacheDir, "lyrics_cache").deleteRecursively() }
+            quietly { java.io.File(app.cacheDir, "album_info_cache").deleteRecursively() }
+            quietly { java.io.File(app.cacheDir, "book_info_cache").deleteRecursively() }
             artworkCache.clearNegativeLookupCache()
             _cacheSizeBytes.value = computeMetadataCacheSizeBytes()
             _userFeedback.value = "Wyczyszczono pamięć podręczną tekstów i opisów."
@@ -1670,7 +1671,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun setPodcastAutoDownload(enabled: Boolean, count: Int) {
         viewModelScope.launch {
             prefs.updateExtras { it.copy(podcastAutoDownload = enabled, podcastAutoDownloadCount = count.coerceIn(1, 10)) }
-            runCatching { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
+            quietly { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
             _userFeedback.value = if (enabled) {
                 "Nowe odcinki będą pobierane przez Wi‑Fi (do $count na podcast)."
             } else {
@@ -1744,7 +1745,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             val queued = pl.radiodrive.app.data.PodcastQueue.contains(extras.value.podcastQueue, ep.audioUrl)
             prefs.updateExtras { it.copy(podcastQueue = pl.radiodrive.app.data.PodcastQueue.toggle(it.podcastQueue, pl.radiodrive.app.data.QueuedEpisode(sub, ep))) }
             showFeedback(if (queued) "Usunięto z listy „Do posłuchania”." else "Dodano do listy „Do posłuchania”.")
-            if (!queued && extras.value.podcastAutoDownload) runCatching { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
+            if (!queued && extras.value.podcastAutoDownload) quietly { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
         }
     }
 
@@ -1769,7 +1770,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var lastSyncStartMs = 0L
 
     fun setSyncFile(uri: android.net.Uri) {
-        runCatching {
+        quietly {
             app.contentResolver.takePersistableUriPermission(
                 uri,
                 android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -1788,7 +1789,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun disconnectSync() {
         viewModelScope.launch {
             val old = extras.value.syncUri
-            if (old.isNotBlank()) runCatching {
+            if (old.isNotBlank()) quietly {
                 app.contentResolver.releasePersistableUriPermission(
                     old.toUri(),
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -1882,7 +1883,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Plays the alarm source right away (with fade-in) so the user can check volume and station. */
     fun testAlarm() {
-        runCatching {
+        quietly {
             androidx.core.content.ContextCompat.startForegroundService(
                 app,
                 android.content.Intent(app, pl.radiodrive.app.audio.RadioMediaService::class.java)

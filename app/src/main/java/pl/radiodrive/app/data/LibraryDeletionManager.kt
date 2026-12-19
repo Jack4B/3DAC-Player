@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.util.quietly
 
 enum class LibraryDeleteScope {
     LIBRARY_ONLY,
@@ -177,7 +178,7 @@ class LibraryDeletionManager(
 
         // If every chapter of a dedicated audiobook subfolder was deleted, also remove its now-obsolete subfolder
         if (plan.dedicatedBookFolderUri != null && failedFiles == 0 && deletedFiles > 0) {
-            runCatching { deleteSingleSafDocument(plan.dedicatedBookFolderUri) }
+            quietly { deleteSingleSafDocument(plan.dedicatedBookFolderUri) }
         }
 
         when (target) {

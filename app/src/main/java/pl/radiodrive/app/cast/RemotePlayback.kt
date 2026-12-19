@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.util.quietly
 
 enum class RemoteKind { CAST, DLNA }
 
@@ -82,7 +83,7 @@ class RemotePlayback(context: Context, private val scope: CoroutineScope) : Cast
                 try {
                     runCatching { Dlna.discover() }.getOrDefault(emptyList())
                 } finally {
-                    runCatching { lock?.release() }
+                    quietly { lock?.release() }
                 }
             }
             dlna = found.associateBy { it.id }
@@ -169,7 +170,7 @@ class RemotePlayback(context: Context, private val scope: CoroutineScope) : Cast
                 cast?.currentSession()?.remoteMediaClient?.let { if (play) it.play() else it.pause() }
             }
             RemoteKind.DLNA -> dlna[device.id]?.let { r ->
-                scope.launch(Dispatchers.IO) { runCatching { if (play) Dlna.resume(r) else Dlna.pause(r) } }
+                scope.launch(Dispatchers.IO) { quietly { if (play) Dlna.resume(r) else Dlna.pause(r) } }
             }
         }
         _state.update { it.copy(playing = play) }
@@ -181,7 +182,7 @@ class RemotePlayback(context: Context, private val scope: CoroutineScope) : Cast
             RemoteKind.CAST -> main.post {
                 val s = cast?.currentSession() ?: return@post
                 val v = (s.volume + delta / 100.0).coerceIn(0.0, 1.0)
-                runCatching { s.volume = v }
+                quietly { s.volume = v }
                 _state.update { it.copy(volume = (v * 100).toInt()) }
             }
             RemoteKind.DLNA -> dlna[device.id]?.let { r ->
@@ -199,7 +200,7 @@ class RemotePlayback(context: Context, private val scope: CoroutineScope) : Cast
         val device = _state.value.connected
         when (device?.kind) {
             RemoteKind.CAST -> main.post { cast?.disconnect() }
-            RemoteKind.DLNA -> dlna[device.id]?.let { r -> scope.launch(Dispatchers.IO) { runCatching { Dlna.stop(r) } } }
+            RemoteKind.DLNA -> dlna[device.id]?.let { r -> scope.launch(Dispatchers.IO) { quietly { Dlna.stop(r) } } }
             null -> Unit
         }
         pendingCast = null

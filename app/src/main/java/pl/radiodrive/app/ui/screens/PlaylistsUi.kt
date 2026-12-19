@@ -45,7 +45,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.UserPlaylist
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 /** Everything the playlist UI can do; built once in MainActivity and provided via [LocalPlaylistActions]. */
 class PlaylistActions(
@@ -254,7 +254,7 @@ fun PlaylistDetailSheet(
     currentTrackUri: String?,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val resolved = remember(playlist) { actions.resolveEach(playlist) }
     var showMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }

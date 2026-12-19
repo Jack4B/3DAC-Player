@@ -9,6 +9,7 @@ import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
 import javax.xml.parsers.DocumentBuilderFactory
+import pl.radiodrive.app.util.quietly
 
 /** A DLNA / UPnP media renderer (smart TV, AV receiver, network speaker). */
 data class DlnaRenderer(
@@ -46,7 +47,7 @@ object Dlna {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
             isExpandEntityReferences = false
-            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            quietly { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xml))
         val base = doc.getElementsByTagName("URLBase").item(0)?.textContent?.trim()?.takeIf { it.startsWith("http") } ?: location
@@ -165,13 +166,13 @@ object Dlna {
     }
 
     fun play(r: DlnaRenderer, media: RemoteMedia, url: String) {
-        runCatching { soap(r.avTransportUrl, AV_TRANSPORT, "Stop", listOf("InstanceID" to "0")) }
+        quietly { soap(r.avTransportUrl, AV_TRANSPORT, "Stop", listOf("InstanceID" to "0")) }
         soap(r.avTransportUrl, AV_TRANSPORT, "SetAVTransportURI", listOf("InstanceID" to "0", "CurrentURI" to url, "CurrentURIMetaData" to didl(media, url)))
         soap(r.avTransportUrl, AV_TRANSPORT, "Play", listOf("InstanceID" to "0", "Speed" to "1"))
         if (media.startPositionMs > 2_000 && !media.isLive) {
             // Some renderers refuse to seek until playback really started.
             Thread.sleep(1_500)
-            runCatching { seek(r, media.startPositionMs) }
+            quietly { seek(r, media.startPositionMs) }
         }
     }
 

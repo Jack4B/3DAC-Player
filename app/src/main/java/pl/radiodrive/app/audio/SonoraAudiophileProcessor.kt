@@ -1167,7 +1167,7 @@ class SonoraAudiophileProcessor : BaseAudioProcessor() {
         return AudioFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, outEncoding)
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         if (inputAudioFormat.sampleRate > 0) {
             dspCore.configureSampleRate(inputAudioFormat.sampleRate)
         } else {
@@ -1385,11 +1385,8 @@ class AudiophileHiResAudioSink(
     private var pendingFloatBuffer: ByteBuffer? = null
     private var pendingConsumedSourceBytes: Int = 0
 
-    override fun configure(
-        inputFormat: Format,
-        specifiedBufferSize: Int,
-        outputChannels: IntArray?
-    ) {
+    override fun configure(config: AudioSink.AudioSinkConfig) {
+        val inputFormat = config.format
         pendingFloatBuffer = null
         pendingConsumedSourceBytes = 0
 
@@ -1407,12 +1404,18 @@ class AudiophileHiResAudioSink(
             val floatFormat = inputFormat.buildUpon()
                 .setPcmEncoding(C.ENCODING_PCM_FLOAT)
                 .build()
-            super.configure(floatFormat, 0, outputChannels)
+            // Same stream context, but the sink now receives float PCM at the default buffer size.
+            val floatConfig = AudioSink.AudioSinkConfig.Builder(floatFormat)
+                .setOutputChannelMapping(config.outputChannelMapping)
+                .setTimeline(config.timeline)
+                .setMediaPeriodId(config.mediaPeriodId)
+                .build()
+            super.configure(floatConfig)
         } else {
             activeHiResIntercept = false
             interceptEncoding = C.ENCODING_INVALID
             interceptChannels = 0
-            super.configure(inputFormat, specifiedBufferSize, outputChannels)
+            super.configure(config)
         }
     }
 

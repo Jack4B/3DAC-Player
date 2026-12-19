@@ -11,6 +11,7 @@ import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.util.quietly
 
 /**
  * 4x1 home-screen widget: title / subtitle + previous, play/pause, next.
@@ -167,7 +168,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_salon, if (state.salonShown) android.view.View.VISIBLE else android.view.View.GONE)
             views.setImageViewResource(R.id.widget_salon, if (state.salonOn) R.drawable.ic_salon else R.drawable.ic_salon_off)
             views.setOnClickPendingIntent(R.id.widget_salon, controlIntent(context, ACTION_SALON, 6))
-            runCatching { manager.updateAppWidget(ids, views) }
+            quietly { manager.updateAppWidget(ids, views) }
         }
 
         private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -214,7 +215,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_next, openApp)
                 views.setOnClickPendingIntent(R.id.widget_prev, openApp)
             }
-            runCatching { manager.updateAppWidget(ids, views) }
+            quietly { manager.updateAppWidget(ids, views) }
         }
 
         private fun controlIntent(context: Context, action: String, requestCode: Int): PendingIntent =

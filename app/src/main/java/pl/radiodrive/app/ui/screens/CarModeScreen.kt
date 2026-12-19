@@ -65,7 +65,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,6 +100,7 @@ import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 @Composable
 fun CarModeScreen(
@@ -881,7 +881,7 @@ private fun CarTilesEditorSheet(
     onResetDefaults: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var draftTiles by remember(currentTiles) { mutableStateOf(currentTiles) }
     var pickerType by remember { mutableStateOf(CarTileType.STATION) }
 

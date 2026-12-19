@@ -23,6 +23,7 @@ import pl.radiodrive.app.data.ListeningStats
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
+import pl.radiodrive.app.util.quietly
 
 /**
  * Runs a few times a day (WorkManager, survives reboots): weekly automatic backup into the folder
@@ -32,8 +33,8 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     override suspend fun doWork(): Result {
         val app = applicationContext as RadioDriveApp
-        runCatching { autoBackup(app) }
-        runCatching { weeklySummary(app) }
+        quietly { autoBackup(app) }
+        quietly { weeklySummary(app) }
         return Result.success()
     }
 

@@ -25,7 +25,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +39,7 @@ import pl.radiodrive.app.alarm.AlarmConfig
 import pl.radiodrive.app.alarm.RecordingSchedule
 import pl.radiodrive.app.model.RadioStation
 import java.util.UUID
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 /** Scheduled radio recordings: the list (on/off, delete) and a form to add one. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -54,7 +54,7 @@ fun RecordingScheduleSheet(
     onOpenExactAlarmSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var stationId by remember { mutableStateOf(initialStationId?.takeIf { id -> stations.any { it.id == id } } ?: stations.firstOrNull()?.id) }
     var days by remember { mutableStateOf(emptySet<Int>()) }
     var duration by remember { mutableIntStateOf(60) }

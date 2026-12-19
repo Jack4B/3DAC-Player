@@ -24,6 +24,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.util.quietly
 
 data class RadioRecordingState(
     val active: Boolean = false,
@@ -90,11 +91,11 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
                 } finally {
                     conn.disconnect()
                 }
-                target?.finish?.invoke()
+                target.finish()
                 _state.update { it.copy(active = false, message = "Zapisano nagranie: ${it.fileName} (Muzyka/3DAC Player)") }
             } catch (e: Exception) {
                 val saved = _state.value.bytes > 0
-                runCatching { target?.finish?.invoke() }
+                quietly { target?.finish?.invoke() }
                 _state.update {
                     it.copy(
                         active = false,

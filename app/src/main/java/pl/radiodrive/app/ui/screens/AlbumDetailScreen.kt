@@ -62,7 +62,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +92,7 @@ import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.components.MediaCoverTileCard
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 /**
  * Full-screen Apple Music / Tidal-inspired Album & Artist Detail View.
@@ -411,7 +411,7 @@ fun AlbumDetailScreen(
 
                         if (!albumInfo?.summary.isNullOrBlank()) {
                             Text(
-                                text = albumInfo!!.summary,
+                                text = albumInfo.summary,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = if (expandFullBio) 14 else 3,
@@ -749,7 +749,7 @@ fun AlbumOptionsSheet(
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

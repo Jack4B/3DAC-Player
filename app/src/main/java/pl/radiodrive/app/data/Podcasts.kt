@@ -13,6 +13,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
+import pl.radiodrive.app.util.quietly
 
 data class PodcastSubscription(
     val feedUrl: String,
@@ -128,9 +129,9 @@ object PodcastCodec {
             isNamespaceAware = true
             isExpandEntityReferences = false
             // No DTDs / external entities: a feed is untrusted input.
-            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            quietly { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            quietly { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            quietly { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
         val channel = doc.getElementsByTagName("channel").item(0) as? Element ?: return null

@@ -36,7 +36,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +53,8 @@ import pl.radiodrive.app.model.SavedRadioTrack
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 // ==================== RADIO HISTORY SHEET ====================
 
@@ -70,7 +71,7 @@ internal fun RadioHistorySheet(
     onCopied: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Historia, 1 = Radar (Zapisane)
     var historyQuery by remember { mutableStateOf("") }
@@ -238,7 +239,7 @@ internal fun RadioHistorySheet(
                                             IconButton(onClick = {
                                                 val search = android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH)
                                                     .putExtra(android.app.SearchManager.QUERY, entry.trackTitle)
-                                                runCatching { context.startActivity(search) }
+                                                quietly { context.startActivity(search) }
                                             }, modifier = Modifier.size(34.dp)) {
                                                 Icon(Icons.Rounded.Search, contentDescription = "Szukaj w sieci", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                             }
