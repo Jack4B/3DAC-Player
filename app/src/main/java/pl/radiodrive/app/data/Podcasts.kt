@@ -134,7 +134,8 @@ object PodcastCodec {
             quietly { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
-        val channel = doc.getElementsByTagName("channel").item(0) as? Element ?: return null
+        val channel = doc.getElementsByTagName("channel").item(0) as? Element
+            ?: return parseAtomFeed(doc.documentElement, feedUrl)
         val title = childText(channel, "title").ifBlank { feedUrl }
         val author = childText(channel, "author", ITUNES_NS).ifBlank { childText(channel, "managingEditor") }
         val image = (firstChild(channel, "image", ITUNES_NS)?.getAttribute("href")).orEmpty()
@@ -160,6 +161,57 @@ object PodcastCodec {
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
         PodcastFeed(sub, episodes)
     }.getOrNull()
+
+    /** Standard Atom podcast feeds (`<feed>` -> `<entry>` -> `<link rel="enclosure" type="audio/...">`). */
+    private fun parseAtomFeed(root: Element?, feedUrl: String): PodcastFeed? {
+        if (root == null) return null
+        val local = root.localName ?: root.nodeName.substringAfter(':')
+        if (local != "feed") return null
+        val ns = root.namespaceURI
+        val title = childText(root, "title", ns).ifBlank { childText(root, "title") }.ifBlank { feedUrl }
+        val author = firstChild(root, "author", ns)?.let { childText(it, "name", ns).ifBlank { childText(it, "name") } }.orEmpty()
+        val image = childText(root, "logo", ns).ifBlank { childText(root, "icon", ns) }
+        val sub = PodcastSubscription(feedUrl, title.trim(), author.trim(), image.trim())
+        val entries = root.getElementsByTagNameNS("*", "entry")
+        val episodes = (0 until entries.length).mapNotNull { i ->
+            val entry = entries.item(i) as? Element ?: return@mapNotNull null
+            val links = entry.getElementsByTagNameNS("*", "link")
+            var audioUrl = ""
+            for (k in 0 until links.length) {
+                val link = links.item(k) as? Element ?: continue
+                val rel = link.getAttribute("rel").lowercase()
+                val type = link.getAttribute("type").lowercase()
+                val href = link.getAttribute("href").trim()
+                if (rel == "enclosure" && isHttpUrl(href) && (type.isBlank() || type.startsWith("audio") || type.contains("mpeg"))) {
+                    audioUrl = href
+                    break
+                }
+            }
+            if (audioUrl.isBlank()) return@mapNotNull null
+            val epTitle = childText(entry, "title", ns).ifBlank { childText(entry, "title") }.ifBlank { "Odcinek" }
+            val guid = childText(entry, "id", ns).ifBlank { audioUrl }
+            val dateRaw = childText(entry, "published", ns).ifBlank { childText(entry, "updated", ns) }
+            val desc = stripHtml(childText(entry, "summary", ns).ifBlank { childText(entry, "content", ns) }).take(600)
+            PodcastEpisode(
+                guid = guid,
+                title = epTitle.trim(),
+                audioUrl = audioUrl,
+                pubDateMs = parseIso8601(dateRaw),
+                description = desc
+            )
+        }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
+        return if (episodes.isEmpty()) null else PodcastFeed(sub, episodes)
+    }
+
+    private fun parseIso8601(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        val cleaned = raw.trim().replace("Z", "+0000")
+        for (pattern in listOf("yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd'T'HH:mm:ss.SSSZ", "yyyy-MM-dd'T'HH:mm:ssXXX")) {
+            val ms = runCatching { SimpleDateFormat(pattern, Locale.US).parse(cleaned)?.time }.getOrNull()
+            if (ms != null) return ms
+        }
+        return 0L
+    }
 
     /** "3723", "62:03" or "1:02:03" -> milliseconds. */
     fun parseDuration(raw: String): Long {

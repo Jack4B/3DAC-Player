@@ -1584,8 +1584,13 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var podcastJob: Job? = null
 
     fun searchPodcasts(term: String) {
+        val extracted = pl.radiodrive.app.data.YouTubeLinkResolver.extractFirstUrl(term)
+        if (extracted != null && pl.radiodrive.app.data.YouTubeLinkResolver.isYouTubeUrl(extracted)) {
+            addPodcastByUrl(extracted)
+            return
+        }
         podcastJob?.cancel()
-        _podcastBrowse.update { it.copy(searching = true, message = null) }
+        _podcastBrowse.update { it.copy(searching = true, message = null, youtubeMeta = null, youtubeMatchedEpisodeIndex = null) }
         podcastJob = viewModelScope.launch {
             val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 runCatching { pl.radiodrive.app.data.PodcastClient.search(term) }
@@ -1622,7 +1627,17 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                     imageUrl = feed.subscription.imageUrl.ifBlank { sub.imageUrl }
                 )
             )
-            _podcastBrowse.update { it.copy(loadingFeed = false, feed = merged) }
+            val ytMeta = _podcastBrowse.value.youtubeMeta
+            val matchedIdx = ytMeta?.let {
+                pl.radiodrive.app.data.YouTubeLinkResolver.findMatchingEpisodeIndex(merged.episodes, it.title)
+            }?.takeIf { it >= 0 }
+            _podcastBrowse.update {
+                it.copy(
+                    loadingFeed = false,
+                    feed = merged,
+                    youtubeMatchedEpisodeIndex = matchedIdx
+                )
+            }
             if (subscribeOnSuccess) subscribePodcast(merged.subscription)
             if (subscribeOnSuccess || podcasts.value.any { it.feedUrl == merged.subscription.feedUrl }) {
                 kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged) }
@@ -1630,9 +1645,61 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addPodcastByUrl(url: String) = openPodcast(pl.radiodrive.app.data.PodcastSubscription(url.trim(), url.trim()), subscribeOnSuccess = true)
+    fun addPodcastByUrl(rawInput: String) {
+        val url = pl.radiodrive.app.data.YouTubeLinkResolver.extractFirstUrl(rawInput) ?: rawInput.trim()
+        if (pl.radiodrive.app.data.YouTubeLinkResolver.isYouTubeUrl(url)) {
+            resolveYouTubeLink(url)
+            return
+        }
+        openPodcast(pl.radiodrive.app.data.PodcastSubscription(url, url), subscribeOnSuccess = true)
+    }
 
-    fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, loadingFeed = false) }
+    private fun resolveYouTubeLink(url: String) {
+        podcastJob?.cancel()
+        _podcastBrowse.update {
+            it.copy(
+                searching = true,
+                loadingFeed = false,
+                feed = null,
+                directoryIndex = -1,
+                message = null,
+                youtubeMeta = null,
+                youtubeMatchedEpisodeIndex = null
+            )
+        }
+        podcastJob = viewModelScope.launch {
+            val (meta, matches) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val m = runCatching { pl.radiodrive.app.data.YouTubeLinkResolver.fetchMetadata(url) }.getOrNull()
+                    ?: return@withContext (null to emptyList())
+                val seen = linkedMapOf<String, pl.radiodrive.app.data.PodcastSubscription>()
+                for (q in pl.radiodrive.app.data.YouTubeLinkResolver.buildPodcastSearchQueries(m)) {
+                    val found = runCatching { pl.radiodrive.app.data.PodcastClient.search(q) }.getOrDefault(emptyList())
+                    for (sub in found) seen.putIfAbsent(sub.feedUrl, sub)
+                    if (seen.size >= 8) break
+                }
+                m to seen.values.toList()
+            }
+            if (meta == null) {
+                _podcastBrowse.update {
+                    it.copy(
+                        searching = false,
+                        message = "Nie udało się odczytać informacji o tym linku YouTube. Sprawdź adres lub połączenie."
+                    )
+                }
+                return@launch
+            }
+            _podcastBrowse.update {
+                it.copy(
+                    searching = false,
+                    youtubeMeta = meta,
+                    searchResults = matches,
+                    message = null
+                )
+            }
+        }
+    }
+
+    fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, loadingFeed = false, youtubeMatchedEpisodeIndex = null) }
 
     fun subscribePodcast(sub: pl.radiodrive.app.data.PodcastSubscription) {
         viewModelScope.launch {

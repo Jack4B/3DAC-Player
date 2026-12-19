@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -517,10 +518,9 @@ fun MainScreen(
                             }
 
                             item(key = "ls_home_podcasts") {
-                                HomeSectionHeader(
-                                    title = if (podcastCount > 0) "Podcasty ($podcastCount)" else "Podcasty",
-                                    actionLabel = if (podcastCount > 0) "Otwórz" else "Dodaj podcast",
-                                    onAction = onOpenPodcasts
+                                HomePodcastsCard(
+                                    podcastCount = podcastCount,
+                                    onClick = onOpenPodcasts
                                 )
                             }
 
@@ -689,6 +689,14 @@ fun MainScreen(
                                 )
                             }
                         }
+                    }
+
+                    // 1A. Podcasts Hub Entry Card (always visible on Start in both portrait & landscape!)
+                    item(key = "home_podcasts_card") {
+                        HomePodcastsCard(
+                            podcastCount = podcastCount,
+                            onClick = onOpenPodcasts
+                        )
                     }
 
                     // 1B. Smart Commute "Dojazd" Matcher (pick drive time -> matching chapters & full albums)
@@ -1885,6 +1893,70 @@ internal fun TrackActionsMenu(
                 leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
                 onClick = { onDismiss(); onDelete() }
             )
+        }
+    }
+}
+
+@Composable
+private fun HomePodcastsCard(
+    podcastCount: Int,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Podcasts,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (podcastCount > 0) "Podcasty ($podcastCount)" else "Podcasty",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (podcastCount > 0) "Katalog, subskrypcje, RSS i linki YouTube"
+                    else "Szukaj w katalogu, wklej RSS lub link YouTube",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = if (podcastCount > 0) "Otwórz" else "Dodaj",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
         }
     }
 }

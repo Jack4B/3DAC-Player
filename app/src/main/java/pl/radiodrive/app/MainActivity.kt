@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
 
     /** Set by the Salon quick tile: open Settings → Salon mode. */
     private val salonSettingsRequest = mutableStateOf(false)
+    /** Set when a YouTube or RSS link is shared to 3DAC Player via Android's Share sheet. */
+    private val sharedPodcastUrlRequest = mutableStateOf<String?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -102,6 +104,13 @@ class MainActivity : ComponentActivity() {
             LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
             LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
             LaunchActions.SALON_SETTINGS -> salonSettingsRequest.value = true
+            Intent.ACTION_SEND -> {
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                val url = pl.radiodrive.app.data.YouTubeLinkResolver.extractFirstUrl(shared)
+                if (url != null) {
+                    sharedPodcastUrlRequest.value = url
+                } else return
+            }
             else -> return
         }
         // Consume the action so a configuration change / process restore does not replay it.
@@ -352,6 +361,15 @@ class MainActivity : ComponentActivity() {
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
             var showPodcasts by rememberSaveable { mutableStateOf(false) }
+            val sharedPodcastUrl by sharedPodcastUrlRequest
+            androidx.compose.runtime.LaunchedEffect(sharedPodcastUrl) {
+                val url = sharedPodcastUrl
+                if (!url.isNullOrBlank()) {
+                    showPodcasts = true
+                    viewModel.addPodcastByUrl(url)
+                    sharedPodcastUrlRequest.value = null
+                }
+            }
             var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
             val podcastSubs by viewModel.podcasts.collectAsStateWithLifecycle()
             val radioRecording by viewModel.radioRecording.collectAsStateWithLifecycle()
@@ -435,6 +453,11 @@ class MainActivity : ComponentActivity() {
                 state.audiobooks.firstOrNull { it.id == id }
             }
 
+            RadioDriveTheme(
+                themeMode = state.settings.themeMode,
+                palette = state.settings.colorPalette,
+                amoledPureBlack = state.settings.amoledPureBlack
+            ) {
             CompositionLocalProvider(
                 LocalPlaybackPositionMs provides playbackPositionState,
                 LocalPlaylists provides userPlaylists,
@@ -595,11 +618,6 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { playlistPickerTracks = null }
                 )
             }
-            RadioDriveTheme(
-                themeMode = state.settings.themeMode,
-                palette = state.settings.colorPalette,
-                amoledPureBlack = state.settings.amoledPureBlack
-            ) {
                 // Keep MainScreen persistently mounted at the base so active tab, scroll position,
                 // search query, and filters are 100% preserved across Album / Player / Settings overlays!
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

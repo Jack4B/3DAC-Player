@@ -1,5 +1,7 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.Intent
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -67,7 +71,10 @@ import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastSubscription
+import pl.radiodrive.app.data.YouTubeLinkMeta
+import pl.radiodrive.app.data.YouTubeLinkResolver
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.quietly
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,7 +92,11 @@ data class PodcastBrowseState(
     /** Selected category of the directory, or -1 when it is closed. */
     val directoryIndex: Int = -1,
     val directory: List<PodcastSubscription> = emptyList(),
-    val directoryLoading: Boolean = false
+    val directoryLoading: Boolean = false,
+    /** Public oEmbed metadata when the user pasted or shared a YouTube video/channel link. */
+    val youtubeMeta: YouTubeLinkMeta? = null,
+    /** Best matching episode index inside [feed] for the resolved YouTube video, if any. */
+    val youtubeMatchedEpisodeIndex: Int? = null
 )
 
 class PodcastActions(
@@ -164,17 +175,22 @@ private fun DirectoryView(
 ) {
     val queue = PodcastQueue.withoutFinished(extras.podcastQueue, progress)
     var query by rememberSaveable { mutableStateOf("") }
-    val isUrl = PodcastCodec.isHttpUrl(query.trim())
+    val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
+    val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
+    val isUrl = extractedUrl != null
+    val context = LocalContext.current
     Text("Podcasty", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
         value = query,
         onValueChange = { query = it.take(300) },
-        placeholder = { Text("Szukaj podcastu lub wklej adres RSS") },
+        placeholder = { Text("Szukaj podcastu, wklej RSS lub link YouTube") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (isUrl) {
+        if (isYouTube) {
+            Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Znajdź z YouTube") }
+        } else if (isUrl) {
             Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z adresu RSS") }
         } else {
             Button(onClick = { actions.search(query) }, enabled = query.trim().length >= 2) { Text("Szukaj") }
@@ -191,6 +207,58 @@ private fun DirectoryView(
         modifier = Modifier.fillMaxWidth().height(460.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        browse.youtubeMeta?.let { yt ->
+            item(key = "yt_resolved_card") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Rozpoznano link YouTube",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = yt.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (yt.authorName.isNotBlank()) {
+                            Text(
+                                text = "Kanał: ${yt.authorName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = if (browse.searchResults.isNotEmpty()) {
+                                "Poniżej znajdziesz pasujące oficjalne podcasty audio RSS (bez reklam YouTube)."
+                            } else {
+                                "Ten kanał nie publikuje oficjalnego podcastu audio RSS w katalogu. Możesz otworzyć film w YouTube lub wkleić własny adres RSS (np. z Podsync)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                quietly {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, yt.canonicalUrl.toUri()))
+                                }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Otwórz w YouTube", modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+                }
+            }
+        }
         if (browse.searchResults.isNotEmpty()) {
             item(key = "pod_results_h") { SectionLabel("Wyniki wyszukiwania") }
             items(browse.searchResults, key = { "res_" + it.feedUrl }) { sub ->
@@ -461,6 +529,38 @@ private fun FeedView(
     if (feed.episodes.isEmpty()) {
         Text("Brak odcinków audio w tym kanale.", style = MaterialTheme.typography.bodyMedium)
         return
+    }
+    val matchedIdx = browse.youtubeMatchedEpisodeIndex?.takeIf { it in feed.episodes.indices }
+    if (matchedIdx != null) {
+        val matchedEp = feed.episodes[matchedIdx]
+        Surface(
+            onClick = { actions.play(feed, matchedIdx) },
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Dopasowany odcinek z linku YouTube",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        matchedEp.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
     LazyColumn(modifier = Modifier.fillMaxWidth().height(480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(feed.episodes, key = { idx, ep -> "ep_${idx}_${ep.guid}" }) { idx, ep ->
