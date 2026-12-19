@@ -63,6 +63,13 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Read-only cover art for Android Auto / system media UI (artwork cache files only) -->
+        <provider
+            android:name=".data.ArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- Shizuku Provider (optional power-user OEM Anti-Kill & Live BT Codec Inspector) -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

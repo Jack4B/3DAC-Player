@@ -1587,6 +1587,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 MediaMetadata.Builder()
                     .setTitle(station.name)
                     .setArtist(station.subtitle)
+                    .setArtworkUri(artworkUri(station.faviconUrl))
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
                     .build()
@@ -1693,21 +1694,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         applyEffectiveDspForActiveSource()
 
-        val items = tracks.map { track ->
-            MediaItem.Builder()
-                .setMediaId("offline:${track.uriString}")
-                .setUri(track.uriString.toUri())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(track.title)
-                        .setArtist(track.artist)
-                        .setAlbumTitle(track.album.ifBlank { track.folderName })
-                        .setIsPlayable(true)
-                        .setIsBrowsable(false)
-                        .build()
-                )
-                .build()
-        }
+        val items = tracks.map { track -> trackToMediaItem(track) }
 
         localPlayer.setMediaItems(items, safeIndex, 0L)
         localPlayer.prepare()
@@ -2413,6 +2400,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             MediaMetadata.Builder()
                                 .setTitle(book.title)
                                 .setSubtitle("${book.author} · ${(book.progressFraction * 100).toInt()}%")
+                                .setArtworkUri(artworkUri(book.artworkPath))
                                 .setIsBrowsable(false)
                                 .setIsPlayable(true)
                                 .build()
@@ -2423,9 +2411,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     browsableNode("folder:${folder.uriString}", "${folder.displayName} (${folder.trackCount})")
                 }
                 parentId == NODE_ARTISTS -> OfflineLibraryOrganizer.groupByArtists(allTracks, OfflineSortOrder.NAME_ASC)
-                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
+                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
                 parentId == NODE_ALBUMS -> OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
-                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})") }
+                    .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
                 parentId == NODE_SINGLES -> OfflineLibraryOrganizer.extractSingles(allTracks, OfflineSortOrder.NAME_ASC)
                     .map { trackToMediaItem(it) }
                 parentId == NODE_PLAYLISTS -> cachedPlaylists.map { p ->
@@ -2542,6 +2530,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 MediaMetadata.Builder()
                     .setTitle(station.name)
                     .setSubtitle(station.subtitle)
+                    .setArtworkUri(artworkUri(station.faviconUrl))
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
                     .build()
@@ -2555,6 +2544,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 MediaMetadata.Builder()
                     .setTitle(book.title)
                     .setSubtitle("${book.author} · ${(book.progressFraction * 100).toInt()}%")
+                    .setArtworkUri(artworkUri(book.artworkPath))
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
                     .build()
@@ -2589,6 +2579,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     .setTitle(ch.title)
                     .setArtist(book.author)
                     .setAlbumTitle(book.title)
+                    .setArtworkUri(artworkUri(book.artworkPath))
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
                     .build()
@@ -2613,15 +2604,20 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     .setTitle(track.title)
                     .setArtist(track.artist)
                     .setAlbumTitle(track.album.ifBlank { track.folderName })
+                    .setArtworkUri(artworkUri(track.artworkPath))
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
                     .build()
             )
             .build()
 
-    private fun browsableNode(id: String, title: String, gridChildren: Boolean = false): MediaItem {
+    private fun artworkUri(artwork: String?): android.net.Uri? =
+        pl.radiodrive.app.data.ArtworkProvider.uriFor(this, artwork)
+
+    private fun browsableNode(id: String, title: String, gridChildren: Boolean = false, artwork: String? = null): MediaItem {
         val meta = MediaMetadata.Builder()
             .setTitle(title)
+            .setArtworkUri(artworkUri(artwork))
             .setIsBrowsable(true)
             .setIsPlayable(false)
         if (gridChildren) {
