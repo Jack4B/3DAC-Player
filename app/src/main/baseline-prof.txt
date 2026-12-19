@@ -1,0 +1,5 @@
+# Baseline profile: ahead-of-time compile the app's own code on install (ART applies it to
+# non-debuggable builds only). Library profiles (Compose, Media3, AndroidX) ship inside their
+# AARs and are merged automatically.
+HSPLpl/radiodrive/app/**->**(**)**
+Lpl/radiodrive/app/**;
