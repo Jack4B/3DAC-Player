@@ -44,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -106,7 +107,11 @@ fun EqualizerSheet(
     onChangeTubeWarmth: (Int) -> Unit = {},
     onToggleCarCompressor: (Boolean) -> Unit = {},
     onToggleLimiter: (Boolean) -> Unit = {},
-    onRefreshOutputRoute: () -> Unit = {}
+    onRefreshOutputRoute: () -> Unit = {},
+    activeDeviceKey: String = "SPEAKER",
+    autoEqProfiles: Map<String, String> = emptyMap(),
+    onImportAutoEq: () -> Unit = {},
+    onRemoveAutoEq: (String) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val bands = if (settings.eqBandGainsDb.size == 5) settings.eqBandGainsDb else EqPreset.FLAT.bandGainsDb
@@ -183,6 +188,14 @@ fun EqualizerSheet(
                 outputRoute = outputRoute,
                 activeDeviceProfileLabel = activeDeviceProfileLabel,
                 onRefresh = onRefreshOutputRoute
+            )
+
+            AutoEqCard(
+                activeDeviceKey = activeDeviceKey,
+                profiles = autoEqProfiles,
+                pureDirect = pureDirect,
+                onImport = onImportAutoEq,
+                onRemove = onRemoveAutoEq
             )
 
             // 1B. Live Studio Mastering HUD & Forensic Fake-FLAC Spectral Auditor (works even in Bit-Perfect!)
@@ -1124,6 +1137,71 @@ private fun EqCurveCanvas(
         points.forEach { pt ->
             drawCircle(color = accentColor.copy(alpha = 0.25f), radius = 7.dp.toPx(), center = pt)
             drawCircle(color = accentColor, radius = 3.8.dp.toPx(), center = pt)
+        }
+    }
+}
+
+
+/** Per-device headphone correction imported from AutoEQ (ParametricEQ.txt). */
+@Composable
+private fun AutoEqCard(
+    activeDeviceKey: String,
+    profiles: Map<String, String>,
+    pureDirect: Boolean,
+    onImport: () -> Unit,
+    onRemove: (String) -> Unit
+) {
+    val current = remember(profiles, activeDeviceKey) { pl.radiodrive.app.data.AutoEq.decode(profiles[activeDeviceKey]) }
+    val others = remember(profiles, activeDeviceKey) {
+        profiles.filterKeys { it != activeDeviceKey }.mapNotNull { (k, v) -> pl.radiodrive.app.data.AutoEq.decode(v)?.let { k to it } }
+    }
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("AutoEQ · korekcja słuchawek", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Teraz gra: ${pl.radiodrive.app.data.AutoEq.deviceLabel(activeDeviceKey)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (current != null) {
+                Text(
+                    "Aktywny profil: ${current.name} · ${current.filters.size} filtrów · preamp " +
+                        String.format(Locale.US, "%.1f dB", current.preampDb) +
+                        if (pureDirect) " (wyłączony w Bit-Perfect)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (pureDirect) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Text(
+                    "Pobierz plik „ParametricEQ.txt” dla swoich słuchawek z autoeq.app (lub repozytorium AutoEQ) i zaimportuj go. " +
+                        "Profil włącza się sam, gdy te słuchawki są podłączone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.FilledTonalButton(onClick = onImport) {
+                    Text(if (current == null) "Importuj ParametricEQ.txt" else "Zmień profil")
+                }
+                if (current != null) {
+                    androidx.compose.material3.OutlinedButton(onClick = { onRemove(activeDeviceKey) }) { Text("Usuń") }
+                }
+            }
+            if (others.isNotEmpty()) {
+                Text("Inne urządzenia", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                others.forEach { (key, eq) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "${pl.radiodrive.app.data.AutoEq.deviceLabel(key)} · ${eq.name}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        androidx.compose.material3.TextButton(onClick = { onRemove(key) }) { Text("Usuń") }
+                    }
+                }
+            }
         }
     }
 }

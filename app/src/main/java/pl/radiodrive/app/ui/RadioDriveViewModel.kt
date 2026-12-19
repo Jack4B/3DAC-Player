@@ -175,6 +175,50 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /** Imports an AutoEQ ParametricEQ.txt and assigns it to [deviceKey] (the output playing now). */
+    fun importAutoEq(uri: android.net.Uri, deviceKey: String) {
+        viewModelScope.launch {
+            val (text, fileName) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    val body = app.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readNBytesCompat(128 * 1024)
+                        String(bytes, Charsets.UTF_8)
+                    }
+                    body to name
+                }.getOrDefault(null to null)
+            }
+            if (text == null) {
+                _userFeedback.value = "Nie udało się odczytać pliku."
+                return@launch
+            }
+            when (val r = pl.radiodrive.app.data.AutoEq.parse(text, pl.radiodrive.app.data.AutoEq.nameFromFile(fileName))) {
+                is pl.radiodrive.app.data.AutoEq.ParseResult.Error -> _userFeedback.value = r.message
+                is pl.radiodrive.app.data.AutoEq.ParseResult.Ok -> {
+                    prefs.updateExtras { it.copy(autoEqByDevice = it.autoEqByDevice + (deviceKey to pl.radiodrive.app.data.AutoEq.encode(r.eq))) }
+                    _userFeedback.value = "AutoEQ „${r.eq.name}” dla ${pl.radiodrive.app.data.AutoEq.deviceLabel(deviceKey)}: " +
+                        "${r.eq.filters.size} filtrów" + if (r.skipped > 0) " (pominięto ${r.skipped})." else "."
+                }
+            }
+        }
+    }
+
+    fun removeAutoEq(deviceKey: String) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(autoEqByDevice = it.autoEqByDevice - deviceKey) } }
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        while (out.size() < limit) {
+            val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     fun setDailyGoal(minutes: Int) {
         viewModelScope.launch { prefs.updateExtras { it.copy(dailyGoalMin = minutes.coerceIn(0, 600)) } }
     }
@@ -480,6 +524,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             abLoopStartMs = snap.abLoopStartMs,
             abLoopEndMs = snap.abLoopEndMs,
             activeDeviceProfileLabel = snap.activeDeviceProfileLabel,
+            activeDeviceKey = snap.activeDeviceKey,
             activeVehicleSpeedKmh = snap.activeVehicleSpeedKmh,
             roadSubBassBoostDb = snap.roadSubBassBoostDb,
             roadVocalBoostDb = snap.roadVocalBoostDb,

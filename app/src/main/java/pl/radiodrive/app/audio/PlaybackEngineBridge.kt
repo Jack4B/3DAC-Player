@@ -39,6 +39,8 @@ data class ServicePlaybackSnapshot(
     val abLoopStartMs: Long? = null,
     val abLoopEndMs: Long? = null,
     val activeDeviceProfileLabel: String = "",
+    /** Output device key ("BT:<name>", "USB:<name>", "WIRED", "SPEAKER"), used for per-device AutoEQ. */
+    val activeDeviceKey: String = "SPEAKER",
     val activeVehicleSpeedKmh: Float = 0f,
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,

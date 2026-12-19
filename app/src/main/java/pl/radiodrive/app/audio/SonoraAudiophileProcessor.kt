@@ -48,11 +48,14 @@ data class AudiophileDspConfig(
     val roadVocalPresenceBoostDb: Double = 0.0,        // GPS Speed-Adaptive 2.8 kHz vocal clarity
     val roadAirDetailBoostDb: Double = 0.0,            // GPS Speed-Adaptive 10 kHz wind-hiss detail recovery
     val truePeakLimiterEnabled: Boolean = true,
-    val replayGainDb: Double = 0.0                     // ReplayGain / R128 normalisation (per track)
+    val replayGainDb: Double = 0.0,                    // ReplayGain / R128 normalisation (per track)
+    /** Per-device AutoEQ correction (headphones), applied before the user's EQ. */
+    val parametricEq: pl.radiodrive.app.data.ParametricEq? = null
 ) {
     fun hasAnyActiveProcessing(): Boolean {
         if (bitPerfectDirect) return false
         if (abs(replayGainDb) >= 0.05) return true
+        if (parametricEq?.isEffective == true) return true
         if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
         if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
         if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
@@ -80,7 +83,8 @@ data class AudiophileDspConfig(
             abs(roadVocalPresenceBoostDb - other.roadVocalPresenceBoostDb) < 0.05 &&
             abs(roadAirDetailBoostDb - other.roadAirDetailBoostDb) < 0.05 &&
             truePeakLimiterEnabled == other.truePeakLimiterEnabled &&
-            abs(replayGainDb - other.replayGainDb) < 0.01
+            abs(replayGainDb - other.replayGainDb) < 0.01 &&
+            parametricEq == other.parametricEq
     }
 
     override fun hashCode(): Int {
@@ -99,6 +103,7 @@ data class AudiophileDspConfig(
         r = 31 * r + (roadAirDetailBoostDb * 20).toInt()
         r = 31 * r + truePeakLimiterEnabled.hashCode()
         r = 31 * r + (replayGainDb * 100).toInt()
+        r = 31 * r + (parametricEq?.hashCode() ?: 0)
         return r
     }
 }
@@ -207,6 +212,36 @@ internal class StereoBiquad64 {
         isBypassed = false
     }
 
+    /** RBJ shelf parameterised by Q (as AutoEQ / Equalizer APO "LSC"/"HSC" filters are). */
+    fun configureShelfQ(sampleRate: Double, freqHz: Double, q: Double, gainDb: Double, high: Boolean) {
+        if (abs(gainDb) < 0.05 || sampleRate <= 0.0 || freqHz >= sampleRate * 0.45 || q <= 0.0) {
+            isBypassed = true
+            return
+        }
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * freqHz / sampleRate
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / (2.0 * q)
+        val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
+        val sign = if (high) -1.0 else 1.0
+        val rawB0 = a * ((a + 1.0) - sign * (a - 1.0) * cosW0 + twoSqrtAAlpha)
+        val rawB1 = sign * 2.0 * a * ((a - 1.0) - sign * (a + 1.0) * cosW0)
+        val rawB2 = a * ((a + 1.0) - sign * (a - 1.0) * cosW0 - twoSqrtAAlpha)
+        val rawA0 = (a + 1.0) + sign * (a - 1.0) * cosW0 + twoSqrtAAlpha
+        val rawA1 = -sign * 2.0 * ((a - 1.0) + sign * (a + 1.0) * cosW0)
+        val rawA2 = (a + 1.0) + sign * (a - 1.0) * cosW0 - twoSqrtAAlpha
+        b0 = rawB0 / rawA0
+        b1 = rawB1 / rawA0
+        b2 = rawB2 / rawA0
+        a1 = rawA1 / rawA0
+        a2 = rawA2 / rawA0
+        isBypassed = false
+    }
+
+    fun bypass() {
+        isBypassed = true
+    }
+
     fun processLeft(x: Double): Double {
         if (isBypassed) return x
         val y = b0 * x + z1L
@@ -252,6 +287,8 @@ class SonoraAudiophileDspCore {
     private var coeffsDirty: Boolean = true
 
     private val eqFilters = Array(10) { StereoBiquad64() }
+    private val peqFilters = Array(pl.radiodrive.app.data.AutoEq.MAX_FILTERS) { StereoBiquad64() }
+    private var peqActiveCount = 0
     private val subBassFilter = StereoBiquad64()
     private val isoLowShelf = StereoBiquad64()
     private val isoHighShelf = StereoBiquad64()
@@ -342,6 +379,7 @@ class SonoraAudiophileDspCore {
 
     fun resetStates() {
         eqFilters.forEach { it.resetState() }
+        peqFilters.forEach { it.resetState() }
         subBassFilter.resetState()
         isoLowShelf.resetState()
         isoHighShelf.resetState()
@@ -393,9 +431,23 @@ class SonoraAudiophileDspCore {
             roadSubShelf.configureLowShelf(sampleRateHz, 90.0, 0.75, 0.0)
             roadPresencePeak.configurePeaking(sampleRateHz, 2800.0, 1.1, 0.0)
             roadAirShelf.configureHighShelf(sampleRateHz, 10000.0, 0.75, 0.0)
+            peqFilters.forEach { it.bypass() }
+            peqActiveCount = 0
             activeHeadroomDb = 0.0
             preAmpGainLinear = 1.0
             return
+        }
+
+        val peq = cfg.parametricEq
+        peqActiveCount = 0
+        peqFilters.forEachIndexed { i, flt ->
+            val f = peq?.filters?.getOrNull(i)
+            when {
+                f == null -> flt.bypass()
+                f.type == pl.radiodrive.app.data.PeqType.PEAK -> flt.configurePeaking(sampleRateHz, f.freqHz, f.q, f.gainDb)
+                else -> flt.configureShelfQ(sampleRateHz, f.freqHz, f.q, f.gainDb, high = f.type == pl.radiodrive.app.data.PeqType.HIGH_SHELF)
+            }
+            if (!flt.isBypassed) peqActiveCount = i + 1
         }
 
         if (cfg.eqEnabled) {
@@ -433,7 +485,7 @@ class SonoraAudiophileDspCore {
         val headroom = computeAutoHeadroomDb(cfg)
         activeHeadroomDb = headroom
         // ReplayGain is folded into the pre-amp; boosts are caught by the true-peak limiter.
-        preAmpGainLinear = 10.0.pow((headroom + cfg.replayGainDb) / 20.0)
+        preAmpGainLinear = 10.0.pow((headroom + cfg.replayGainDb + (peq?.preampDb ?: 0.0)) / 20.0)
     }
 
     fun processStereoFrames(interleaved: DoubleArray, frameCount: Int) {
@@ -466,6 +518,7 @@ class SonoraAudiophileDspCore {
         val applyWarmth = warmth >= 0.01
         val applyLimiter = cfg.truePeakLimiterEnabled
         val preGain = preAmpGainLinear
+        val peqCount = peqActiveCount
 
         var idx = 0
         for (f in 0 until frameCount) {
@@ -477,6 +530,14 @@ class SonoraAudiophileDspCore {
             if (preGain != 1.0) {
                 l *= preGain
                 r *= preGain
+            }
+
+            for (b in 0 until peqCount) {
+                val flt = peqFilters[b]
+                if (!flt.isBypassed) {
+                    l = flt.processLeft(l)
+                    r = flt.processRight(r)
+                }
             }
 
             if (applyEq) {
@@ -600,10 +661,15 @@ class SonoraAudiophileDspCore {
         val applyRoad = !roadSubShelf.isBypassed || !roadPresencePeak.isBypassed || !roadAirShelf.isBypassed
         val applyLimiter = cfg.truePeakLimiterEnabled
         val preGain = preAmpGainLinear
+        val peqCount = peqActiveCount
 
         for (i in 0 until frameCount) {
             val rawX = samples[i]
             var x = rawX * preGain
+            for (b in 0 until peqCount) {
+                val flt = peqFilters[b]
+                if (!flt.isBypassed) x = flt.processLeft(x)
+            }
             if (applyEq) {
                 for (b in 0 until 10) {
                     val flt = eqFilters[b]

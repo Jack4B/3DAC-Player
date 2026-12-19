@@ -433,7 +433,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val (initKey, initLabel) = detectActiveAudioDeviceIdentity()
         activeDeviceKey = initKey
         activeDeviceLabel = initLabel
-        PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = initLabel) }
+        PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = initLabel, activeDeviceKey = initKey) }
         runCatching { audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
 
         observePreferences()
@@ -665,7 +665,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (newKey == activeDeviceKey) return
         activeDeviceKey = newKey
         activeDeviceLabel = newLabel
-        PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = newLabel) }
+        PlaybackEngineBridge.updateSnapshot { it.copy(activeDeviceProfileLabel = newLabel, activeDeviceKey = newKey) }
+        // The AutoEQ correction follows the headphones that are actually playing.
+        if (currentExtras.autoEqByDevice.isNotEmpty()) applyEffectiveDspForActiveSource()
 
         if (!currentSettings.perDeviceAudioProfilesEnabled) return
         val saved = savedDeviceProfiles[newKey] ?: return
@@ -943,8 +945,21 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    private var autoEqRaw: String? = null
+    private var autoEqDecoded: pl.radiodrive.app.data.ParametricEq? = null
+
+    private fun autoEqFor(raw: String?): pl.radiodrive.app.data.ParametricEq? {
+        if (raw != autoEqRaw) {
+            autoEqRaw = raw
+            autoEqDecoded = pl.radiodrive.app.data.AutoEq.decode(raw)
+        }
+        return autoEqDecoded
+    }
+
     private fun applyEffectiveDspForActiveSource() {
         val pureDirect = currentSettings.bitPerfectDirect
+        // Headphone correction for the current output (none in Bit-Perfect Direct).
+        val autoEq = if (pureDirect) null else autoEqFor(currentExtras.autoEqByDevice[activeDeviceKey])
         val radioProfile = AudioDspController.resolveEffectiveProfile(
             source = PlaybackSource.RADIO,
             isTalkHeavyStation = currentStation?.isTalkHeavy == true,
@@ -1005,7 +1020,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 roadSubBassBoostDb = roadComp.subBassBoostDb,
                 roadVocalPresenceBoostDb = roadComp.vocalPresenceBoostDb,
                 roadAirDetailBoostDb = roadComp.airDetailBoostDb,
-                truePeakLimiterEnabled = currentSettings.limiterEnabled
+                truePeakLimiterEnabled = currentSettings.limiterEnabled,
+                parametricEq = autoEq
             )
         )
         radioDsp.updateEqualizer(enabled = false, gainsDb = listOf(0f, 0f, 0f, 0f, 0f), bassBoostStrength = 0)
@@ -1030,7 +1046,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 roadVocalPresenceBoostDb = roadComp.vocalPresenceBoostDb,
                 roadAirDetailBoostDb = roadComp.airDetailBoostDb,
                 truePeakLimiterEnabled = currentSettings.limiterEnabled,
-                replayGainDb = if (isAudiobook) 0.0 else currentReplayGainDb()
+                replayGainDb = if (isAudiobook) 0.0 else currentReplayGainDb(),
+                parametricEq = autoEq
             )
         )
 
@@ -1166,6 +1183,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val before = currentExtras
                 currentExtras = extras
                 if (before.podcastPrefs != extras.podcastPrefs) mainHandler.post { applyPodcastSpeedIfNeeded() }
+                if (before.autoEqByDevice != extras.autoEqByDevice) mainHandler.post { applyEffectiveDspForActiveSource() }
             }
         }
     }

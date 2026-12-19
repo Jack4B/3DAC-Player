@@ -276,6 +276,11 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocumentTree()
             ) { uri -> if (uri != null) viewModel.setAutoBackupFolder(uri) }
             val extrasState by viewModel.extras.collectAsStateWithLifecycle()
+            // The device is captured when the picker opens, so switching headphones meanwhile changes nothing.
+            var pendingAutoEqDevice by rememberSaveable { mutableStateOf("") }
+            val autoEqLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null && pendingAutoEqDevice.isNotBlank()) viewModel.importAutoEq(uri, pendingAutoEqDevice) }
 
             // ---- User playlists (export / import M3U, "add to playlist" picker) ----
             val userPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -963,6 +968,13 @@ class MainActivity : ComponentActivity() {
                         roadVocalBoostDb = state.roadVocalBoostDb,
                         outputRoute = shizukuStatus.outputRoute,
                         activeDeviceProfileLabel = state.activeDeviceProfileLabel,
+                        activeDeviceKey = state.activeDeviceKey,
+                        autoEqProfiles = extrasState.autoEqByDevice,
+                        onImportAutoEq = {
+                            pendingAutoEqDevice = state.activeDeviceKey
+                            runCatching { autoEqLauncher.launch(arrayOf("text/plain", "text/*", "application/octet-stream")) }
+                        },
+                        onRemoveAutoEq = viewModel::removeAutoEq,
                         onDismiss = { showEqualizerSheet = false },
                         onToggleBitPerfect = viewModel::setBitPerfectDirect,
                         onToggleEq = viewModel::setEqEnabled,

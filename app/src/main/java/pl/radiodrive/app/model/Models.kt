@@ -512,6 +512,7 @@ data class PlayerUiState(
     val abLoopStartMs: Long? = null,
     val abLoopEndMs: Long? = null,
     val activeDeviceProfileLabel: String = "",
+    val activeDeviceKey: String = "SPEAKER",
     val activeVehicleSpeedKmh: Float = 0f,
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,
