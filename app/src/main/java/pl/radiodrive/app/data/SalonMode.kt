@@ -114,6 +114,7 @@ object SalonMode {
 
     /** ISO 226:2003 hearing threshold (dB SPL) at the band centres. */
     private val ISO_THRESHOLD_DB = doubleArrayOf(11.4, 4.4, 2.4, -1.3, -5.8, -5.4, 4.5, 12.6)
+    val isoThresholdDb: DoubleArray get() = ISO_THRESHOLD_DB.copyOf()
 
     const val MAX_BOOST_DB = 8.0
     const val COMPENSATION = 0.5

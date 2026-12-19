@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -109,6 +110,7 @@ enum class SettingsSection(val titlePl: String) {
     AUDIO("Dźwięk i Studio DSP"),
     RADIO("Radio i blokada reklam"),
     SALON("Tryb Salon (praca przy suszarce)"),
+    HEARING("Test słuchu i korekcja"),
     LIBRARY("Biblioteka, okładki i pamięć"),
     CAR_BATTERY("Samochód, OEM i Shizuku"),
     UPDATES("Aktualizacja aplikacji (GitHub)")
@@ -204,6 +206,7 @@ fun SettingsScreen(
     onApplyShizukuOemGuard: () -> Unit = {},
     onInspectShizukuAudio: () -> Unit = {},
     salonActions: SalonActions? = null,
+    hearingActions: HearingActions? = null,
     initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
@@ -328,6 +331,16 @@ fun SettingsScreen(
                                     subtitle = salonHubSubtitle(state, extras.salon),
                                     accentColor = Color(0xFF14B8A6),
                                     onClick = { activeSection = SettingsSection.SALON }
+                                )
+                            }
+
+                            if (hearingActions != null) {
+                                SettingsHubCategoryCard(
+                                    icon = Icons.Rounded.Hearing,
+                                    title = "Test słuchu i korekcja",
+                                    subtitle = hearingHubSubtitle(state, extras.hearing),
+                                    accentColor = Color(0xFFEC4899),
+                                    onClick = { activeSection = SettingsSection.HEARING }
                                 )
                             }
 
@@ -1247,6 +1260,10 @@ fun SettingsScreen(
                         // ==================== 6. IN-APP GITHUB RELEASES UPDATER ====================
                         SettingsSection.SALON -> {
                             if (salonActions != null) SalonSettingsSection(state, extras.salon, salonActions)
+                        }
+
+                        SettingsSection.HEARING -> {
+                            if (hearingActions != null) HearingSettingsSection(state, extras.hearing, hearingActions)
                         }
 
                         SettingsSection.UPDATES -> {

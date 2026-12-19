@@ -26,6 +26,7 @@ data class ExtrasSettings(
     val autoEqByDevice: Map<String, String> = emptyMap(),
     val radioTimeshift: Boolean = false,
     val salon: SalonSettings = SalonSettings(),
+    val hearing: HearingSettings = HearingSettings(),
     val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList(),
     val podcastQueue: List<QueuedEpisode> = emptyList(),
     /** Shared progress file (a document the user picked, e.g. in Google Drive). */
@@ -55,6 +56,7 @@ data class ExtrasSettings(
         .put("autoEq", JSONObject().apply { autoEqByDevice.forEach { (k, v) -> put(k, v) } })
         .put("tshift", radioTimeshift)
         .put("salon", salon.encode())
+        .put("hear", hearing.encode())
         .put("recs", pl.radiodrive.app.alarm.RecordingSchedule.encodeList(recordings))
         .put("podQ", PodcastQueue.encode(podcastQueue))
         .put("syncUri", syncUri)
@@ -94,6 +96,7 @@ data class ExtrasSettings(
                     autoEqByDevice = eq?.keys()?.asSequence()?.associateWith { eq.optString(it) }.orEmpty(),
                     radioTimeshift = o.optBoolean("tshift"),
                     salon = SalonSettings.decode(o.optJSONObject("salon")),
+                    hearing = HearingSettings.decode(o.optJSONObject("hear")),
                     recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs")),
                     podcastQueue = PodcastQueue.decode(o.optJSONArray("podQ")),
                     syncUri = o.optString("syncUri"),

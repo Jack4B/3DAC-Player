@@ -1007,6 +1007,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val radioSalon = if (salonOn && salonProfile != null) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, radioSpeech) else null
         val localSalon = if (salonOn && salonProfile != null) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, localSpeech) else null
         salonActiveNow = salonOn
+        // Hearing correction for these headphones (never in Bit-Perfect Direct).
+        val hearing = currentExtras.hearing
+        val hearingTarget = if (hearing.enabled && !pureDirect) {
+            hearing.profileFor(activeDeviceKey)?.let { pl.radiodrive.app.data.HearingCorrection.dspTarget(it, hearing.strengthPercent) }
+        } else null
 
         PlaybackEngineBridge.updateSnapshot { snap ->
             snap.copy(
@@ -1038,7 +1043,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 parametricEq = autoEq,
                 salonFilterGainsDb = radioSalon?.filterGainsDb,
                 salonTrimDb = radioSalon?.trimDb ?: 0.0,
-                salonSpeech = radioSpeech
+                salonSpeech = radioSpeech,
+                hearing = hearingTarget
             )
         )
         radioDsp.updateEqualizer(enabled = false, gainsDb = listOf(0f, 0f, 0f, 0f, 0f), bassBoostStrength = 0)
@@ -1067,7 +1073,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 parametricEq = autoEq,
                 salonFilterGainsDb = localSalon?.filterGainsDb,
                 salonTrimDb = localSalon?.trimDb ?: 0.0,
-                salonSpeech = localSpeech
+                salonSpeech = localSpeech,
+                hearing = hearingTarget
             )
         )
 
@@ -1253,7 +1260,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val before = currentExtras
                 currentExtras = extras
                 if (before.podcastPrefs != extras.podcastPrefs) mainHandler.post { applyPodcastSpeedIfNeeded() }
-                if (before.autoEqByDevice != extras.autoEqByDevice || before.salon != extras.salon) {
+                if (before.autoEqByDevice != extras.autoEqByDevice || before.salon != extras.salon || before.hearing != extras.hearing) {
                     mainHandler.post { applyEffectiveDspForActiveSource() }
                 }
             }

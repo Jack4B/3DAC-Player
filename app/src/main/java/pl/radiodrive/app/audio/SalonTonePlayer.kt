@@ -25,8 +25,13 @@ object SalonTonePlayer {
     private const val PULSES = 3
 
     /** Builds the stereo float buffer (exposed for tests). */
-    fun buildPulses(freqHz: Double, levelDbfs: Double, sampleRate: Int = SAMPLE_RATE): FloatArray {
-        val amp = 10.0.pow(levelDbfs.coerceAtMost(-6.0) / 20.0)
+    const val BOTH = 0
+    const val LEFT = 1
+    const val RIGHT = 2
+
+    /** [channel]: [BOTH], or only the [LEFT] / [RIGHT] ear (hearing test). */
+    fun buildPulses(freqHz: Double, levelDbfs: Double, sampleRate: Int = SAMPLE_RATE, channel: Int = BOTH): FloatArray {
+        val amp = 10.0.pow(levelDbfs.coerceIn(-120.0, -6.0) / 20.0)
         val lead = sampleRate * LEAD_IN_MS / 1000
         val pulse = sampleRate * PULSE_MS / 1000
         val gap = sampleRate * GAP_MS / 1000
@@ -43,16 +48,16 @@ object SalonTonePlayer {
                     else -> 1.0
                 }
                 val s = (amp * env * sin(2.0 * PI * freqHz * i / sampleRate)).toFloat()
-                out[(start + i) * 2] = s
-                out[(start + i) * 2 + 1] = s
+                if (channel != RIGHT) out[(start + i) * 2] = s
+                if (channel != LEFT) out[(start + i) * 2 + 1] = s
             }
         }
         return out
     }
 
     /** Plays one tone burst and returns when it has finished. */
-    suspend fun play(freqHz: Double, levelDbfs: Double) {
-        val data = buildPulses(freqHz, levelDbfs)
+    suspend fun play(freqHz: Double, levelDbfs: Double, channel: Int = BOTH) {
+        val data = buildPulses(freqHz, levelDbfs, channel = channel)
         val track = withContext(Dispatchers.IO) {
             runCatching {
                 AudioTrack.Builder()

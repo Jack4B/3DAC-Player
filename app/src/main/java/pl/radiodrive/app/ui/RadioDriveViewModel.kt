@@ -318,12 +318,38 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val st = salonCalibration.state.value ?: return
         val profile = st.profile(System.currentTimeMillis()) ?: return
         salonCalibration.close()
+        hearingTest.close()
         updateSalon { it.copy(enabled = true, profiles = it.profiles + (st.deviceKey to profile)) }
         showFeedback("Tryb Salon: zapisano kalibrację dla ${st.deviceLabel}")
     }
 
     fun deleteSalonProfile(deviceKey: String) {
         updateSalon { it.copy(profiles = it.profiles - deviceKey) }
+    }
+
+    // ---- Hearing test & per-ear correction ----
+
+    val hearingTest = pl.radiodrive.app.ui.HearingTestController(viewModelScope)
+
+    fun updateHearing(transform: (pl.radiodrive.app.data.HearingSettings) -> pl.radiodrive.app.data.HearingSettings) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(hearing = transform(it.hearing)) } }
+    }
+
+    fun openHearingTest() {
+        val snap = uiState.value
+        hearingTest.open(snap.activeDeviceKey, snap.activeDeviceProfileLabel.ifBlank { snap.activeDeviceKey })
+    }
+
+    fun saveHearingTest() {
+        val st = hearingTest.state.value ?: return
+        val profile = st.profile(System.currentTimeMillis()) ?: return
+        hearingTest.close()
+        updateHearing { it.copy(enabled = true, profiles = it.profiles + (st.deviceKey to profile)) }
+        showFeedback("Korekcja słuchu: zapisano test dla ${st.deviceLabel}")
+    }
+
+    fun deleteHearingProfile(deviceKey: String) {
+        updateHearing { it.copy(profiles = it.profiles - deviceKey) }
     }
 
     fun setDailyGoal(minutes: Int) {

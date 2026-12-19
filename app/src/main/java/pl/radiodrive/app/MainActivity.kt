@@ -161,6 +161,15 @@ class MainActivity : ComponentActivity() {
                     startListening = { pl.radiodrive.app.audio.SalonListenerService.start(this@MainActivity) }
                 )
             }
+            val hearingActions = remember {
+                pl.radiodrive.app.ui.screens.HearingActions(
+                    update = viewModel::updateHearing,
+                    openTest = viewModel::openHearingTest,
+                    test = viewModel.hearingTest,
+                    saveTest = viewModel::saveHearingTest,
+                    deleteProfile = viewModel::deleteHearingProfile
+                )
+            }
             var showEqualizerSheet by rememberSaveable { mutableStateOf(false) }
             var optionsAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
             var coverEditAudiobookId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -910,6 +919,7 @@ class MainActivity : ComponentActivity() {
                             onApplyShizukuOemGuard = viewModel::applyOemGuardWithShizuku,
                             onInspectShizukuAudio = viewModel::inspectAudioOutputWithShizuku,
                             salonActions = salonActions,
+                            hearingActions = hearingActions,
                             initialSection = settingsInitialSection
                         )
                     }

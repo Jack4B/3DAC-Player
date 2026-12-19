@@ -55,13 +55,16 @@ data class AudiophileDspConfig(
     val salonFilterGainsDb: DoubleArray? = null,
     val salonTrimDb: Double = 0.0,
     /** Salon mode speech compressor (audiobooks / podcasts). */
-    val salonSpeech: Boolean = false
+    val salonSpeech: Boolean = false,
+    /** Personal hearing correction (per ear), from the quiet hearing test. */
+    val hearing: pl.radiodrive.app.data.HearingDspTarget? = null
 ) {
     fun hasAnyActiveProcessing(): Boolean {
         if (bitPerfectDirect) return false
         if (abs(replayGainDb) >= 0.05) return true
         if (parametricEq?.isEffective == true) return true
         if (salonSpeech || salonFilterGainsDb?.any { abs(it) >= 0.05 } == true) return true
+        if (hearing != null) return true
         if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
         if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
         if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
@@ -93,7 +96,8 @@ data class AudiophileDspConfig(
             parametricEq == other.parametricEq &&
             salonFilterGainsDb.contentEquals(other.salonFilterGainsDb) &&
             salonTrimDb == other.salonTrimDb &&
-            salonSpeech == other.salonSpeech
+            salonSpeech == other.salonSpeech &&
+            hearing == other.hearing
     }
 
     override fun hashCode(): Int {
@@ -116,6 +120,7 @@ data class AudiophileDspConfig(
         r = 31 * r + (salonFilterGainsDb?.contentHashCode() ?: 0)
         r = 31 * r + salonTrimDb.hashCode()
         r = 31 * r + salonSpeech.hashCode()
+        r = 31 * r + (hearing?.hashCode() ?: 0)
         return r
     }
 }
@@ -309,6 +314,7 @@ class SonoraAudiophileDspCore {
     private val roadPresencePeak = StereoBiquad64()
     private val roadAirShelf = StereoBiquad64()
     private val salonStage = SalonStage()
+    private val hearingStage = HearingStage()
     private var preAmpGainLinear: Double = 1.0
 
     // Zero-allocation 256-pt Radix-2 FFT state for real-time 16-band Live Audio Spectrum
@@ -378,6 +384,7 @@ class SonoraAudiophileDspCore {
         crossfeedLpAlpha = 1.0 - exp(-2.0 * PI * 700.0 / sampleRateHz)
         dcCoeff = exp(-2.0 * PI * 10.0 / sampleRateHz)
         salonStage.configure(sampleRateHz.toInt())
+        hearingStage.configure(sampleRateHz.toInt())
         coeffsDirty = true
         resetStates()
     }
@@ -401,6 +408,7 @@ class SonoraAudiophileDspCore {
         roadPresencePeak.resetState()
         roadAirShelf.resetState()
         salonStage.resetState()
+        hearingStage.resetState()
         sideLowState = 0.0
         cfStateL = 0.0
         cfStateR = 0.0
@@ -536,6 +544,8 @@ class SonoraAudiophileDspCore {
         val peqCount = peqActiveCount
         salonStage.setTarget(cfg.salonFilterGainsDb, cfg.salonTrimDb, cfg.salonSpeech)
         val applySalon = !salonStage.isIdle
+        hearingStage.setTarget(cfg.hearing)
+        val applyHearing = !hearingStage.isIdle
 
         var idx = 0
         for (f in 0 until frameCount) {
@@ -591,6 +601,12 @@ class SonoraAudiophileDspCore {
                 salonStage.process(l, r)
                 l = salonStage.outL
                 r = salonStage.outR
+            }
+
+            if (applyHearing) {
+                hearingStage.process(l, r)
+                l = hearingStage.outL
+                r = hearingStage.outR
             }
 
             if (applyWidth) {
@@ -687,6 +703,8 @@ class SonoraAudiophileDspCore {
         val peqCount = peqActiveCount
         salonStage.setTarget(cfg.salonFilterGainsDb, cfg.salonTrimDb, cfg.salonSpeech)
         val applySalon = !salonStage.isIdle
+        hearingStage.setTarget(cfg.hearing)
+        val applyHearing = !hearingStage.isIdle
 
         for (i in 0 until frameCount) {
             val rawX = samples[i]
@@ -708,6 +726,7 @@ class SonoraAudiophileDspCore {
                 x = roadAirShelf.processLeft(x)
             }
             if (applySalon) x = salonStage.processMono(x)
+            if (applyHearing) x = hearingStage.processMono(x)
             if (antiPopSamplesRemaining > 0) {
                 val progress = 1.0 - (antiPopSamplesRemaining.toDouble() / antiPopSamplesTotal.toDouble())
                 x *= (0.5 - 0.5 * cos(PI * progress))
