@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Kotlin 2.5 · Jetpack Compose (Material 3) · Haze GPU Glassmorphism · Media3 ExoPlayer · 64-bit Float DSP · SQLite WAL
+  Kotlin 2.5 · Jetpack Compose (Material 3 Expressive) · Haze GPU Glassmorphism · Media3 1.11 ExoPlayer · 64-bit Float DSP · SQLite WAL
 </p>
 
 ---
@@ -27,10 +27,13 @@
 - **Akustyka Jazdy GPS (Road-Noise Psychoacoustic Car DSP)** — powyżej 35 km/h płynnie kompensuje w 64-bit szum opon (90 Hz), wokal/mowę (2.8 kHz) i szum wiatru (10 kHz) bez zmiany zapisanego presetu EQ, z 3 profilami kabiny (`EV / Sedan / Autostrada`) i wbudowanym symulatorem prędkości `0–150 km/h`.
 
 - **Tryb Salon (praca przy suszarce)** — dla osób słuchających w hałasie, np. przy blasterze w salonie groomerskim. Kalibracja w słuchawkach przy włączonej suszarce mierzy, które pasma szum zagłusza, a korekcja podbija tylko je (maks. +8 dB, ze ściszeniem całości o szczyt podbicia), płynnie w ok. 1 s. Włącza się automatycznie, gdy mikrofon słyszy suszarkę (sam poziom, nic nie jest nagrywane), albo ręcznie: w ustawieniach, kafelkiem w szybkich ustawieniach lub na widżecie 2×2. Dla audiobooków i podcastów opcjonalna „wyraźna mowa”. Do tego limit głośności i przypomnienie o przerwie. Wyłączony albo czekający nie zmienia ani jednej próbki; przy Bit-Perfect nie działa.
+- **Test słuchu i korekcja pod uszy** — krótki test tonami w słuchawkach, osobno dla lewego i prawego ucha (8 pasm). Korekcja wyrównuje tylko wyraźne różnice (strefa martwa 4 dB, maks. +10 dB, połowa ubytku), osobno dla każdych słuchawek. Pokazuje różnicę między uszami; to nie jest badanie medyczne.
 
 ### 2. Polskie Radio z 3-warstwową blokadą reklam (Ad-Guard)
 - Domyślne polskie stacje (m.in. Radio 357 z `?preroll=0` + failover RedCDN/Revma, Radio Nowy Świat, Antyradio, TOK FM i inne) + dodawanie stacji z otwartego **Radio Browser API** i własnych URL.
 - **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
+- **Zapis utworu z bufora cofania** — przycisk „Zapisz utwór” wycina z bufora granie utworu od zmiany tytułu ICY do teraz i zapisuje plik w Muzyka/3DAC Player.
+- **Nagrywanie według harmonogramu** — np. „w każdą sobotę o 10:00, 2 godziny, Radio 357”, także przy zamkniętej aplikacji.
 - **Historia & Radar Radiowy** z eksportem listy oraz **mostkiem Radio → Biblioteka Hi-Fi** (1-klikowe przełączenie na własny plik FLAC, jeśli posiadasz grany w radiu utwór lokalnie).
 
 ### 3. Muzyka offline (FLAC/MP3) & Audiobooki (w stylu Voice / Audioteka)
@@ -38,9 +41,15 @@
 - **Muzyka:** kafelki okładek (2–3 kolumny), widoki Albumy / Artyści / Foldery / Ulubione / Single / Utwory, zsynchronizowane teksty karaoke (LRCLIB), opisy płyt, **Pętla A–B**.
 - **Audiobooki:** pamięć pozycji co do sekundy, auto-cofnięcie przy wznowieniu, rozdziały, zakładki (w tym **Auto-Postój Bluetooth**), prędkość `0.6x–2.5x`, pomijanie ciszy (*Skip Silence*), wzmocnienie głosu, wyszukiwanie i kadrowanie okładek.
 - **Pełna pamięć ostatniej sesji** — przywraca po starcie ostatnią stację, dokładny utwór FLAC i sekundę lub rozdział audiobooka.
+- **Audyt biblioteki i edytor tagów** — duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i niska jakość; tagi MP3/FLAC/M4A/OGG poprawiasz od razu w pliku.
+- **Podcasty** — katalog polskich kategorii (ranking Apple Podcasts), rozdziały (Podcasting 2.0 i Podlove), kolejka „Do posłuchania” z pobieraniem w tle i automatycznym usuwaniem odsłuchanych odcinków.
+- **Synchronizacja postępów przez plik** — jeden plik JSON w wybranym folderze (np. Dysk Google lub Syncthing) łączy pozycje audiobooków i podcastów, ulubione stacje i subskrypcje między telefonami, bez konta i serwera.
 - **Kasowanie z biblioteki lub trwale z dysku telefonu (Android SAF)** — bezpieczne 2-trybowe okno dla pojedynczych utworów, całych albumów i audiobooków (*Usuń tylko z biblioteki* z możliwością przywrócenia w Ustawieniach albo *Usuń pliki źródłowe z telefonu*).
 
 ### 4. Tryb Auta, gesty i opcjonalny Shizuku Pro Bridge
+- **Wysyłanie na Chromecast i głośniki/telewizory DLNA** — radio, muzyka i audiobooki z pozycją, którą przejmuje urządzenie; głośność i pauza z telefonu, powrót odtwarzania na telefon w miejscu, gdzie skończyło urządzenie.
+- **Android Auto+** — przyciski „Na żywo”, „Zapisz utwór” i Tryb Salon w powiadomieniu i w aucie, węzeł „Do posłuchania” z kolejką podcastów, trafniejsze wyszukiwanie głosowe (playlisty, podcasty, odcinki). Zegarki z Wear OS sterują odtwarzaniem przez standardowe sterowanie multimediami telefonu.
+- **Tablety i składane telefony** — na szerokim ekranie odtwarzacz otwiera się jako panel obok biblioteki.
 - **Tryb Auta** z edytowalnymi kafelkami szybkiego dostępu, nocnym trybem AMOLED Dimmer, obsługą **Android Auto** oraz **Smart Commute „Dojazd”** (dopasowanie rozdziałów/płyt do 15–90 min jazdy).
 - **Intuicyjne gesty:** przesunięcie w dół zwija pełnoekranowy odtwarzacz, mini-player obsługuje gesty w górę / lewo / prawo, a okładka dwuklik (`-10/-15 s`, Play/Pauza, `+10/+30 s`).
 - **Opcjonalny Shizuku Pro Bridge:** 1-klikowa ochrona przed ubijaniem tła na Realme / Xiaomi / OPPO (`deviceidle` + `appops`) oraz podgląd aktywnego kodeka Bluetooth (`LDAC / aptX HD / AAC`) i AudioFlingera.
@@ -67,4 +76,7 @@ Wymagania: **JDK 17+** (CI używa JDK 21), **Android SDK (API 37.2 do kompilacji
 
 # Zbudowanie paczki debug APK -> app/build/outputs/apk/debug/3DAC Player.apk
 ./gradlew assembleDebug
+
+# Paczka release (R8, ok. 6 MB zamiast ok. 33 MB), podpisana tym samym kluczem co debug
+./gradlew assembleRelease
 ```
