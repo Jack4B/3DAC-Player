@@ -1074,9 +1074,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     ) {
                         val fadeMs = currentSettings.crossfadeSeconds * 1000L
                         val remainingMs = (dur - pos).coerceAtLeast(0L)
+                        // Keep native gapless playback between consecutive tracks of the same album.
+                        val thisTrack = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+                        val gaplessOut = GaplessPolicy.isContinuous(thisTrack, currentOfflineQueue.getOrNull(localPlayer.nextMediaItemIndex))
+                        val gaplessIn = GaplessPolicy.isContinuous(currentOfflineQueue.getOrNull(localPlayer.previousMediaItemIndex), thisTrack)
                         val targetVol = when {
-                            remainingMs in 1L..fadeMs -> (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0.12f, 1f)
-                            pos < 1_500L -> (0.25f + 0.75f * (pos.toFloat() / 1_500f)).coerceIn(0.25f, 1f)
+                            remainingMs in 1L..fadeMs && !gaplessOut -> (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0.12f, 1f)
+                            pos < 1_500L && !gaplessIn -> (0.25f + 0.75f * (pos.toFloat() / 1_500f)).coerceIn(0.25f, 1f)
                             else -> 1f
                         }
                         if (kotlin.math.abs(localPlayer.volume - targetVol) > 0.03f) {

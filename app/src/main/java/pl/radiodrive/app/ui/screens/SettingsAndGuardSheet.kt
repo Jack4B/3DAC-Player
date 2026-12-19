@@ -605,7 +605,7 @@ fun SettingsScreen(
 
                                 Text("Płynne wyciszanie między utworami (fade)", style = MaterialTheme.typography.labelLarge)
                                 Text(
-                                    "Końcówka utworu łagodnie cichnie, a następny wchodzi płynnie. Wyłączone w trybie Bit-Perfect.",
+                                    "Końcówka utworu łagodnie cichnie, a następny wchodzi płynnie. Kolejne utwory tej samej płyty grają bez przerw i bez wyciszeń (gapless). Wyłączone w trybie Bit-Perfect.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
