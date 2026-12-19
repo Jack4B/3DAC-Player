@@ -197,6 +197,7 @@ fun MainScreen(
     // One scroll state per tab: switching tabs no longer throws the user back to the top.
     val tabListStates = MainTab.entries.associateWith { rememberLazyListState() }
     val userPlaylists = LocalPlaylists.current
+    val smartPlaylists = LocalSmartPlaylists.current
     val playlistActions = LocalPlaylistActions.current
     var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreatePlaylist by rememberSaveable { mutableStateOf(false) }
@@ -1036,7 +1037,7 @@ fun MainScreen(
                                             OfflineCategory.ARTISTS -> artistGroups.size
                                             OfflineCategory.FOLDERS -> sortedFolders.size
                                             OfflineCategory.FAVORITES -> favoriteTracks.size
-                                            OfflineCategory.PLAYLISTS -> userPlaylists.size
+                                            OfflineCategory.PLAYLISTS -> userPlaylists.size + smartPlaylists.size
                                             OfflineCategory.SINGLES -> singleTracks.size
                                             OfflineCategory.TRACKS -> sortedAllTracks.size
                                         }
@@ -1069,6 +1070,19 @@ fun MainScreen(
                                         onCreate = { showCreatePlaylist = true },
                                         onImport = { playlistActions?.importM3u?.invoke() }
                                     )
+                                }
+                                if (smartPlaylists.isNotEmpty()) {
+                                    item(key = "smart_header") { PlaylistSectionHeader("Tworzone automatycznie") }
+                                    itemsIndexed(smartPlaylists, key = { _, p -> "smartpl_${p.id}" }) { _, p ->
+                                        PlaylistRowCard(
+                                            playlist = p,
+                                            isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentQueueTitle == p.name,
+                                            onOpen = { openPlaylistId = p.id },
+                                            onPlay = { playlistActions?.play?.invoke(p, false, 0) },
+                                            smart = true
+                                        )
+                                    }
+                                    item(key = "user_header") { PlaylistSectionHeader("Twoje playlisty") }
                                 }
                                 if (userPlaylists.isEmpty()) {
                                     item(key = "empty_playlists") {
@@ -1619,7 +1633,7 @@ fun MainScreen(
         }
     }
 
-    val openPlaylist = userPlaylists.firstOrNull { it.id == openPlaylistId }
+    val openPlaylist = (userPlaylists + smartPlaylists).firstOrNull { it.id == openPlaylistId }
     if (openPlaylist != null && playlistActions != null) {
         PlaylistDetailSheet(
             playlist = openPlaylist,

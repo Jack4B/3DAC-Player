@@ -6,6 +6,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -56,8 +61,16 @@ data class ListeningStatsDetails(
     val topAlbums: List<ListeningStats.TopEntry> = emptyList(),
     val topTracks: List<ListeningStats.TopEntry> = emptyList(),
     val completedBooks: Int = 0,
-    val booksInProgress: Int = 0
+    val booksInProgress: Int = 0,
+    val goalMin: Int = 0,
+    val goalDaysThisWeek: Int = 0,
+    val weeklySummary: Boolean = true,
+    val year: Int = java.time.LocalDate.now().year,
+    val months: List<ListeningStats.MonthStat> = emptyList()
 ) {
+    /** Today's listening against the daily goal (0..1, capped), null without a goal. */
+    val goalFraction: Float? get() = if (goalMin <= 0) null else (todayMs / (goalMin * 60_000f)).coerceIn(0f, 1f)
+    val yearMs: Long get() = months.sumOf { it.totalMs }
     val todayMs: Long get() = days.lastOrNull()?.totalMs ?: 0L
     val last30Ms: Long get() = days.sumOf { it.totalMs }
 }
@@ -76,7 +89,12 @@ private val dayLabelFormat = DateTimeFormatter.ofPattern("d MMM", Locale.forLang
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsSheet(details: ListeningStatsDetails, onDismiss: () -> Unit) {
+fun StatsSheet(
+    details: ListeningStatsDetails,
+    onDismiss: () -> Unit,
+    onSetGoal: (Int) -> Unit = {},
+    onSetWeeklySummary: (Boolean) -> Unit = {}
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = seriesColors()
     var selected by remember(details.days.size) { mutableIntStateOf(details.days.lastIndex) }
@@ -151,6 +169,8 @@ fun StatsSheet(details: ListeningStatsDetails, onDismiss: () -> Unit) {
                 }
             }
 
+            GoalCard(details, onSetGoal, onSetWeeklySummary)
+
             TopList("Najczęściej słuchani wykonawcy", details.topArtists)
             TopList("Najczęściej słuchane albumy", details.topAlbums)
             TopList("Najczęściej słuchane utwory", details.topTracks)
@@ -161,12 +181,116 @@ fun StatsSheet(details: ListeningStatsDetails, onDismiss: () -> Unit) {
                     Text("Ukończone: ${details.completedBooks} · w trakcie: ${details.booksInProgress}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            YearCard(details, colors)
+
             Text(
-                "Czas liczony od wersji 2.6.0, odtworzenia utworów od 2.7.0 (utwór liczy się po 30 s słuchania).",
+                "Czas liczony od wersji 2.6.0, odtworzenia utworów od 2.7.0 (utwór liczy się po 30 s słuchania), miesiące od 2.9.0.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+private val goalOptions = listOf(0, 15, 30, 60, 90, 120)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalCard(details: ListeningStatsDetails, onSetGoal: (Int) -> Unit, onSetWeeklySummary: (Boolean) -> Unit) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Cel dzienny", style = MaterialTheme.typography.titleMedium)
+            val fraction = details.goalFraction
+            if (fraction != null) {
+                Text(
+                    text = if (fraction >= 1f) "Cel osiągnięty: ${ListeningStats.fmt(details.todayMs)} z ${details.goalMin} min"
+                    else "Dziś ${ListeningStats.fmt(details.todayMs)} z ${details.goalMin} min",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                Text(
+                    "W ostatnich 7 dniach: ${details.goalDaysThisWeek}/7 dni z celem",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    "Ustaw, ile minut dziennie chcesz słuchać. Postęp zobaczysz tutaj i w podsumowaniu tygodnia.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                goalOptions.forEach { m ->
+                    FilterChip(
+                        selected = details.goalMin == m,
+                        onClick = { onSetGoal(m) },
+                        label = { Text(if (m == 0) "Bez celu" else "$m min") }
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Podsumowanie tygodnia", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Powiadomienie w niedzielę wieczorem: czas słuchania, seria, cel.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = details.weeklySummary, onCheckedChange = onSetWeeklySummary)
+            }
+        }
+    }
+}
+
+private val monthLetters = listOf("S", "L", "M", "K", "M", "C", "L", "S", "W", "P", "L", "G")
+
+@Composable
+private fun YearCard(details: ListeningStatsDetails, colors: SeriesColors) {
+    if (details.months.none { it.totalMs > 0 }) return
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Rok ${details.year}: ${ListeningStats.fmt(details.yearMs)}", style = MaterialTheme.typography.titleMedium)
+            val best = details.months.maxByOrNull { it.totalMs }
+            if (best != null && best.totalMs > 0) {
+                val name = java.time.Month.of(best.month).getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, Locale.forLanguageTag("pl"))
+                Text(
+                    "Najwięcej w miesiącu: $name (${ListeningStats.fmt(best.totalMs)}) · radio ${ListeningStats.fmt(details.months.sumOf { it.radioMs })}, " +
+                        "muzyka ${ListeningStats.fmt(details.months.sumOf { it.musicMs })}, audiobooki ${ListeningStats.fmt(details.months.sumOf { it.booksMs })}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val max = (details.months.maxOfOrNull { it.totalMs } ?: 0L).coerceAtLeast(1L)
+            Row(
+                modifier = Modifier.fillMaxWidth().height(96.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                details.months.forEach { m ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .height((72f * m.totalMs / max).coerceAtLeast(if (m.totalMs > 0) 2f else 0f).dp)
+                                .semantics { contentDescription = "Miesiąc ${m.month}: ${ListeningStats.fmt(m.totalMs)}" }
+                        ) {
+                            listOf(m.booksMs to colors.books, m.musicMs to colors.music, m.radioMs to colors.radio).forEach { (v, c) ->
+                                if (v > 0 && m.totalMs > 0) {
+                                    Box(Modifier.fillMaxWidth().weight(v.toFloat() / m.totalMs).background(c))
+                                }
+                            }
+                        }
+                        Text(monthLetters[m.month - 1], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }

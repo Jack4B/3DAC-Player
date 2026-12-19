@@ -49,6 +49,7 @@ class RadioDriveApp : Application() {
         radioBrowserClient = RadioBrowserClient()
         persistRadioHistory()
         listenBrainz.flush()
+        runCatching { pl.radiodrive.app.work.MaintenanceWorker.schedule(this) }
     }
 
     /** Loads the saved radio history once, then writes it back (debounced) whenever it changes. */

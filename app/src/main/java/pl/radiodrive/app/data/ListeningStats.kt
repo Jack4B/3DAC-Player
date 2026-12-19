@@ -23,12 +23,61 @@ object ListeningStats {
         val entry = root.optJSONObject(dayKey) ?: JSONObject()
         deltasMs.forEach { (k, v) -> if (v > 0) entry.put(k, entry.optLong(k) + v) }
         root.put(dayKey, entry)
+        // Monthly aggregates are kept for good (12 small entries a year) for the yearly summary.
+        val months = root.optJSONObject(MONTHS_KEY) ?: JSONObject()
+        val monthKey = dayKey.take(7)
+        val month = months.optJSONObject(monthKey) ?: JSONObject()
+        deltasMs.forEach { (k, v) -> if (v > 0) month.put(k, month.optLong(k) + v) }
+        months.put(monthKey, month)
+        root.put(MONTHS_KEY, months)
         val oldest = day.minusDays(KEEP_DAYS)
         root.keys().asSequence().toList().forEach { key ->
+            if (key == MONTHS_KEY) return@forEach
             val d = runCatching { LocalDate.parse(key) }.getOrNull()
             if (d == null || d.isBefore(oldest)) root.remove(key)
         }
         return root.toString()
+    }
+
+    private const val MONTHS_KEY = "months"
+
+    data class MonthStat(val month: Int, val radioMs: Long, val musicMs: Long, val booksMs: Long) {
+        val totalMs: Long get() = radioMs + musicMs + booksMs
+    }
+
+    /** Twelve months of [year] (January first); months before tracking started are zero. */
+    fun monthlySeries(json: String, year: Int): List<MonthStat> {
+        val months = runCatching { JSONObject(json).optJSONObject(MONTHS_KEY) }.getOrNull()
+        return (1..12).map { m ->
+            val e = months?.optJSONObject("%04d-%02d".format(year, m))
+            MonthStat(m, e?.optLong("r") ?: 0L, e?.optLong("m") ?: 0L, e?.optLong("b") ?: 0L)
+        }
+    }
+
+    /** Fraction (0..1+) of today's listening against a daily goal in minutes; null when no goal. */
+    fun goalProgress(json: String, today: LocalDate, goalMin: Int): Float? {
+        if (goalMin <= 0) return null
+        return totals(json, today, 1).values.sum() / (goalMin * 60_000f)
+    }
+
+    /** Days in the last 7 (including today) that met the goal. */
+    fun goalDaysThisWeek(json: String, today: LocalDate, goalMin: Int): Int {
+        if (goalMin <= 0) return 0
+        return dailySeries(json, today, 7).count { it.totalMs >= goalMin * 60_000L }
+    }
+
+    /** Text for the weekly summary notification; empty when nothing was played. */
+    fun weeklySummaryPl(json: String, topsJson: String, today: LocalDate, goalMin: Int): String {
+        val week = totals(json, today, 7)
+        val total = week.values.sum()
+        if (total < 60_000L) return ""
+        return buildString {
+            append("${fmt(total)} w 7 dni: radio ${fmt(week.getValue("r"))}, muzyka ${fmt(week.getValue("m"))}, książki ${fmt(week.getValue("b"))}.")
+            val streak = streakDays(json, today)
+            if (streak >= 2) append(" Seria: $streak dni z rzędu.")
+            if (goalMin > 0) append(" Cel dzienny osiągnięty ${goalDaysThisWeek(json, today, goalMin)}/7 dni.")
+            top(topsJson, "a", 1).firstOrNull()?.let { append(" Najczęściej: ${it.title}.") }
+        }
     }
 
     /** Total ms per source key over the last [days] days including [today]. */

@@ -1194,7 +1194,17 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private fun observePlaylists() {
         serviceScope.launch {
-            app.preferencesRepository.playlistsFlow.collect { cachedPlaylists = it }
+            combine(
+                app.preferencesRepository.playlistsFlow,
+                PlaybackEngineBridge.cachedFolders,
+                app.preferencesRepository.listeningTopsFlow,
+                app.preferencesRepository.settingsFlow.map { it.favoriteTrackUris }.distinctUntilChanged()
+            ) { user, folders, tops, favs ->
+                // Smart playlists first, so Android Auto shows "Najczęściej grane", "Mix dnia"… on top.
+                withContext(Dispatchers.Default) {
+                    pl.radiodrive.app.data.SmartPlaylists.build(OfflineLibraryOrganizer.allTracks(folders), tops, favs.toSet())
+                } + user
+            }.collect { cachedPlaylists = it }
         }
     }
 

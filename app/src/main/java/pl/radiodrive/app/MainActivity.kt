@@ -5,6 +5,7 @@ import pl.radiodrive.app.ui.screens.AddToPlaylistDialog
 import pl.radiodrive.app.ui.screens.LocalPlaylistPicker
 import pl.radiodrive.app.ui.screens.LocalPlaylistActions
 import pl.radiodrive.app.ui.screens.LocalPlaylists
+import pl.radiodrive.app.ui.screens.LocalSmartPlaylists
 import pl.radiodrive.app.ui.screens.PlaylistActions
 import android.Manifest
 import android.content.Intent
@@ -271,9 +272,14 @@ class MainActivity : ComponentActivity() {
             val backupImportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri -> if (uri != null) viewModel.importBackup(uri) }
+            val autoBackupFolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { uri -> if (uri != null) viewModel.setAutoBackupFolder(uri) }
+            val extrasState by viewModel.extras.collectAsStateWithLifecycle()
 
             // ---- User playlists (export / import M3U, "add to playlist" picker) ----
             val userPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
+            val smartPlaylists by viewModel.smartPlaylists.collectAsStateWithLifecycle()
             var pendingPlaylistExportId by rememberSaveable { mutableStateOf<String?>(null) }
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
@@ -311,7 +317,7 @@ class MainActivity : ComponentActivity() {
                     rename = viewModel::renamePlaylist,
                     delete = viewModel::deletePlaylist,
                     exportM3u = { id ->
-                        val name = viewModel.playlists.value.firstOrNull { it.id == id }?.name ?: "playlista"
+                        val name = (viewModel.playlists.value + viewModel.smartPlaylists.value).firstOrNull { it.id == id }?.name ?: "playlista"
                         pendingPlaylistExportId = id
                         playlistExportLauncher.launch("${name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.m3u8")
                     },
@@ -364,6 +370,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalPlaybackPositionMs provides playbackPositionState,
                 LocalPlaylists provides userPlaylists,
+                LocalSmartPlaylists provides smartPlaylists,
                 LocalPlaylistActions provides playlistActions,
                 LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks },
                 pl.radiodrive.app.audio.LocalRadioRecording provides pl.radiodrive.app.audio.RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
@@ -414,7 +421,12 @@ class MainActivity : ComponentActivity() {
             }
             if (showListeningStats) {
                 val statsDetails by viewModel.listeningStatsDetails.collectAsStateWithLifecycle()
-                pl.radiodrive.app.ui.screens.StatsSheet(details = statsDetails, onDismiss = { showListeningStats = false })
+                pl.radiodrive.app.ui.screens.StatsSheet(
+                    details = statsDetails,
+                    onDismiss = { showListeningStats = false },
+                    onSetGoal = viewModel::setDailyGoal,
+                    onSetWeeklySummary = viewModel::setWeeklySummary
+                )
             }
             playlistPickerTracks?.let { pickTracks ->
                 AddToPlaylistDialog(
@@ -735,6 +747,10 @@ class MainActivity : ComponentActivity() {
                             onListenBrainzEnabledChange = viewModel::setListenBrainzEnabled,
                             onFlushListenBrainz = viewModel::flushListenBrainz,
                             onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                            extras = extrasState,
+                            onPickAutoBackupFolder = { autoBackupFolderLauncher.launch(null) },
+                            onAutoBackupEnabledChange = viewModel::setAutoBackupEnabled,
+                            onAutoBackupNow = viewModel::runAutoBackupNow,
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,

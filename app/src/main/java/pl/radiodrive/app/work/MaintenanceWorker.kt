@@ -1,0 +1,132 @@
+package pl.radiodrive.app.work
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
+import androidx.documentfile.provider.DocumentFile
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.first
+import pl.radiodrive.app.MainActivity
+import pl.radiodrive.app.R
+import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.data.BackupManager
+import pl.radiodrive.app.data.ListeningStats
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs a few times a day (WorkManager, survives reboots): weekly automatic backup into the folder
+ * the user picked, and the Sunday listening summary notification.
+ */
+class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as RadioDriveApp
+        runCatching { autoBackup(app) }
+        runCatching { weeklySummary(app) }
+        return Result.success()
+    }
+
+    private suspend fun autoBackup(app: RadioDriveApp) {
+        val prefs = app.preferencesRepository
+        val extras = prefs.extrasFlow.first()
+        if (!extras.autoBackupEnabled || extras.autoBackupTreeUri.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (!MaintenanceSchedule.backupDue(extras.lastAutoBackupMs, now)) return
+        val result = runCatching { writeBackup(app, extras.autoBackupTreeUri) }
+        prefs.updateExtras {
+            it.copy(
+                lastAutoBackupMs = if (result.isSuccess) now else it.lastAutoBackupMs,
+                lastAutoBackupResult = result.fold(
+                    onSuccess = { name -> "OK: $name" },
+                    onFailure = { e -> "Błąd: ${e.localizedMessage ?: "brak dostępu do folderu"}" }
+                )
+            )
+        }
+    }
+
+    private suspend fun weeklySummary(app: RadioDriveApp) {
+        val prefs = app.preferencesRepository
+        val extras = prefs.extrasFlow.first()
+        if (!extras.weeklySummary) return
+        val now = LocalDateTime.now()
+        val key = MaintenanceSchedule.weeklySummaryKey(now, extras.lastWeeklySummaryKey) ?: return
+        val text = ListeningStats.weeklySummaryPl(
+            prefs.listeningStatsFlow.first(),
+            prefs.listeningTopsFlow.first(),
+            MaintenanceSchedule.summaryEndDate(now),
+            extras.dailyGoalMin
+        )
+        prefs.updateExtras { it.copy(lastWeeklySummaryKey = key) }
+        if (text.isBlank()) return
+        notify(app, SUMMARY_NOTIFICATION_ID, "Twój tydzień w 3DAC Player", text)
+    }
+
+    companion object {
+        /** Writes the same JSON as the manual export into the tree; returns the file name. */
+        suspend fun writeBackup(app: RadioDriveApp, treeUri: String): String {
+            val tree = DocumentFile.fromTreeUri(app, treeUri.toUri())
+                ?: error("Folder kopii jest niedostępny")
+            if (!tree.canWrite()) error("Brak zapisu do folderu kopii — wskaż go ponownie")
+            val name = MaintenanceSchedule.backupFileName(LocalDate.now())
+            tree.findFile(name)?.delete()
+            val file = tree.createFile("application/json", name.removeSuffix(".json"))
+                ?: error("Nie można utworzyć pliku")
+            val roots = app.preferencesRepository.audiobookFolderUrisFlow.first()
+            BackupManager(app, app.preferencesRepository, app.libraryDatabase).exportTo(file.uri, roots)
+            val existing = tree.listFiles().mapNotNull { it.name }
+            MaintenanceSchedule.backupsToDelete(existing).forEach { old -> tree.findFile(old)?.delete() }
+            return file.name ?: name
+        }
+
+        private const val WORK_NAME = "maintenance"
+        const val SUMMARY_CHANNEL_ID = "summaries"
+        private const val SUMMARY_NOTIFICATION_ID = 5301
+
+        fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<MaintenanceWorker>(6, TimeUnit.HOURS).build()
+            WorkManager.getInstance(context)
+                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        /** Posts an informational notification (no-op without the notification permission). */
+        fun notify(context: Context, id: Int, title: String, text: String, channelId: String = SUMMARY_CHANNEL_ID, channelName: String = "Podsumowania") {
+            val nm = NotificationManagerCompat.from(context)
+            if (!nm.areNotificationsEnabled()) return
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) return
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val open = PendingIntent.getActivity(
+                context, id,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val n = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_widget_play)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            try {
+                nm.notify(id, n)
+            } catch (_: SecurityException) {
+            }
+        }
+    }
+}

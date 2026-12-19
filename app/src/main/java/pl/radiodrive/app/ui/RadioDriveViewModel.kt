@@ -113,10 +113,16 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     val listeningStatsDetails: StateFlow<pl.radiodrive.app.ui.screens.ListeningStatsDetails> by lazy { combine(
         prefs.listeningStatsFlow,
         prefs.listeningTopsFlow,
-        _audiobooks
-    ) { daily, tops, books ->
+        _audiobooks,
+        prefs.extrasFlow
+    ) { daily, tops, books, extras ->
         val today = java.time.LocalDate.now()
         pl.radiodrive.app.ui.screens.ListeningStatsDetails(
+            goalMin = extras.dailyGoalMin,
+            goalDaysThisWeek = pl.radiodrive.app.data.ListeningStats.goalDaysThisWeek(daily, today, extras.dailyGoalMin),
+            weeklySummary = extras.weeklySummary,
+            year = today.year,
+            months = pl.radiodrive.app.data.ListeningStats.monthlySeries(daily, today.year),
             days = pl.radiodrive.app.data.ListeningStats.dailySeries(daily, today, 30),
             streakDays = pl.radiodrive.app.data.ListeningStats.streakDays(daily, today),
             topArtists = pl.radiodrive.app.data.ListeningStats.top(tops, "a"),
@@ -126,6 +132,55 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             booksInProgress = books.count { it.isStarted && !it.isCompleted }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.ui.screens.ListeningStatsDetails()) }
+
+    val extras: StateFlow<pl.radiodrive.app.data.ExtrasSettings> = prefs.extrasFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.data.ExtrasSettings())
+
+    /** Folder picked for weekly automatic backups: keep the permission and make the first copy now. */
+    fun setAutoBackupFolder(uri: Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(autoBackupEnabled = true, autoBackupTreeUri = uri.toString()) }
+            runAutoBackupNow()
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(autoBackupEnabled = enabled) } }
+    }
+
+    fun runAutoBackupNow() {
+        val tree = extras.value.autoBackupTreeUri.ifBlank { null }
+        viewModelScope.launch {
+            val treeUri = tree ?: prefs.extrasFlow.first().autoBackupTreeUri.ifBlank { return@launch }
+            val result = runCatching {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.work.MaintenanceWorker.writeBackup(app, treeUri) }
+            }
+            prefs.updateExtras {
+                it.copy(
+                    lastAutoBackupMs = if (result.isSuccess) System.currentTimeMillis() else it.lastAutoBackupMs,
+                    lastAutoBackupResult = result.fold({ n -> "OK: $n" }, { e -> "Błąd: ${e.localizedMessage ?: "brak dostępu"}" })
+                )
+            }
+            _userFeedback.value = result.fold(
+                { n -> "Zapisano kopię $n." },
+                { e -> "Nie udało się zapisać kopii: ${e.localizedMessage ?: "błąd"}" }
+            )
+        }
+    }
+
+    fun setDailyGoal(minutes: Int) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(dailyGoalMin = minutes.coerceIn(0, 600)) } }
+    }
+
+    fun setWeeklySummary(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(weeklySummary = enabled) } }
+    }
 
     val listeningStatsLabel: StateFlow<String> = prefs.listeningStatsFlow
         .map { pl.radiodrive.app.data.ListeningStats.summaryPl(it, java.time.LocalDate.now()) }
@@ -1441,6 +1496,20 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     val playlists: StateFlow<List<pl.radiodrive.app.data.UserPlaylist>> = prefs.playlistsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Read-only playlists computed from the library, play counts and favorites. */
+    val smartPlaylists: StateFlow<List<pl.radiodrive.app.data.UserPlaylist>> = combine(
+        _offlineFolders,
+        prefs.listeningTopsFlow,
+        prefs.settingsFlow.map { it.favoriteTrackUris }.distinctUntilChanged()
+    ) { folders, tops, favs ->
+        kotlinx.coroutines.withContext(Dispatchers.Default) {
+            pl.radiodrive.app.data.SmartPlaylists.build(OfflineLibraryOrganizer.allTracks(folders), tops, favs.toSet())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun findPlaylist(id: String) =
+        playlists.value.firstOrNull { it.id == id } ?: smartPlaylists.value.firstOrNull { it.id == id }
+
     private fun libraryTracks(): List<OfflineTrack> = OfflineLibraryOrganizer.allTracks(_offlineFolders.value)
     fun libraryTracksSnapshot(): List<OfflineTrack> = libraryTracks()
 
@@ -1527,7 +1596,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun exportPlaylistM3u(playlistId: String, uri: Uri) {
-        val playlist = playlists.value.firstOrNull { it.id == playlistId } ?: return
+        val playlist = findPlaylist(playlistId) ?: return
         viewModelScope.launch {
             _userFeedback.value = runCatching {
                 val text = pl.radiodrive.app.data.PlaylistCodec.toM3u(playlist.name, resolvePlaylist(playlist))

@@ -784,6 +784,16 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    private val extrasKey = stringPreferencesKey("extras_v1")
+
+    val extrasFlow: Flow<ExtrasSettings> = context.radioDriveDataStore.data
+        .map { ExtrasSettings.decode(it[extrasKey]) }
+        .distinctUntilChanged()
+
+    suspend fun updateExtras(transform: (ExtrasSettings) -> ExtrasSettings) {
+        context.radioDriveDataStore.edit { p -> p[extrasKey] = transform(ExtrasSettings.decode(p[extrasKey])).encode() }
+    }
+
     private val podcastsKey = stringPreferencesKey("podcasts_v1")
     private val podcastProgressKey = stringPreferencesKey("podcast_progress_v1")
 

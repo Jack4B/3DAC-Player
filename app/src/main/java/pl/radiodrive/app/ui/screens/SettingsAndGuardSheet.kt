@@ -178,6 +178,10 @@ fun SettingsScreen(
     onClearMetadataCache: () -> Unit,
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
+    extras: pl.radiodrive.app.data.ExtrasSettings = pl.radiodrive.app.data.ExtrasSettings(),
+    onPickAutoBackupFolder: () -> Unit = {},
+    onAutoBackupEnabledChange: (Boolean) -> Unit = {},
+    onAutoBackupNow: () -> Unit = {},
     listeningStatsLabel: String = "",
     alarmLabel: String = "",
     listenBrainz: pl.radiodrive.app.data.ListenBrainzState = pl.radiodrive.app.data.ListenBrainzState(),
@@ -915,6 +919,12 @@ fun SettingsScreen(
                                         Text("Importuj")
                                     }
                                 }
+                                AutoBackupSettings(
+                                    extras = extras,
+                                    onPickFolder = onPickAutoBackupFolder,
+                                    onEnabledChange = onAutoBackupEnabledChange,
+                                    onBackupNow = onAutoBackupNow
+                                )
                             }
 
                             SettingsGroupCard("ListenBrainz (scrobbling)") {
@@ -1544,6 +1554,53 @@ private fun ListenBrainzSettings(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.queued > 0) OutlinedButton(onClick = onFlush) { Text("Wyślij teraz") }
             TextButton(onClick = onDisconnect) { Text("Rozłącz") }
+        }
+    }
+}
+
+@Composable
+private fun AutoBackupSettings(
+    extras: pl.radiodrive.app.data.ExtrasSettings,
+    onPickFolder: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit,
+    onBackupNow: () -> Unit
+) {
+    val hasFolder = extras.autoBackupTreeUri.isNotBlank()
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text("Automatyczna kopia co tydzień", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = when {
+                    !hasFolder -> "Wskaż folder (np. na karcie SD lub w Dysku Google). Trzymane jest 5 ostatnich kopii."
+                    else -> {
+                        val folder = runCatching {
+                            java.net.URLDecoder.decode(extras.autoBackupTreeUri.substringAfterLast('/'), "UTF-8").substringAfter(':')
+                        }.getOrDefault("").ifBlank { "wybrany folder" }
+                        val last = if (extras.lastAutoBackupMs > 0) {
+                            java.text.SimpleDateFormat("d.MM.yyyy HH:mm", java.util.Locale.forLanguageTag("pl")).format(java.util.Date(extras.lastAutoBackupMs))
+                        } else "jeszcze nie było"
+                        "Folder: $folder · ostatnia: $last" +
+                            (if (extras.lastAutoBackupResult.startsWith("Błąd")) "\n${extras.lastAutoBackupResult}" else "")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (extras.lastAutoBackupResult.startsWith("Błąd")) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = extras.autoBackupEnabled && hasFolder,
+            onCheckedChange = { on -> if (on && !hasFolder) onPickFolder() else onEnabledChange(on) }
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onPickFolder, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+            Text(if (hasFolder) "Zmień folder" else "Wybierz folder")
+        }
+        if (hasFolder) {
+            OutlinedButton(onClick = onBackupNow, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                Text("Kopia teraz")
+            }
         }
     }
 }

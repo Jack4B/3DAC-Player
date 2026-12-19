@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -76,6 +77,8 @@ class PlaylistActions(
 )
 
 val LocalPlaylists = staticCompositionLocalOf<List<UserPlaylist>> { emptyList() }
+/** Read-only playlists built from the library (ids start with [pl.radiodrive.app.data.SmartPlaylists.PREFIX]). */
+val LocalSmartPlaylists = staticCompositionLocalOf<List<UserPlaylist>> { emptyList() }
 val LocalPlaylistActions = staticCompositionLocalOf<PlaylistActions?> { null }
 
 /** Opens the "add to playlist" picker for the given tracks (null when playlists are unavailable). */
@@ -189,11 +192,22 @@ fun PlaylistsToolbar(onCreate: () -> Unit, onImport: () -> Unit) {
 }
 
 @Composable
+fun PlaylistSectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
 fun PlaylistRowCard(
     playlist: UserPlaylist,
     isActive: Boolean,
     onOpen: () -> Unit,
-    onPlay: () -> Unit
+    onPlay: () -> Unit,
+    smart: Boolean = false
 ) {
     Surface(
         onClick = onOpen,
@@ -207,7 +221,7 @@ fun PlaylistRowCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                Icons.AutoMirrored.Rounded.QueueMusic,
+                if (smart) Icons.Rounded.AutoAwesome else Icons.AutoMirrored.Rounded.QueueMusic,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
@@ -245,6 +259,7 @@ fun PlaylistDetailSheet(
     var showMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val readOnly = pl.radiodrive.app.data.SmartPlaylists.isSmart(playlist.id)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -261,6 +276,7 @@ fun PlaylistDetailSheet(
                     Text(
                         text = buildString {
                             append("${playlist.entries.size} utw.")
+                            if (readOnly) append(" · tworzona automatycznie")
                             if (missing > 0) append(" · brak $missing w bibliotece")
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -272,21 +288,34 @@ fun PlaylistDetailSheet(
                         Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje playlisty")
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Zmień nazwę") },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            onClick = { showMenu = false; renaming = true }
-                        )
+                        if (readOnly) {
+                            DropdownMenuItem(
+                                text = { Text("Zapisz jako zwykłą playlistę") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    actions.create(playlist.name, resolved.filterNotNull())
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Zmień nazwę") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                onClick = { showMenu = false; renaming = true }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Eksportuj do M3U") },
                             leadingIcon = { Icon(Icons.Rounded.FileDownload, contentDescription = null) },
                             onClick = { showMenu = false; actions.exportM3u(playlist.id) }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Usuń playlistę") },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                            onClick = { showMenu = false; confirmDelete = true }
-                        )
+                        if (!readOnly) {
+                            DropdownMenuItem(
+                                text = { Text("Usuń playlistę") },
+                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                                onClick = { showMenu = false; confirmDelete = true }
+                            )
+                        }
                     }
                 }
             }
@@ -349,6 +378,7 @@ fun PlaylistDetailSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (!readOnly) {
                         IconButton(onClick = { actions.moveEntry(playlist.id, idx, idx - 1) }, enabled = idx > 0, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Przesuń wyżej")
                         }
@@ -361,6 +391,7 @@ fun PlaylistDetailSheet(
                         }
                         IconButton(onClick = { actions.removeEntry(playlist.id, idx) }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = "Usuń z playlisty")
+                        }
                         }
                     }
                 }
