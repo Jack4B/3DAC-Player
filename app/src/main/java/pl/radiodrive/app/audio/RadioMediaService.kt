@@ -441,6 +441,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         startProgressTicker()
         observeWidgetState()
         observePlaylists()
+        observePodcastsAndExtras()
         runCatching {
             val filter = IntentFilter(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1140,6 +1141,52 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     @Volatile
     private var cachedPlaylists: List<pl.radiodrive.app.data.UserPlaylist> = emptyList()
 
+    @Volatile
+    private var cachedPodcasts: List<pl.radiodrive.app.data.PodcastSubscription> = emptyList()
+
+    @Volatile
+    private var cachedPodcastProgress: Map<String, Long> = emptyMap()
+
+    @Volatile
+    private var currentExtras: pl.radiodrive.app.data.ExtrasSettings = pl.radiodrive.app.data.ExtrasSettings()
+
+    private fun observePodcastsAndExtras() {
+        serviceScope.launch { app.preferencesRepository.podcastsFlow.collect { cachedPodcasts = it } }
+        serviceScope.launch { app.preferencesRepository.podcastProgressFlow.collect { cachedPodcastProgress = it } }
+        serviceScope.launch {
+            app.preferencesRepository.extrasFlow.collect { extras ->
+                val before = currentExtras
+                currentExtras = extras
+                if (before.podcastPrefs != extras.podcastPrefs) mainHandler.post { applyPodcastSpeedIfNeeded() }
+            }
+        }
+    }
+
+    /** Per-podcast speed for the episode now playing (music keeps 1.0x). */
+    private fun applyPodcastSpeedIfNeeded() {
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
+        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+        val speed = if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) && track != null) {
+            currentExtras.prefsFor(track.folderUriString.removePrefix(pl.radiodrive.app.data.PodcastCodec.FOLDER_PREFIX)).speed
+        } else 1.0f
+        if (localPlayer.playbackParameters.speed != speed) {
+            localPlayer.playbackParameters = PlaybackParameters(speed)
+        }
+        if (PlaybackEngineBridge.snapshot.value.playbackSpeed != speed) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = speed) }
+        }
+    }
+
+    /** After an automatic move to the next episode, jumps over its intro. */
+    private fun skipPodcastIntroIfNeeded() {
+        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) ?: return
+        if (!pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) return
+        val skip = currentExtras.prefsFor(track.folderUriString.removePrefix(pl.radiodrive.app.data.PodcastCodec.FOLDER_PREFIX)).skipIntroSec
+        val stored = cachedPodcastProgress[track.uriString]?.takeIf { it > 0L } ?: 0L
+        val target = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(stored, skip, track.durationMs)
+        if (target > localPlayer.currentPosition + 1_000L) localPlayer.seekTo(target)
+    }
+
     private var currentSessionButtons: List<CommandButton> =
         SessionButtons.build(SessionButtons.State(PlaybackSource.RADIO))
 
@@ -1561,6 +1608,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (src == PlaybackSource.OFFLINE) {
                 val idx = localPlayer.currentMediaItemIndex
                 val track = currentOfflineQueue.getOrNull(idx)
+                applyPodcastSpeedIfNeeded()
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) skipPodcastIntroIfNeeded()
                 audiophileProcessor.dspCore.currentStreamIsLosslessCodec = isLosslessTrackFilename(track)
                 PlaybackEngineBridge.updateSnapshot {
                     it.copy(
@@ -1884,6 +1933,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val items = tracks.map { track -> trackToMediaItem(track) }
 
         localPlayer.setMediaItems(items, safeIndex, startPositionMs.coerceAtLeast(0L))
+        applyPodcastSpeedIfNeeded()
         localPlayer.prepare()
         localPlayer.play()
         persistLastSessionSnapshot(force = true)
@@ -2138,8 +2188,50 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     /** Starts playback of a browse-tree media id (radio:/audiobook:/offline:) on the main thread. */
+    private fun podcastFeedFor(feedUrl: String): pl.radiodrive.app.data.PodcastFeed? {
+        val sub = cachedPodcasts.firstOrNull { it.feedUrl == feedUrl } ?: return null
+        val cached = pl.radiodrive.app.data.PodcastStore.loadFeed(this, feedUrl) ?: return null
+        // The subscription keeps the directory artwork/title when the feed has none.
+        return cached.copy(subscription = sub.copy(imageUrl = sub.imageUrl.ifBlank { cached.subscription.imageUrl }))
+    }
+
+    private fun podcastEpisodeItem(feed: pl.radiodrive.app.data.PodcastFeed, idx: Int, ep: pl.radiodrive.app.data.PodcastEpisode): MediaItem {
+        val stored = cachedPodcastProgress[ep.audioUrl]
+        val status = when {
+            stored == pl.radiodrive.app.data.PodcastCodec.FINISHED -> "Wysłuchany"
+            stored != null && stored > 0L -> "Wznów od ${pl.radiodrive.app.util.TimeFormatters.formatTimestamp(stored)}"
+            pl.radiodrive.app.data.PodcastStore.downloadedFile(this, ep.audioUrl) != null -> "Pobrany"
+            else -> feed.subscription.title
+        }
+        return MediaItem.Builder()
+            .setMediaId("podcastplay:$idx:${feed.subscription.feedUrl}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(ep.title)
+                    .setSubtitle(status)
+                    .setArtworkUri(artworkUri(feed.subscription.imageUrl))
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+            .build()
+    }
+
     private fun startPlaybackForMediaId(mediaId: String) {
         when {
+            mediaId.startsWith("podcastplay:") -> {
+                val body = mediaId.removePrefix("podcastplay:")
+                val idx = body.substringBefore(':').toIntOrNull() ?: return
+                val feed = podcastFeedFor(body.substringAfter(':')) ?: return
+                val ep = feed.episodes.getOrNull(idx) ?: return
+                val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
+                val stored = cachedPodcastProgress[ep.audioUrl]?.takeIf { it > 0L } ?: 0L
+                val resume = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
+                val start = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(
+                    resume, currentExtras.prefsFor(feed.subscription.feedUrl).skipIntroSec, ep.durationMs
+                )
+                mainHandler.post { playOfflineQueue(feed.subscription.title, tracks, idx, start) }
+            }
             mediaId.startsWith("playlistplay:") -> {
                 val (playlist, tracks, idx) = resolvePlaylistMediaId(mediaId) ?: return
                 mainHandler.post { playOfflineQueue(playlist.name, tracks, idx) }
@@ -2781,6 +2873,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     browsableNode(NODE_BOOKMARKS, "Zakładki"),
                     browsableNode(NODE_ALBUMS, "Albumy", gridChildren = true),
                     browsableNode(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
+                    browsableNode(NODE_PODCASTS, "Podcasty (${cachedPodcasts.size})", gridChildren = true),
                     browsableNode(NODE_ARTISTS, "Artyści"),
                     browsableNode(NODE_FOLDERS, "Foldery"),
                     browsableNode(NODE_SINGLES, "Single")
@@ -2841,6 +2934,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             )
                             .build()
                     }
+                parentId == NODE_PODCASTS -> cachedPodcasts.map { sub ->
+                    browsableNode("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
+                }
+                parentId.startsWith("podcast:") -> {
+                    val feed = podcastFeedFor(parentId.removePrefix("podcast:"))
+                    feed?.episodes?.take(40)?.mapIndexed { idx, ep -> podcastEpisodeItem(feed, idx, ep) }.orEmpty()
+                }
                 parentId == NODE_PLAYLISTS -> cachedPlaylists.map { p ->
                     browsableNode("playlist:${p.id}", "${p.name} (${p.entries.size})")
                 }
@@ -2983,6 +3083,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             id.startsWith("radio:") -> resolvedStations.firstOrNull { it.id == id.removePrefix("radio:") }?.streamUrl
             id.startsWith("offline:") -> id.removePrefix("offline:")
             id.startsWith("playlistplay:") -> resolvePlaylistMediaId(id)?.let { (_, tracks, idx) -> tracks.getOrNull(idx)?.uriString }
+            id.startsWith("podcastplay:") -> id.removePrefix("podcastplay:").let { body ->
+                podcastFeedFor(body.substringAfter(':'))?.episodes?.getOrNull(body.substringBefore(':').toIntOrNull() ?: -1)?.audioUrl
+            }
             id.startsWith("bookmark:") -> pl.radiodrive.app.data.BookmarkExport.parseMediaId(id)?.let { (bookId, ch, _) ->
                 val book = PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId } ?: return null
                 return book.chapters.getOrNull(ch)?.let { chapterToMediaItem(book, it).buildUpon().setMediaId(id).build() }
@@ -3027,7 +3130,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private fun trackToMediaItem(track: OfflineTrack): MediaItem =
         MediaItem.Builder()
             .setMediaId("offline:${track.uriString}")
-            .setUri(track.uriString.toUri())
+            .setUri(playableUri(track))
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(track.title)
@@ -3039,6 +3142,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     .build()
             )
             .build()
+
+    /** A podcast episode plays from its auto-downloaded copy when there is one. */
+    private fun playableUri(track: OfflineTrack): android.net.Uri {
+        if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) {
+            pl.radiodrive.app.data.PodcastStore.downloadedFile(this, track.uriString)?.let { return android.net.Uri.fromFile(it) }
+        }
+        return track.uriString.toUri()
+    }
 
     private fun artworkUri(artwork: String?): android.net.Uri? =
         pl.radiodrive.app.data.ArtworkProvider.uriFor(this, artwork)
@@ -3139,6 +3250,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_ALBUMS = "radiodrive_albums"
         private const val NODE_SINGLES = "radiodrive_singles"
         private const val NODE_PLAYLISTS = "radiodrive_playlists"
+        private const val NODE_PODCASTS = "radiodrive_podcasts"
         private const val NODE_BOOKMARKS = "radiodrive_bookmarks"
         private const val ALARM_CHANNEL_ID = "alarm"
         private const val ALARM_NOTIFICATION_ID = 4107

@@ -77,6 +77,37 @@ object PodcastCodec {
         o.keys().asSequence().associateWith { o.optLong(it) }
     }.getOrDefault(emptyMap())
 
+    /** Compact JSON of the newest episodes, cached on disk for Android Auto and the background worker. */
+    fun encodeEpisodes(feed: PodcastFeed, limit: Int = 60): String = JSONObject()
+        .put("url", feed.subscription.feedUrl)
+        .put("title", feed.subscription.title)
+        .put("author", feed.subscription.author)
+        .put("image", feed.subscription.imageUrl)
+        .put("eps", JSONArray().apply {
+            feed.episodes.take(limit).forEach { e ->
+                put(JSONObject().put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs))
+            }
+        }).toString()
+
+    fun decodeEpisodes(raw: String): PodcastFeed? = runCatching {
+        val o = JSONObject(raw)
+        val url = o.optString("url")
+        if (!isHttpUrl(url)) return null
+        val arr = o.optJSONArray("eps") ?: JSONArray()
+        val eps = (0 until arr.length()).mapNotNull { i ->
+            val e = arr.optJSONObject(i) ?: return@mapNotNull null
+            val audio = e.optString("u")
+            if (!isHttpUrl(audio)) null else PodcastEpisode(
+                guid = e.optString("g").ifBlank { audio },
+                title = e.optString("t").ifBlank { "Odcinek" },
+                audioUrl = audio,
+                pubDateMs = e.optLong("d"),
+                durationMs = e.optLong("l")
+            )
+        }
+        PodcastFeed(PodcastSubscription(url, o.optString("title").ifBlank { url }, o.optString("author"), o.optString("image")), eps)
+    }.getOrNull()
+
     // ---------- RSS ----------
 
     fun parseRss(bytes: ByteArray, feedUrl: String): PodcastFeed? = runCatching {

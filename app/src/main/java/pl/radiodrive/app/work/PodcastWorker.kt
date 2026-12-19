@@ -1,0 +1,103 @@
+package pl.radiodrive.app.work
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.first
+import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.data.PodcastAutomation
+import pl.radiodrive.app.data.PodcastClient
+import pl.radiodrive.app.data.PodcastStore
+import java.util.concurrent.TimeUnit
+
+/**
+ * Checks subscribed podcasts every few hours: refreshes the episode cache (Android Auto reads it),
+ * notifies about new episodes and, on unmetered networks only, keeps the newest unplayed ones downloaded.
+ */
+class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as RadioDriveApp
+        val prefs = app.preferencesRepository
+        val subs = prefs.podcastsFlow.first()
+        val extras = prefs.extrasFlow.first()
+        val progress = prefs.podcastProgressFlow.first()
+        val unmetered = isUnmetered(app)
+        val seenUpdates = mutableMapOf<String, Long>()
+        val keep = mutableListOf<String>()
+        var notificationId = NOTIFICATION_BASE
+
+        for (sub in subs) {
+            if (isStopped) break
+            val feed = runCatching { PodcastClient.fetchFeed(sub.feedUrl) }.getOrNull()
+                ?: PodcastStore.loadFeed(app, sub.feedUrl)
+                ?: continue
+            PodcastStore.saveFeed(app, feed)
+            val lastSeen = extras.podcastLastSeenMs[sub.feedUrl]
+            val fresh = PodcastAutomation.newEpisodes(feed.episodes, lastSeen)
+            seenUpdates[sub.feedUrl] = PodcastAutomation.newestPubDate(feed.episodes, lastSeen ?: System.currentTimeMillis())
+            if (fresh.isNotEmpty() && extras.podcastNotify) {
+                MaintenanceWorker.notify(
+                    app,
+                    notificationId++,
+                    PodcastAutomation.notificationTitle(sub.title, fresh.size),
+                    PodcastAutomation.notificationText(fresh),
+                    channelId = CHANNEL_ID,
+                    channelName = "Nowe odcinki podcastów"
+                )
+            }
+            if (extras.podcastAutoDownload) {
+                val wanted = PodcastAutomation.toKeepDownloaded(feed.episodes, progress, extras.podcastAutoDownloadCount)
+                keep += wanted.map { it.audioUrl }
+                if (unmetered) {
+                    wanted.forEach { ep -> if (!isStopped) runCatching { PodcastStore.download(app, ep.audioUrl) } }
+                }
+            }
+        }
+        if (!isStopped) {
+            // Finished or unsubscribed episodes (or the feature switched off) free their space.
+            PodcastStore.prune(app, keep)
+            if (seenUpdates.isNotEmpty()) {
+                prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs.filterKeys { k -> subs.any { s -> s.feedUrl == k } } + seenUpdates) }
+            }
+        }
+        return Result.success()
+    }
+
+    private fun isUnmetered(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) && !cm.isActiveNetworkMetered
+    }
+
+    companion object {
+        private const val WORK_NAME = "podcasts"
+        private const val NOW_WORK_NAME = "podcasts_now"
+        const val CHANNEL_ID = "podcast_episodes"
+        private const val NOTIFICATION_BASE = 5400
+
+        private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<PodcastWorker>(6, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        /** One extra run soon, e.g. after turning on auto-download or subscribing. */
+        fun runSoon(context: Context) {
+            val request = OneTimeWorkRequestBuilder<PodcastWorker>().setConstraints(constraints).build()
+            WorkManager.getInstance(context).enqueueUniqueWork(NOW_WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}

@@ -1435,6 +1435,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             )
             _podcastBrowse.update { it.copy(loadingFeed = false, feed = merged) }
             if (subscribeOnSuccess) subscribePodcast(merged.subscription)
+            if (subscribeOnSuccess || podcasts.value.any { it.feedUrl == merged.subscription.feedUrl }) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged) }
+            }
         }
     }
 
@@ -1445,11 +1448,47 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun subscribePodcast(sub: pl.radiodrive.app.data.PodcastSubscription) {
         viewModelScope.launch {
             prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == sub.feedUrl } + sub }
+            // Episodes already out count as seen: only later ones trigger a notification.
+            val open = _podcastBrowse.value.feed?.takeIf { it.subscription.feedUrl == sub.feedUrl }
+            if (open != null) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.saveFeed(app, open) }
+                val newest = pl.radiodrive.app.data.PodcastAutomation.newestPubDate(open.episodes, System.currentTimeMillis())
+                prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs + (sub.feedUrl to newest)) }
+            }
         }
     }
 
     fun unsubscribePodcast(feedUrl: String) {
-        viewModelScope.launch { prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == feedUrl } } }
+        viewModelScope.launch {
+            prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == feedUrl } }
+            prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs - feedUrl, podcastPrefs = it.podcastPrefs - feedUrl) }
+            kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.deleteFeed(app, feedUrl) }
+        }
+    }
+
+    fun setPodcastPrefs(feedUrl: String, prefsValue: pl.radiodrive.app.data.PodcastPrefs) {
+        viewModelScope.launch {
+            prefs.updateExtras {
+                val map = if (prefsValue == pl.radiodrive.app.data.PodcastPrefs()) it.podcastPrefs - feedUrl else it.podcastPrefs + (feedUrl to prefsValue)
+                it.copy(podcastPrefs = map)
+            }
+        }
+    }
+
+    fun setPodcastNotify(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastNotify = enabled) } }
+    }
+
+    fun setPodcastAutoDownload(enabled: Boolean, count: Int) {
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(podcastAutoDownload = enabled, podcastAutoDownloadCount = count.coerceIn(1, 10)) }
+            runCatching { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
+            _userFeedback.value = if (enabled) {
+                "Nowe odcinki będą pobierane przez Wi‑Fi (do $count na podcast)."
+            } else {
+                "Automatyczne pobieranie wyłączone — pobrane pliki zostaną usunięte."
+            }
+        }
     }
 
     fun markPodcastEpisodePlayed(audioUrl: String, played: Boolean) {
@@ -1463,7 +1502,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
         val ep = feed.episodes.getOrNull(index) ?: return
         val stored = podcastProgress.value[ep.audioUrl] ?: 0L
-        val start = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
+        val resume = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
+        val skipIntro = extras.value.prefsFor(feed.subscription.feedUrl).skipIntroSec
+        val start = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(resume, skipIntro, ep.durationMs)
         playOfflineQueue(feed.subscription.title, tracks, index, start)
     }
 

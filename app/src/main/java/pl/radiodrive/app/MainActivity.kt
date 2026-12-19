@@ -387,7 +387,10 @@ class MainActivity : ComponentActivity() {
                         subscribe = viewModel::subscribePodcast,
                         unsubscribe = viewModel::unsubscribePodcast,
                         play = viewModel::playPodcastEpisode,
-                        markPlayed = viewModel::markPodcastEpisodePlayed
+                        markPlayed = viewModel::markPodcastEpisodePlayed,
+                        setPrefs = viewModel::setPodcastPrefs,
+                        setNotify = viewModel::setPodcastNotify,
+                        setAutoDownload = viewModel::setPodcastAutoDownload
                     )
                 }
                 pl.radiodrive.app.ui.screens.PodcastsSheet(
@@ -395,7 +398,8 @@ class MainActivity : ComponentActivity() {
                     progress = podcastProgress,
                     browse = podcastBrowse,
                     actions = podcastActions,
-                    onDismiss = { showPodcasts = false; viewModel.closePodcastFeed() }
+                    onDismiss = { showPodcasts = false; viewModel.closePodcastFeed() },
+                    extras = extrasState
                 )
             }
             if (showAlarm) {

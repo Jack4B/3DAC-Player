@@ -1,0 +1,150 @@
+package pl.radiodrive.app.data
+
+import android.content.Context
+import pl.radiodrive.app.util.AppHttp
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/** Pure decisions of the podcast worker: what is new, what to keep downloaded, where playback starts. */
+object PodcastAutomation {
+
+    /** Episodes published after [lastSeenMs]; nothing on the first check (no flood after subscribing). */
+    fun newEpisodes(episodes: List<PodcastEpisode>, lastSeenMs: Long?): List<PodcastEpisode> {
+        if (lastSeenMs == null || lastSeenMs <= 0L) return emptyList()
+        return episodes.filter { it.pubDateMs > lastSeenMs }.sortedByDescending { it.pubDateMs }
+    }
+
+    fun newestPubDate(episodes: List<PodcastEpisode>, fallback: Long): Long =
+        episodes.maxOfOrNull { it.pubDateMs }?.takeIf { it > 0L } ?: fallback
+
+    /** The [count] newest episodes that are not finished yet: these stay downloaded. */
+    fun toKeepDownloaded(episodes: List<PodcastEpisode>, progress: Map<String, Long>, count: Int): List<PodcastEpisode> =
+        episodes.sortedByDescending { it.pubDateMs }
+            .filter { progress[it.audioUrl] != PodcastCodec.FINISHED }
+            .take(count.coerceAtLeast(0))
+
+    fun notificationTitle(podcastTitle: String, newCount: Int): String =
+        if (newCount == 1) "Nowy odcinek: $podcastTitle" else "$podcastTitle: $newCount nowe odcinki"
+
+    fun notificationText(newEpisodes: List<PodcastEpisode>): String =
+        newEpisodes.take(3).joinToString("\n") { it.title } +
+            if (newEpisodes.size > 3) "\n…i ${newEpisodes.size - 3} więcej" else ""
+
+    /**
+     * Where an episode should start: skips the intro only from the very beginning, so resuming
+     * in the middle (or replaying on purpose past the intro) is never moved.
+     */
+    fun startPositionMs(requestedMs: Long, skipIntroSec: Int, durationMs: Long = 0L): Long {
+        val skip = skipIntroSec.coerceAtLeast(0) * 1000L
+        if (skip <= 0L || requestedMs >= skip) return requestedMs.coerceAtLeast(0L)
+        if (durationMs in 1..(skip * 2)) return requestedMs.coerceAtLeast(0L)
+        return skip
+    }
+
+    fun fileKey(audioUrl: String): String =
+        MessageDigest.getInstance("SHA-1").digest(audioUrl.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+
+    fun extensionFor(audioUrl: String): String {
+        val path = audioUrl.substringBefore('?').substringAfterLast('/')
+        val ext = path.substringAfterLast('.', "").lowercase()
+        return if (ext in setOf("mp3", "m4a", "aac", "ogg", "opus", "mp4", "wav", "flac")) ext else "mp3"
+    }
+}
+
+/** Files on disk: the per-feed episode cache and auto-downloaded episodes. */
+object PodcastStore {
+    private const val CACHE_DIR = "podcast_feeds"
+    private const val AUDIO_DIR = "podcast_audio"
+    private const val MAX_DOWNLOAD_BYTES = 600L * 1024 * 1024
+
+    private fun cacheFile(context: Context, feedUrl: String) =
+        File(File(context.filesDir, CACHE_DIR), PodcastAutomation.fileKey(feedUrl) + ".json")
+
+    fun saveFeed(context: Context, feed: PodcastFeed) {
+        runCatching {
+            val f = cacheFile(context, feed.subscription.feedUrl)
+            f.parentFile?.mkdirs()
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(PodcastCodec.encodeEpisodes(feed))
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+    }
+
+    fun loadFeed(context: Context, feedUrl: String): PodcastFeed? = runCatching {
+        val f = cacheFile(context, feedUrl)
+        if (f.isFile) PodcastCodec.decodeEpisodes(f.readText()) else null
+    }.getOrNull()
+
+    fun deleteFeed(context: Context, feedUrl: String) {
+        runCatching { cacheFile(context, feedUrl).delete() }
+    }
+
+    private fun audioDir(context: Context) = File(context.getExternalFilesDir(null) ?: context.filesDir, AUDIO_DIR)
+
+    private fun audioFile(context: Context, audioUrl: String) =
+        File(audioDir(context), PodcastAutomation.fileKey(audioUrl) + "." + PodcastAutomation.extensionFor(audioUrl))
+
+    /** The downloaded copy of an episode, if complete. */
+    fun downloadedFile(context: Context, audioUrl: String): File? =
+        audioFile(context, audioUrl).takeIf { it.isFile && it.length() > 0L }
+
+    fun downloadedCount(context: Context): Int = audioDir(context).listFiles()?.count { !it.name.endsWith(".part") } ?: 0
+
+    /** Downloads one episode (follows redirects, size cap). Returns true when the file is ready. */
+    fun download(context: Context, audioUrl: String): Boolean {
+        if (downloadedFile(context, audioUrl) != null) return true
+        val target = audioFile(context, audioUrl)
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, target.name + ".part")
+        var url = audioUrl
+        repeat(6) {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", AppHttp.USER_AGENT)
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val next = conn.getHeaderField("Location") ?: return false
+                    url = URL(URL(url), next).toString()
+                    if (!PodcastCodec.isHttpUrl(url)) return false
+                    return@repeat
+                }
+                if (code != 200) return false
+                if (conn.contentLengthLong > MAX_DOWNLOAD_BYTES) return false
+                var total = 0L
+                part.outputStream().use { out ->
+                    conn.inputStream.use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_DOWNLOAD_BYTES) { part.delete(); return false }
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                return total > 0L && part.renameTo(target)
+            } catch (e: java.io.IOException) {
+                part.delete()
+                return false
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return false
+    }
+
+    /** Removes downloads (and half-finished parts) whose url is not in [keepUrls]. */
+    fun prune(context: Context, keepUrls: Collection<String>) {
+        val keep = keepUrls.map { PodcastAutomation.fileKey(it) }.toSet()
+        audioDir(context).listFiles()?.forEach { f ->
+            if (f.name.endsWith(".part") || f.name.substringBefore('.') !in keep) f.delete()
+        }
+    }
+}
