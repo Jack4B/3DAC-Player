@@ -530,6 +530,8 @@ class MainActivity : ComponentActivity() {
                                 onPlayChapter = { chIdx, posMs ->
                                     viewModel.playAudiobook(book, chIdx, posMs, applyAutoRewind = false)
                                 },
+                                onSaveBookmarkNote = viewModel::updateBookmarkNote,
+                                onDeleteBookmark = viewModel::deleteAudiobookBookmark,
                                 onOpenFullPlayer = {
                                     if (state.activeSource != PlaybackSource.AUDIOBOOK || state.currentAudiobook?.id != book.id) {
                                         viewModel.playAudiobook(book, book.currentChapterIndex, book.currentPositionMs, true)

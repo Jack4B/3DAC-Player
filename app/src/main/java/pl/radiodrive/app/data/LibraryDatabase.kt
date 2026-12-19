@@ -556,6 +556,11 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         return writableDatabase.insert("audiobook_bookmarks", null, cv)
     }
 
+    fun updateAudiobookBookmarkNote(bookmarkId: Long, note: String) {
+        val cv = ContentValues().apply { put("note", note.trim()) }
+        writableDatabase.update("audiobook_bookmarks", cv, "id = ?", arrayOf(bookmarkId.toString()))
+    }
+
     fun deleteAudiobookBookmark(bookmarkId: Long) {
         writableDatabase.delete("audiobook_bookmarks", "id = ?", arrayOf(bookmarkId.toString()))
     }

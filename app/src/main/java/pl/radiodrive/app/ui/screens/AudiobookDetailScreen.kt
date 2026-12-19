@@ -1,5 +1,15 @@
 package pl.radiodrive.app.ui.screens
 
+import android.content.Intent
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import pl.radiodrive.app.data.BookmarkExport
+import pl.radiodrive.app.model.AudiobookBookmark
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -100,8 +110,48 @@ fun AudiobookDetailScreen(
     onPlayOrResume: () -> Unit,
     onPlayChapter: (chapterIndex: Int, positionMs: Long) -> Unit,
     onOpenFullPlayer: () -> Unit,
-    onOpenBookOptions: () -> Unit
+    onOpenBookOptions: () -> Unit,
+    onSaveBookmarkNote: (bookmarkId: Long, note: String) -> Unit = { _, _ -> },
+    onDeleteBookmark: (bookmarkId: Long) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    var editingBookmark by remember { mutableStateOf<AudiobookBookmark?>(null) }
+    editingBookmark?.let { bm ->
+        var note by remember(bm.id) { mutableStateOf(bm.note) }
+        AlertDialog(
+            onDismissRequest = { editingBookmark = null },
+            title = { Text("Zakładka") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${bm.chapterTitle} · ${TimeFormatters.formatTimestamp(bm.positionMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(500) },
+                        label = { Text("Notatka") },
+                        minLines = 2,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onSaveBookmarkNote(bm.id, note); editingBookmark = null }) { Text("Zapisz") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { onDeleteBookmark(bm.id); editingBookmark = null }) {
+                        Text("Usuń", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { editingBookmark = null }) { Text("Anuluj") }
+                }
+            }
+        )
+    }
+
     val bgColor = MaterialTheme.colorScheme.background
     val isDark = bgColor.luminance() < 0.5f
     val hasArt = book.artworkPath.isNotBlank() && (
@@ -451,14 +501,30 @@ fun AudiobookDetailScreen(
             val addBookmarksAndChapters: LazyListScope.() -> Unit = {
                 if (book.bookmarks.isNotEmpty()) {
                     item(key = "book_bookmarks_header") {
-                        Text(
-                            text = "Twoje zakładki (${book.bookmarks.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Twoje zakładki (${book.bookmarks.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Zakładki: ${book.title}")
+                                    putExtra(Intent.EXTRA_TEXT, BookmarkExport.toText(book))
+                                }
+                                context.startActivity(Intent.createChooser(send, "Eksportuj zakładki"))
+                            }) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text("  Eksportuj", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
-                    items(book.bookmarks.take(8), key = { "bm_${it.id}" }) { bm ->
+                    items(book.bookmarks, key = { "bm_${it.id}" }) { bm ->
                         Surface(
                             onClick = { onPlayChapter(bm.chapterIndex, bm.positionMs) },
                             shape = RoundedCornerShape(16.dp),
@@ -490,6 +556,9 @@ fun AudiobookDetailScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                IconButton(onClick = { editingBookmark = bm }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edytuj notatkę lub usuń zakładkę")
                                 }
                             }
                         }

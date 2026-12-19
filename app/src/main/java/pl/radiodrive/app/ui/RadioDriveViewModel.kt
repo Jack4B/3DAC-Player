@@ -891,6 +891,13 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun updateBookmarkNote(bookmarkId: Long, note: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.updateAudiobookBookmarkNote(bookmarkId, note)
+            reloadAudiobooksFromDb()
+        }
+    }
+
     fun deleteAudiobookBookmark(bookmarkId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             db.deleteAudiobookBookmark(bookmarkId)

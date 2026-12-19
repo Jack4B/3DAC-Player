@@ -2027,6 +2027,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     mainHandler.post { playStation(st) }
                 }
             }
+            mediaId.startsWith("bookmark:") -> {
+                val (bookId, ch, pos) = pl.radiodrive.app.data.BookmarkExport.parseMediaId(mediaId) ?: return
+                PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId }?.let { book ->
+                    mainHandler.post { playAudiobook(book, ch, pos, applyAutoRewind = false) }
+                }
+            }
             mediaId.startsWith("audiobook:") -> {
                 val bookId = mediaId.removePrefix("audiobook:")
                 PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId }?.let { book ->
@@ -2472,6 +2478,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     browsableNode(NODE_RESUME, "Wznów"),
                     browsableNode(NODE_RADIO, "Polskie Radio (357)"),
                     browsableNode(NODE_AUDIOBOOKS, "Audiobooki (${books.size})"),
+                    browsableNode(NODE_BOOKMARKS, "Zakładki"),
                     browsableNode(NODE_ALBUMS, "Albumy", gridChildren = true),
                     browsableNode(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
                     browsableNode(NODE_ARTISTS, "Artyści"),
@@ -2516,6 +2523,24 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     .map { g -> browsableNode(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath) }
                 parentId == NODE_SINGLES -> OfflineLibraryOrganizer.extractSingles(allTracks, OfflineSortOrder.NAME_ASC)
                     .map { trackToMediaItem(it) }
+                parentId == NODE_BOOKMARKS -> books
+                    .flatMap { book -> book.bookmarks.map { book to it } }
+                    .sortedByDescending { it.second.createdAtMs }
+                    .take(60)
+                    .map { (book, bm) ->
+                        MediaItem.Builder()
+                            .setMediaId(pl.radiodrive.app.data.BookmarkExport.mediaId(bm))
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(bm.note.ifBlank { bm.chapterTitle })
+                                    .setSubtitle("${book.title} · ${bm.chapterTitle} · ${pl.radiodrive.app.util.TimeFormatters.formatTimestamp(bm.positionMs)}")
+                                    .setArtworkUri(artworkUri(book.artworkPath))
+                                    .setIsBrowsable(false)
+                                    .setIsPlayable(true)
+                                    .build()
+                            )
+                            .build()
+                    }
                 parentId == NODE_PLAYLISTS -> cachedPlaylists.map { p ->
                     browsableNode("playlist:${p.id}", "${p.name} (${p.entries.size})")
                 }
@@ -2658,6 +2683,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             id.startsWith("radio:") -> resolvedStations.firstOrNull { it.id == id.removePrefix("radio:") }?.streamUrl
             id.startsWith("offline:") -> id.removePrefix("offline:")
             id.startsWith("playlistplay:") -> resolvePlaylistMediaId(id)?.let { (_, tracks, idx) -> tracks.getOrNull(idx)?.uriString }
+            id.startsWith("bookmark:") -> pl.radiodrive.app.data.BookmarkExport.parseMediaId(id)?.let { (bookId, ch, _) ->
+                val book = PlaybackEngineBridge.cachedAudiobooks.value.firstOrNull { it.id == bookId } ?: return null
+                return book.chapters.getOrNull(ch)?.let { chapterToMediaItem(book, it).buildUpon().setMediaId(id).build() }
+            }
             id.startsWith("audiobook:") -> PlaybackEngineBridge.cachedAudiobooks.value
                 .firstOrNull { it.id == id.removePrefix("audiobook:") }
                 ?.let { book ->
@@ -2807,5 +2836,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_ALBUMS = "radiodrive_albums"
         private const val NODE_SINGLES = "radiodrive_singles"
         private const val NODE_PLAYLISTS = "radiodrive_playlists"
+        private const val NODE_BOOKMARKS = "radiodrive_bookmarks"
     }
 }
