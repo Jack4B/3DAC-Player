@@ -64,11 +64,11 @@ private val TileGradients = listOf(
 fun CoverArtworkBox(
     artworkPathOrUrl: String,
     fallbackLabel: String,
+    modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.Album,
     cornerRadius: Dp = 18.dp,
     brandColorHex: Long? = null,
-    isLogoMode: Boolean = false,
-    modifier: Modifier = Modifier
+    isLogoMode: Boolean = false
 ) {
     val palette = if (brandColorHex != null) {
         val base = Color(brandColorHex)

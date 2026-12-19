@@ -1945,7 +1945,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
             }
         )
-        val recorder = TimeshiftRecorder(upstream, android.net.Uri.parse(url), ring)
+        val recorder = TimeshiftRecorder(upstream, url.toUri(), ring)
         timeshiftCursor.startAt = 0L
         timeshiftCursor.readPos = 0L
         timeshiftRing = ring

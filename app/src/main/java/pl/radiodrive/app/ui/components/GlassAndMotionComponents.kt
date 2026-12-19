@@ -88,10 +88,10 @@ import java.util.Locale
 @Composable
 fun AnimatedAudioBars(
     isPlaying: Boolean,
+    modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     maxHeight: Dp = 14.dp,
-    barWidth: Dp = 3.dp,
-    modifier: Modifier = Modifier
+    barWidth: Dp = 3.dp
 ) {
     val transition = rememberInfiniteTransition(label = "audio_bars")
     val f1 by transition.animateFloat(

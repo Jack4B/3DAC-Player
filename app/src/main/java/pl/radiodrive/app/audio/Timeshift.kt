@@ -1,7 +1,9 @@
 package pl.radiodrive.app.audio
 
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -175,7 +177,9 @@ class TimeshiftCursor {
 }
 
 /** Feeds ExoPlayer from the ring, waiting at the live edge like a normal network stream. */
+@OptIn(UnstableApi::class)
 class TimeshiftDataSource(private val ring: TimeshiftRing, private val cursor: TimeshiftCursor) : BaseDataSource(true) {
+    @OptIn(UnstableApi::class)
     class Factory(private val ring: TimeshiftRing, private val cursor: TimeshiftCursor) : DataSource.Factory {
         override fun createDataSource(): DataSource = TimeshiftDataSource(ring, cursor)
     }
@@ -231,6 +235,7 @@ class TimeshiftDataSource(private val ring: TimeshiftRing, private val cursor: T
  * Keeps reading the live stream into the ring on its own thread, also while playback is paused.
  * Reconnects a few times after network errors before giving up.
  */
+@OptIn(UnstableApi::class)
 class TimeshiftRecorder(
     private val upstream: DataSource.Factory,
     private val uri: Uri,

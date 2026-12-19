@@ -5,6 +5,9 @@
     <issue id="GradleDependency" severity="ignore" />
     <issue id="AndroidGradlePluginVersion" severity="ignore" />
     <issue id="NewerVersionAvailable" severity="ignore" />
+    <!-- targetSdk moves on its own release after testing the new platform's behaviour changes
+         on a device; it is not bumped together with the build toolchain. -->
+    <issue id="OldTargetApi" severity="ignore" />
     <!-- The launcher foreground is full-bleed artwork on purpose (adaptive icon masks it). -->
     <issue id="IconLauncherShape" severity="ignore" />
 </lint>
