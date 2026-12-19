@@ -27,6 +27,11 @@ class TimeshiftRing(
     private val lock = Object()
     private val index = ArrayDeque<LongArray>() // [timeMs, position]
     private val events = ArrayList<Pair<Long, () -> Unit>>()
+    private val titles = ArrayList<Pair<Long, String>>() // [position, ICY stream title]
+
+    /** Content-Type of the stream (for the extension of saved songs). */
+    @Volatile
+    var contentType: String? = null
 
     @Volatile
     var writePos: Long = 0L
@@ -58,6 +63,7 @@ class TimeshiftRing(
             while (index.size > 2 && index[1][1] < oldestPos) index.removeFirst()
             // Keep the newest event before the buffer start: it still describes what plays there.
             while (events.size > 1 && events[1].first <= oldestPos) events.removeAt(0)
+            while (titles.size > 1 && titles[1].first <= oldestPos) titles.removeAt(0)
             lock.notifyAll()
         }
     }
@@ -68,6 +74,59 @@ class TimeshiftRing(
             events.add(writePos to action)
             if (events.size > MAX_EVENTS) events.removeAt(0)
         }
+    }
+
+    /** Remembers that a song called [title] starts at the current write position. */
+    fun markTitle(title: String) {
+        synchronized(lock) {
+            titles.add(writePos to title)
+            if (titles.size > MAX_EVENTS) titles.removeAt(0)
+        }
+    }
+
+    /**
+     * The song that plays at [pos]: from its title mark to the next one (or to the live edge while
+     * it is still on air). Null when no title is known there or it starts before the buffer.
+     */
+    fun songAt(pos: Long): TimeshiftSong? = synchronized(lock) {
+        val i = titles.indexOfLast { it.first <= pos }
+        if (i < 0) return null
+        val (start, title) = titles[i]
+        val next = titles.getOrNull(i + 1)?.first
+        TimeshiftSong(title, start, next ?: writePos, finished = next != null, startsInBuffer = start >= oldestPos)
+    }
+
+    /** Bytes per millisecond of the stream, from the time index (0 when unknown). */
+    fun bytesPerMs(): Double = synchronized(lock) {
+        if (index.size < 2) return 0.0
+        val a = index.first()
+        val b = index.last()
+        if (b[0] <= a[0]) 0.0 else (b[1] - a[1]).toDouble() / (b[0] - a[0])
+    }
+
+    /** Copies the buffered bytes [from, to) to [out]; returns how many were written. */
+    fun copyRange(from: Long, to: Long, out: java.io.OutputStream): Long {
+        val buf = ByteArray(64 * 1024)
+        var pos = from
+        var total = 0L
+        while (true) {
+            val n = synchronized(lock) {
+                if (closed) return total
+                if (pos < oldestPos) pos = oldestPos
+                val end = minOf(to, writePos)
+                if (pos >= end) return@synchronized -1
+                val phys = pos % capacity
+                val count = minOf(buf.size.toLong(), end - pos, capacity - phys).toInt()
+                raf.seek(phys)
+                raf.readFully(buf, 0, count)
+                count
+            }
+            if (n < 0) break
+            out.write(buf, 0, n)
+            pos += n
+            total += n
+        }
+        return total
     }
 
     /** After a jump to [pos]: runs the newest event at or before it, so the shown title matches the audio. */
@@ -167,6 +226,17 @@ class TimeshiftRing(
     }
 }
 
+/** A song in the timeshift buffer, by byte positions. */
+data class TimeshiftSong(
+    val title: String,
+    val start: Long,
+    val end: Long,
+    /** The next title has started, so the song is complete. */
+    val finished: Boolean,
+    /** Its beginning is still in the buffer. */
+    val startsInBuffer: Boolean
+)
+
 /** Where the player reads from; the service sets [startAt] before (re)preparing the player. */
 class TimeshiftCursor {
     @Volatile
@@ -256,6 +326,8 @@ class TimeshiftRecorder(
                 val ds = upstream.createDataSource()
                 source = ds
                 ds.open(DataSpec(uri))
+                ds.responseHeaders.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                    ?.value?.firstOrNull()?.let { ring.contentType = it }
                 failures = 0
                 while (running) {
                     val n = ds.read(buf, 0, buf.size)

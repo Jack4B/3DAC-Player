@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -190,7 +191,8 @@ fun UnifiedPlayerScreen(
     onDeleteBookmark: (Long) -> Unit,
     onOpenBookOptions: (Audiobook) -> Unit,
     onOpenSettings: () -> Unit,
-    onRadioGoLive: () -> Unit = {}
+    onRadioGoLive: () -> Unit = {},
+    onRadioSaveSong: () -> Unit = {}
 ) {
     val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
@@ -911,7 +913,8 @@ fun UnifiedPlayerScreen(
                                 behindMs = state.radioBehindLiveMs,
                                 maxBehindMs = state.radioTimeshiftMaxMs,
                                 onSeekDelta = onSeekDelta,
-                                onGoLive = onRadioGoLive
+                                onGoLive = onRadioGoLive,
+                                onSaveSong = onRadioSaveSong
                             )
                         }
                     } else {
@@ -1615,7 +1618,8 @@ private fun RadioTimeshiftRow(
     behindMs: Long,
     maxBehindMs: Long,
     onSeekDelta: (Long) -> Unit,
-    onGoLive: () -> Unit
+    onGoLive: () -> Unit,
+    onSaveSong: () -> Unit
 ) {
     val isLive = behindMs <= 0L
     Row(
@@ -1661,6 +1665,9 @@ private fun RadioTimeshiftRow(
             modifier = Modifier.size(44.dp)
         ) {
             Icon(Icons.Rounded.Forward30, contentDescription = "Do przodu o 30 s")
+        }
+        FilledTonalIconButton(onClick = onSaveSong, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Rounded.SaveAlt, contentDescription = "Zapisz ten utwór do pliku")
         }
     }
 }

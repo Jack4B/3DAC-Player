@@ -429,7 +429,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     )
                 }
             },
-            onTitle = { raw, title -> handleIncomingRadioMetadata(rawTitle = title, rawArtist = null, rawIcyMetadata = raw) }
+            onTitle = { raw, title -> handleIncomingRadioMetadata(rawTitle = title, rawArtist = null, rawIcyMetadata = raw) },
+            onTitleMarked = { savePendingRadioSong() }
         )
         trueCrossfade = TrueCrossfadeController(localPlayer, crossfadeTailPlayer, mainHandler, audiophileProcessor, crossfadeTailProcessor)
 
@@ -1868,6 +1869,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .build()
 
         val retiredTimeshift = timeshift.detach()
+        pendingRadioSongStart = null
         val isHls = url.contains(".m3u8", ignoreCase = true)
         val timeshiftSource = if (!isHls && station.id !in plainHttpStationIds && currentExtras.radioTimeshift) {
             runCatching { timeshift.start(url, mediaItem) }
@@ -1917,12 +1919,64 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private fun stopTimeshift() {
         timeshift.stop()
+        pendingRadioSongStart = null
         PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L) }
     }
 
     private fun updateTimeshiftSnapshot() {
         val (behind, max) = timeshift.status() ?: return
         PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind, radioTimeshiftMaxMs = max) }
+    }
+
+    /** Song waiting to finish before it is saved (start position in the current ring). */
+    private var pendingRadioSongStart: Long? = null
+
+    override fun radioSaveSong() {
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+        if (!timeshift.isActive) {
+            PlaybackEngineBridge.postUserMessage("Zapis utworu działa przy włączonym cofaniu radia (Ustawienia → Radio).")
+            return
+        }
+        val song = timeshift.audibleSong()
+        when {
+            song == null -> PlaybackEngineBridge.postUserMessage("Stacja nie podała jeszcze tytułu tego utworu, więc nie wiem, gdzie się zaczyna.")
+            !song.startsInBuffer -> PlaybackEngineBridge.postUserMessage("Początek „${song.title}” nie mieści się już w buforze.")
+            !song.finished -> {
+                pendingRadioSongStart = song.start
+                PlaybackEngineBridge.postUserMessage("Zapiszę „${song.title}”, gdy utwór się skończy.")
+            }
+            else -> saveRadioSong(song)
+        }
+    }
+
+    private fun savePendingRadioSong() {
+        val start = pendingRadioSongStart ?: return
+        val song = timeshift.currentRing?.songAt(start) ?: return
+        if (!song.finished) return
+        pendingRadioSongStart = null
+        saveRadioSong(song)
+    }
+
+    private fun saveRadioSong(song: TimeshiftSong) {
+        val ring = timeshift.currentRing ?: return
+        val station = currentStation?.name
+        app.applicationScope.launch {
+            val result = runCatching {
+                val range = RadioSongClip.range(song, ring.bytesPerMs(), ring.oldestPos, ring.writePos)
+                val ext = RadioRecorder.extensionFor(ring.contentType)
+                val (artist, title) = RadioSongClip.splitTitle(song.title)
+                app.radioRecorder.saveFile(RadioSongClip.fileName(song.title, ext), RadioRecorder.mimeFor(ext)) { out ->
+                    if (ext == "mp3" || ext == "aac") out.write(RadioSongClip.id3v2(title, artist, station))
+                    if (ring.copyRange(range.first, range.last + 1, out) <= 0L) throw IllegalStateException("bufor jest pusty")
+                }
+            }
+            PlaybackEngineBridge.postUserMessage(
+                result.fold(
+                    { "Zapisano utwór: $it (Muzyka/3DAC Player)" },
+                    { "Nie udało się zapisać utworu: ${it.message ?: "błąd zapisu"}" }
+                )
+            )
+        }
     }
 
     override fun radioGoLive() {

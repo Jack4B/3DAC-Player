@@ -319,6 +319,7 @@ class MainActivity : ComponentActivity() {
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
+            var showRecordings by rememberSaveable { mutableStateOf(false) }
             var showPodcasts by rememberSaveable { mutableStateOf(false) }
             var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
             val podcastSubs by viewModel.podcasts.collectAsStateWithLifecycle()
@@ -483,6 +484,27 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDismiss = { showAlarm = false }
+                )
+            }
+            if (showRecordings) {
+                pl.radiodrive.app.ui.screens.RecordingScheduleSheet(
+                    schedules = extrasState.recordings,
+                    stations = state.stations,
+                    initialStationId = state.currentStation?.id,
+                    exactAlarmsAllowed = pl.radiodrive.app.alarm.AlarmScheduler.canScheduleExact(this@MainActivity),
+                    onSave = viewModel::saveRecordingSchedule,
+                    onDelete = viewModel::deleteRecordingSchedule,
+                    onOpenExactAlarmSettings = {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            runCatching {
+                                startActivity(
+                                    Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                        .setData("package:$packageName".toUri())
+                                )
+                            }
+                        }
+                    },
+                    onDismiss = { showRecordings = false }
                 )
             }
             if (showListeningStats) {
@@ -719,7 +741,8 @@ class MainActivity : ComponentActivity() {
                             onDeleteBookmark = viewModel::deleteAudiobookBookmark,
                             onOpenBookOptions = { book -> optionsAudiobookId = book.id },
                             onOpenSettings = openSettings,
-                            onRadioGoLive = viewModel::radioGoLive
+                            onRadioGoLive = viewModel::radioGoLive,
+                            onRadioSaveSong = viewModel::radioSaveSong
                         )
                     }
 
@@ -814,6 +837,7 @@ class MainActivity : ComponentActivity() {
                             onOpenListeningStats = { showListeningStats = true },
                             alarmLabel = pl.radiodrive.app.ui.screens.alarmSummary(alarmConfig),
                             onOpenAlarm = { showAlarm = true },
+                            onOpenRecordings = { showRecordings = true },
                             listenBrainz = listenBrainzState,
                             onConnectListenBrainz = viewModel::connectListenBrainz,
                             onDisconnectListenBrainz = viewModel::disconnectListenBrainz,

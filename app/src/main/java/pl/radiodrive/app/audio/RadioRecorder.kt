@@ -52,17 +52,20 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
         if (_state.value.active) stop() else if (station != null) start(station)
     }
 
-    fun start(station: RadioStation) {
-        if (job?.isActive == true) return
+    fun start(station: RadioStation) = start(station.name, station.streamUrl)
+
+    /** Records [streamUrl] for at most [maxDurationMs]; false when a recording is already running. */
+    fun start(stationName: String, streamUrl: String, maxDurationMs: Long = MAX_DURATION_MS): Boolean {
+        if (job?.isActive == true) return false
         val startedAt = System.currentTimeMillis()
-        _state.value = RadioRecordingState(active = true, stationName = station.name, startedAtMs = startedAt)
+        _state.value = RadioRecordingState(active = true, stationName = stationName, startedAtMs = startedAt)
         job = scope.launch {
             var target: Target? = null
             try {
-                val conn = openStream(station.streamUrl)
+                val conn = openStream(streamUrl)
                 try {
                     val ext = extensionFor(conn.contentType)
-                    val name = recordingFileName(station.name, startedAt, ext)
+                    val name = recordingFileName(stationName, startedAt, ext)
                     target = createTarget(name, mimeFor(ext))
                     _state.update { it.copy(fileName = name) }
                     target.stream.use { out ->
@@ -79,7 +82,7 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
                                     lastUi = total
                                     _state.update { it.copy(bytes = total) }
                                 }
-                                if (System.currentTimeMillis() - startedAt > MAX_DURATION_MS) break
+                                if (System.currentTimeMillis() - startedAt > maxDurationMs) break
                             }
                             _state.update { it.copy(bytes = total) }
                         }
@@ -107,6 +110,7 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
         }
+        return true
     }
 
     fun stop() {
@@ -116,6 +120,17 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
     fun clearMessage() = _state.update { it.copy(message = null) }
 
     private class Target(val stream: OutputStream, val finish: () -> Unit)
+
+    /**
+     * Saves a file to Music/3DAC Player: [write] fills it. Runs on the caller's thread (use IO).
+     * Returns the file name shown to the user.
+     */
+    fun saveFile(name: String, mime: String, write: (OutputStream) -> Unit): String {
+        val target = createTarget(name, mime)
+        target.stream.use(write)
+        target.finish()
+        return name
+    }
 
     private fun openStream(url: String): HttpURLConnection {
         var current = url

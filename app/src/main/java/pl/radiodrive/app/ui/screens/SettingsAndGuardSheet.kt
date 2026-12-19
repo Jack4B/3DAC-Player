@@ -194,6 +194,7 @@ fun SettingsScreen(
     onListenBrainzEnabledChange: (Boolean) -> Unit = {},
     onFlushListenBrainz: () -> Unit = {},
     onOpenAlarm: () -> Unit = {},
+    onOpenRecordings: () -> Unit = {},
     onOpenListeningStats: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit,
     onRefreshShizuku: () -> Unit = {},
@@ -656,6 +657,17 @@ fun SettingsScreen(
                             SettingsGroupCard("Budzik") {
                                 Text(alarmLabel.ifBlank { "Wyłączony" }, style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = onOpenAlarm) { Text("Ustaw budzik z radiem lub playlistą") }
+                            }
+
+                            SettingsGroupCard("Nagrywanie według harmonogramu") {
+                                val recs = extras.recordings.filter { it.enabled }
+                                Text(
+                                    if (recs.isEmpty()) "Nagraj audycję o stałej porze, np. w każdą sobotę o 10:00, nawet przy zamkniętej aplikacji."
+                                    else recs.joinToString("\n") { "${it.stationName}: ${it.label()}" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = onOpenRecordings) { Text("Zaplanuj nagrania") }
                             }
 
                             SettingsGroupCard("Cofanie radia") {

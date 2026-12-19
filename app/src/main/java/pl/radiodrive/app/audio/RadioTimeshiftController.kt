@@ -23,7 +23,9 @@ class RadioTimeshiftController(
     private val mainHandler: Handler,
     private val stripPreRoll: () -> Boolean,
     private val onPreRollState: (isSkipping: Boolean, reason: String?) -> Unit,
-    private val onTitle: (rawMetadata: String, streamTitle: String?) -> Unit
+    private val onTitle: (rawMetadata: String, streamTitle: String?) -> Unit,
+    /** A new title reached the buffer (the previous song is now complete). */
+    private val onTitleMarked: () -> Unit = {}
 ) {
     /** A finished session; released once the player has moved on to its new source. */
     class Retired internal constructor(private val ring: TimeshiftRing?, private val recorder: TimeshiftRecorder?) {
@@ -63,6 +65,10 @@ class RadioTimeshiftController(
                 }
 
                 override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {
+                    if (!streamTitle.isNullOrBlank()) {
+                        newRing.markTitle(streamTitle)
+                        mainHandler.post { if (ring === newRing) onTitleMarked() }
+                    }
                     newRing.markEvent {
                         mainHandler.post { if (ring === newRing) onTitle(rawMetadata, streamTitle) }
                     }
@@ -103,6 +109,15 @@ class RadioTimeshiftController(
             restartAt(r, r.positionForBehindMs(target))
             target
         }
+    }
+
+    /** The ring of the running session (to copy a song out of it), or null when off. */
+    val currentRing: TimeshiftRing? get() = ring
+
+    /** The song that is audible right now, by its ICY title, or null when unknown / off. */
+    fun audibleSong(): TimeshiftSong? {
+        val r = ring ?: return null
+        return r.songAt(r.positionForBehindMs(behindMs(r)))
     }
 
     /** Jumps to the live edge; false when timeshift is off. */

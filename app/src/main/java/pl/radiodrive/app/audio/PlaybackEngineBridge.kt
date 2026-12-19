@@ -75,6 +75,8 @@ interface ServiceCommandReceiver {
     fun seekByDelta(deltaMs: Long)
     /** Radio timeshift: jump back to the live edge. */
     fun radioGoLive() {}
+    /** Radio timeshift: saves the song now audible as a file (when it has finished, if still on air). */
+    fun radioSaveSong() {}
     fun togglePlayPause()
     /** Voice/Assistant search ("play X"): plays the best library match, or resumes on no match. */
     fun playFromSearch(query: String)
@@ -117,6 +119,14 @@ object PlaybackEngineBridge {
 
     @Volatile
     var commandReceiver: ServiceCommandReceiver? = null
+
+    private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** Short messages from the service for the user (shown as a snackbar by the UI). */
+    val userMessages: kotlinx.coroutines.flow.SharedFlow<String> = _userMessages
+
+    fun postUserMessage(message: String) {
+        _userMessages.tryEmit(message)
+    }
 
     fun updateLiveSpectrum(bands: FloatArray) {
         _liveSpectrum.value = bands.copyOf()

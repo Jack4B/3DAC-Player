@@ -92,7 +92,12 @@ class AlarmBootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as RadioDriveApp
         val pending = goAsync()
         app.applicationScope.launch {
-            try { AlarmScheduler.reschedule(context) } finally { pending.finish() }
+            try {
+                AlarmScheduler.reschedule(context)
+                RecordingScheduler.reschedule(context)
+            } finally {
+                pending.finish()
+            }
         }
     }
 }

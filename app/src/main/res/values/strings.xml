@@ -32,4 +32,10 @@
     <string name="salon_toggle">Tryb Salon: włącz lub wyłącz korekcję</string>
     <string name="salon_break_title">Czas na przerwę dla uszu</string>
     <string name="salon_break_text">Słuchasz przy suszarce od %1$d min. Zdejmij słuchawki na kilka minut, odpoczną słuch i skóra pod nausznikami.</string>
+    <string name="rec_title">Nagrywanie radia</string>
+    <string name="rec_channel">Nagrywanie radia według harmonogramu</string>
+    <string name="rec_starting">Rozpoczynam nagrywanie…</string>
+    <string name="rec_running">Nagrywam %1$s (%2$d min)</string>
+    <string name="rec_busy">Nie nagram %1$s: inne nagrywanie już trwa.</string>
+    <string name="rec_stop">Zakończ</string>
 </resources>

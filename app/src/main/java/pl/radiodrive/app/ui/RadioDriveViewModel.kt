@@ -593,6 +593,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     init {
+        viewModelScope.launch { PlaybackEngineBridge.userMessages.collect { showFeedback(it) } }
         connectToService()
         observeMusicFolders()
         observeAudiobookFolders()
@@ -1021,6 +1022,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun seekByDelta(deltaMs: Long) = ensureServiceCommand { it.seekByDelta(deltaMs) }
 
     fun radioGoLive() = ensureServiceCommand { it.radioGoLive() }
+
+    fun radioSaveSong() = ensureServiceCommand { it.radioSaveSong() }
 
     fun addBookmarkAtCurrentPosition(note: String = "") {
         val snap = PlaybackEngineBridge.snapshot.value
@@ -1599,6 +1602,27 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     val alarm: StateFlow<pl.radiodrive.app.alarm.AlarmConfig> = prefs.alarmFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.alarm.AlarmConfig())
+
+    fun saveRecordingSchedule(schedule: pl.radiodrive.app.alarm.RecordingSchedule) {
+        viewModelScope.launch {
+            prefs.updateExtras { ex ->
+                val exists = ex.recordings.any { it.id == schedule.id }
+                ex.copy(recordings = if (exists) ex.recordings.map { if (it.id == schedule.id) schedule else it } else ex.recordings + schedule)
+            }
+            val next = pl.radiodrive.app.alarm.RecordingScheduler.apply(getApplication(), prefs.extrasFlow.first().recordings)
+            if (next != null && schedule.enabled) {
+                val label = java.text.SimpleDateFormat("EEEE d MMM, HH:mm", java.util.Locale.forLanguageTag("pl-PL")).format(java.util.Date(next))
+                showFeedback("Najbliższe nagranie: $label")
+            }
+        }
+    }
+
+    fun deleteRecordingSchedule(id: String) {
+        viewModelScope.launch {
+            prefs.updateExtras { ex -> ex.copy(recordings = ex.recordings.filterNot { it.id == id }) }
+            pl.radiodrive.app.alarm.RecordingScheduler.apply(getApplication(), prefs.extrasFlow.first().recordings)
+        }
+    }
 
     fun saveAlarm(config: pl.radiodrive.app.alarm.AlarmConfig) {
         viewModelScope.launch {

@@ -25,7 +25,8 @@ data class ExtrasSettings(
     val trueCrossfade: Boolean = false,
     val autoEqByDevice: Map<String, String> = emptyMap(),
     val radioTimeshift: Boolean = false,
-    val salon: SalonSettings = SalonSettings()
+    val salon: SalonSettings = SalonSettings(),
+    val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList()
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
@@ -48,6 +49,7 @@ data class ExtrasSettings(
         .put("autoEq", JSONObject().apply { autoEqByDevice.forEach { (k, v) -> put(k, v) } })
         .put("tshift", radioTimeshift)
         .put("salon", salon.encode())
+        .put("recs", pl.radiodrive.app.alarm.RecordingSchedule.encodeList(recordings))
         .toString()
 
     companion object {
@@ -80,7 +82,8 @@ data class ExtrasSettings(
                     trueCrossfade = o.optBoolean("xfade"),
                     autoEqByDevice = eq?.keys()?.asSequence()?.associateWith { eq.optString(it) }.orEmpty(),
                     radioTimeshift = o.optBoolean("tshift"),
-                    salon = SalonSettings.decode(o.optJSONObject("salon"))
+                    salon = SalonSettings.decode(o.optJSONObject("salon")),
+                    recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs"))
                 )
             }.getOrDefault(ExtrasSettings())
         }
