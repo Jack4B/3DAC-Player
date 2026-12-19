@@ -24,6 +24,11 @@ class RadioDriveApp : Application() {
     lateinit var preferencesRepository: AppPreferencesRepository
         private set
 
+    /** Chromecast / DLNA ("Odtwarzaj na urządzeniu"). */
+    val remotePlayback: pl.radiodrive.app.cast.RemotePlayback by lazy {
+        pl.radiodrive.app.cast.RemotePlayback(this, kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.Main))
+    }
+
     val radioRecorder: pl.radiodrive.app.audio.RadioRecorder by lazy {
         pl.radiodrive.app.audio.RadioRecorder(this, applicationScope)
     }

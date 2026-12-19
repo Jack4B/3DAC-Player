@@ -25,4 +25,15 @@ class SessionButtonsTest {
         val ad = SessionButtons.specs(SessionButtons.State(PlaybackSource.OFFLINE, adOverrideActive = true))
         assertEquals("Wróć do radia", ad.single().label)
     }
+
+    @Test
+    fun radioTimeshiftAndSalonButtons() {
+        val live = SessionButtons.specs(SessionButtons.State(PlaybackSource.RADIO, timeshift = true)).map { it.action }
+        assertEquals(listOf(SessionButtons.BACK_30, SessionButtons.SAVE_SONG, SessionButtons.SKIP_AD, SessionButtons.FAV_STATION), live)
+        val behind = SessionButtons.specs(SessionButtons.State(PlaybackSource.RADIO, timeshift = true, behindLive = true)).map { it.action }
+        assertTrue(behind.contains(SessionButtons.GO_LIVE))
+        val salon = SessionButtons.specs(SessionButtons.State(PlaybackSource.AUDIOBOOK, salonAvailable = true, salonActive = true))
+        assertEquals("Tryb Salon: wyłącz", salon.last().label)
+        assertTrue(SessionButtons.specs(SessionButtons.State(PlaybackSource.OFFLINE)).none { it.action == SessionButtons.SALON })
+    }
 }

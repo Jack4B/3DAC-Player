@@ -79,6 +79,8 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -104,6 +106,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -215,6 +218,9 @@ fun UnifiedPlayerScreen(
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
+    var showRemoteSheet by remember { mutableStateOf(false) }
+    val remotePlayback = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? pl.radiodrive.app.RadioDriveApp)?.remotePlayback
+    val remoteState = remotePlayback?.state?.collectAsStateWithLifecycle()?.value
     var showQueueSheet by remember { mutableStateOf(false) }
     var tapFeedbackLabel by remember { mutableStateOf<String?>(null) }
 
@@ -419,6 +425,16 @@ fun UnifiedPlayerScreen(
                                     imageVector = if (isCurrentFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "Ulubione",
                                     tint = if (isCurrentFavorite) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        if (remotePlayback != null) {
+                            IconButton(onClick = { showRemoteSheet = true }) {
+                                Icon(
+                                    imageVector = if (remoteState?.connected != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                                    contentDescription = "Odtwarzaj na urządzeniu",
+                                    tint = if (remoteState?.connected != null) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -1176,6 +1192,9 @@ fun UnifiedPlayerScreen(
         )
     }
 
+    if (showRemoteSheet && remotePlayback != null) {
+        RemotePlaybackSheet(remote = remotePlayback, onDismiss = { showRemoteSheet = false })
+    }
     if (showSleepSheet) {
         UnifiedSleepTimerSheet(
             activeRemainingSec = state.sleepTimerRemainingSec,

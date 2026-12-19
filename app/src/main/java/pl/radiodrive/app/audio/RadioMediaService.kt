@@ -1314,7 +1314,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     },
                     shuffle = settings.shuffleOffline,
                     speed = if (snap.activeSource == PlaybackSource.AUDIOBOOK) snap.playbackSpeed else 1.0f,
-                    adOverrideActive = snap.adGuard.isSkippingAd
+                    adOverrideActive = snap.adGuard.isSkippingAd,
+                    timeshift = snap.activeSource == PlaybackSource.RADIO && snap.radioBehindLiveMs >= 0L,
+                    // Rounded to whole seconds so the buttons do not rebuild on every tick.
+                    behindLive = snap.radioBehindLiveMs >= 1_000L,
+                    salonAvailable = snap.salonAvailable,
+                    salonActive = snap.salonActive
                 )
             }.distinctUntilChanged().collect { state ->
                 runCatching {
@@ -1338,6 +1343,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             SessionButtons.FAV_STATION -> (snap.currentStation ?: currentStation)?.id?.let { id ->
                 app.applicationScope.launch { app.preferencesRepository.toggleFavoriteStation(id) }
+            }
+            SessionButtons.GO_LIVE -> radioGoLive()
+            SessionButtons.SAVE_SONG -> radioSaveSong()
+            SessionButtons.SALON -> app.applicationScope.launch {
+                app.preferencesRepository.updateExtras { it.copy(salon = it.salon.copy(manualActive = !snap.salonActive)) }
             }
             SessionButtons.SHUFFLE -> {
                 val enabled = !currentSettings.shuffleOffline
@@ -2387,6 +2397,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     /** Starts playback of a browse-tree media id (radio:/audiobook:/offline:) on the main thread. */
+    /** "Do posłuchania" without finished episodes (same list as in the app). */
+    private fun listenQueue(): List<pl.radiodrive.app.data.QueuedEpisode> =
+        pl.radiodrive.app.data.PodcastQueue.withoutFinished(currentExtras.podcastQueue, cachedPodcastProgress)
+
     private fun podcastFeedFor(feedUrl: String): pl.radiodrive.app.data.PodcastFeed? {
         val sub = cachedPodcasts.firstOrNull { it.feedUrl == feedUrl } ?: return null
         val cached = pl.radiodrive.app.data.PodcastStore.loadFeed(this, feedUrl) ?: return null
@@ -2408,6 +2422,18 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     resume, currentExtras.prefsFor(feed.subscription.feedUrl).skipIntroSec, ep.durationMs
                 )
                 mainHandler.post { playOfflineQueue(feed.subscription.title, tracks, idx, start) }
+            }
+            mediaId.startsWith("podqueue:") -> {
+                val queue = listenQueue()
+                val idx = mediaId.removePrefix("podqueue:").toIntOrNull() ?: return
+                val item = queue.getOrNull(idx) ?: return
+                val tracks = queue.map { pl.radiodrive.app.data.PodcastCodec.toTrack(it.subscription, it.episode) }
+                val stored = cachedPodcastProgress[item.audioUrl]?.takeIf { it > 0L } ?: 0L
+                val resume = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
+                val start = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(
+                    resume, currentExtras.prefsFor(item.subscription.feedUrl).skipIntroSec, item.episode.durationMs
+                )
+                mainHandler.post { playOfflineQueue("Do posłuchania", tracks, idx, start) }
             }
             mediaId.startsWith("playlistplay:") -> {
                 val (playlist, tracks, idx) = resolvePlaylistMediaId(mediaId) ?: return
@@ -3042,6 +3068,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     mediaItems.node(NODE_ALBUMS, "Albumy", gridChildren = true),
                     mediaItems.node(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
                     mediaItems.node(NODE_PODCASTS, "Podcasty (${cachedPodcasts.size})", gridChildren = true),
+                    mediaItems.node(NODE_LISTEN_QUEUE, "Do posłuchania (${listenQueue().size})"),
                     mediaItems.node(NODE_ARTISTS, "Artyści"),
                     mediaItems.node(NODE_FOLDERS, "Foldery"),
                     mediaItems.node(NODE_SINGLES, "Single")
@@ -3102,6 +3129,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                             )
                             .build()
                     }
+                parentId == NODE_LISTEN_QUEUE -> listenQueue().mapIndexed { idx, q ->
+                    mediaItems.podcastEpisode(pl.radiodrive.app.data.PodcastFeed(q.subscription, listOf(q.episode)), 0, q.episode, cachedPodcastProgress[q.audioUrl])
+                        .buildUpon().setMediaId("podqueue:$idx").build()
+                }
                 parentId == NODE_PODCASTS -> cachedPodcasts.map { sub ->
                     mediaItems.node("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
                 }
@@ -3198,21 +3229,42 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val allTracks = OfflineLibraryOrganizer.allTracks(folders)
         val books = PlaybackEngineBridge.cachedAudiobooks.value
 
-        val stations = resolvedStations
-            .filter { LibrarySearch.matches(query, it.name, it.code) }
-            .map { mediaItems.station(it) }
-        val bookItems = books
-            .filter { LibrarySearch.matches(query, it.title, it.author) }
-            .map { mediaItems.audiobook(it) }
-        val albums = OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC)
-            .filter { LibrarySearch.matches(query, it.title, it.subtitle) }
-            .take(15)
-            .map { g -> mediaItems.node(g.id, "${g.title} (${g.trackCount})") }
-        val tracks = allTracks
-            .filter { LibrarySearch.matches(query, it.title, it.artist, it.album) }
-            .take(40)
-            .map { mediaItems.track(it) }
-        return stations + bookItems + tracks + albums
+        // Every result gets a relevance score; the kind only breaks ties (stations, books, albums, ...).
+        val scored = mutableListOf<Triple<Int, Int, MediaItem>>()
+        resolvedStations.forEach { st ->
+            val sc = LibrarySearch.score(query, st.name, st.code)
+            if (sc > 0) scored += Triple(sc, 6, mediaItems.station(st))
+        }
+        books.forEach { b ->
+            val sc = LibrarySearch.score(query, b.title, b.author)
+            if (sc > 0) scored += Triple(sc, 5, mediaItems.audiobook(b))
+        }
+        OfflineLibraryOrganizer.groupByAlbums(allTracks, OfflineSortOrder.NAME_ASC).forEach { g ->
+            val sc = LibrarySearch.score(query, g.title, g.subtitle)
+            if (sc > 0) scored += Triple(sc, 4, mediaItems.node(g.id, "${g.title} (${g.trackCount})", artwork = g.artworkPath))
+        }
+        cachedPlaylists.forEach { p ->
+            val sc = LibrarySearch.score(query, p.name)
+            if (sc > 0) scored += Triple(sc, 3, mediaItems.node("playlist:${p.id}", "${p.name} (${p.entries.size})"))
+        }
+        cachedPodcasts.forEach { sub ->
+            val sc = LibrarySearch.score(query, sub.title, sub.author)
+            if (sc > 0) scored += Triple(sc, 3, mediaItems.node("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl))
+            podcastFeedFor(sub.feedUrl)?.let { feed ->
+                feed.episodes.take(60).forEachIndexed { idx, ep ->
+                    val esc = LibrarySearch.score(query, ep.title, sub.title)
+                    if (esc > 0) scored += Triple(esc - 5, 1, mediaItems.podcastEpisode(feed, idx, ep, cachedPodcastProgress[ep.audioUrl]))
+                }
+            }
+        }
+        allTracks.forEach { t ->
+            val sc = LibrarySearch.score(query, t.title, t.artist, t.album)
+            if (sc > 0) scored += Triple(sc, 2, mediaItems.track(t))
+        }
+        return scored
+            .sortedWith(compareByDescending<Triple<Int, Int, MediaItem>> { it.first }.thenByDescending { it.second })
+            .take(60)
+            .map { it.third }
     }
 
     private fun resolvePlayableMediaItem(item: MediaItem): MediaItem? {
@@ -3222,6 +3274,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             id.startsWith("radio:") -> resolvedStations.firstOrNull { it.id == id.removePrefix("radio:") }?.streamUrl
             id.startsWith("offline:") -> id.removePrefix("offline:")
             id.startsWith("playlistplay:") -> resolvePlaylistMediaId(id)?.let { (_, tracks, idx) -> tracks.getOrNull(idx)?.uriString }
+            id.startsWith("podqueue:") -> listenQueue().getOrNull(id.removePrefix("podqueue:").toIntOrNull() ?: -1)?.audioUrl
             id.startsWith("podcastplay:") -> id.removePrefix("podcastplay:").let { body ->
                 podcastFeedFor(body.substringAfter(':'))?.episodes?.getOrNull(body.substringBefore(':').toIntOrNull() ?: -1)?.audioUrl
             }
@@ -3325,6 +3378,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_SINGLES = "radiodrive_singles"
         private const val NODE_PLAYLISTS = "radiodrive_playlists"
         private const val NODE_PODCASTS = "radiodrive_podcasts"
+        private const val NODE_LISTEN_QUEUE = "radiodrive_listen_queue"
         private const val NODE_BOOKMARKS = "radiodrive_bookmarks"
         private const val ALARM_CHANNEL_ID = "alarm"
         private const val ALARM_NOTIFICATION_ID = 4107

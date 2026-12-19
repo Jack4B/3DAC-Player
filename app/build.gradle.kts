@@ -86,6 +86,10 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     // Tag editor: reads and writes FLAC / MP3 / M4A / OGG tags
     implementation(libs.jaudiotagger)
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
+    // The Cast SDK pulls an old Fragment; activity-result APIs need 1.3+.
+    implementation(libs.androidx.fragment)
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)

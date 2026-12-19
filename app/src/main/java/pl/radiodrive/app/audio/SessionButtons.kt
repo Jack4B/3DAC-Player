@@ -23,8 +23,11 @@ object SessionButtons {
     const val SHUFFLE = "pl.radiodrive.app.SHUFFLE"
     const val SKIP_AD = "pl.radiodrive.app.SKIP_AD"
     const val FAV_STATION = "pl.radiodrive.app.FAV_STATION"
+    const val GO_LIVE = "pl.radiodrive.app.GO_LIVE"
+    const val SAVE_SONG = "pl.radiodrive.app.SAVE_SONG"
+    const val SALON = "pl.radiodrive.app.SALON"
 
-    val ALL_ACTIONS = listOf(BACK_30, FWD_30, SPEED, BOOKMARK, FAV_TRACK, SHUFFLE, SKIP_AD, FAV_STATION)
+    val ALL_ACTIONS = listOf(BACK_30, FWD_30, SPEED, BOOKMARK, FAV_TRACK, SHUFFLE, SKIP_AD, FAV_STATION, GO_LIVE, SAVE_SONG, SALON)
 
     val SPEED_STEPS = listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.8f, 2.0f)
 
@@ -33,7 +36,13 @@ object SessionButtons {
         val favorite: Boolean = false,
         val shuffle: Boolean = false,
         val speed: Float = 1.0f,
-        val adOverrideActive: Boolean = false
+        val adOverrideActive: Boolean = false,
+        /** Radio timeshift on, and how far behind live (0 = live). */
+        val timeshift: Boolean = false,
+        val behindLive: Boolean = false,
+        /** Salon mode usable with these headphones, and on now. */
+        val salonAvailable: Boolean = false,
+        val salonActive: Boolean = false
     )
 
     data class Spec(val action: String, val icon: Int, val label: String, val slot: Int)
@@ -46,6 +55,25 @@ object SessionButtons {
         if (state.adOverrideActive) {
             return listOf(Spec(SKIP_AD, CommandButton.ICON_SKIP_BACK, "Wróć do radia", CommandButton.SLOT_OVERFLOW))
         }
+        return sourceSpecs(state) + salonSpecs(state)
+    }
+
+    private fun salonSpecs(state: State): List<Spec> = if (!state.salonAvailable) emptyList() else listOf(
+        Spec(
+            SALON,
+            if (state.salonActive) CommandButton.ICON_CHECK_CIRCLE_FILLED else CommandButton.ICON_CHECK_CIRCLE_UNFILLED,
+            if (state.salonActive) "Tryb Salon: wyłącz" else "Tryb Salon: włącz",
+            CommandButton.SLOT_OVERFLOW
+        )
+    )
+
+    private fun radioTimeshiftSpecs(state: State): List<Spec> = if (!state.timeshift) emptyList() else buildList {
+        add(Spec(BACK_30, CommandButton.ICON_SKIP_BACK_30, "Cofnij radio 30 s", CommandButton.SLOT_BACK))
+        if (state.behindLive) add(Spec(GO_LIVE, CommandButton.ICON_SKIP_FORWARD, "Wróć na żywo", CommandButton.SLOT_FORWARD))
+        add(Spec(SAVE_SONG, CommandButton.ICON_PLUS_CIRCLE_UNFILLED, "Zapisz ten utwór", CommandButton.SLOT_OVERFLOW))
+    }
+
+    private fun sourceSpecs(state: State): List<Spec> {
         return when (state.source) {
             PlaybackSource.AUDIOBOOK -> listOf(
                 Spec(BACK_30, CommandButton.ICON_SKIP_BACK_30, "Cofnij 30 s", CommandButton.SLOT_BACK),
@@ -67,7 +95,7 @@ object SessionButtons {
                     CommandButton.SLOT_OVERFLOW
                 )
             )
-            PlaybackSource.RADIO -> listOf(
+            PlaybackSource.RADIO -> radioTimeshiftSpecs(state) + listOf(
                 Spec(SKIP_AD, CommandButton.ICON_SKIP_FORWARD, "Pomiń reklamę", CommandButton.SLOT_OVERFLOW),
                 Spec(
                     FAV_STATION,
