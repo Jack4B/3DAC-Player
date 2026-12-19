@@ -5,7 +5,7 @@ import android.os.Build
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import pl.radiodrive.app.util.quietly
 
 /** Settings → Salon mode opens; switching it on shows the calibration wizard, which can be cancelled. */
 @RunWith(AndroidJUnit4::class)
@@ -42,13 +43,16 @@ class SalonSettingsTest {
         compose.onAllNodes(hasText(text, substring = true) or hasContentDescription(text), useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
 
+    // The home header also reads "3DAC Player · 3-w-1"; this hub category exists only in Settings.
+    private val hubMarker = "Wygląd i interfejs"
+
     /** Opens the settings hub; the button can be briefly covered by the intro or a snackbar, so retry the click. */
     private fun openSettingsHub() {
         repeat(4) {
             compose.waitForIdle()
-            runCatching { compose.onAllNodes(hasContentDescription("Ustawienia")).onFirst().performClick() }
+            quietly { compose.onAllNodes(hasContentDescription("Ustawienia")).onFirst().performClick() }
             val opened = runCatching {
-                compose.waitUntil(timeoutMillis = 8_000) { hasNode("3DAC Player · 3-w-1") }
+                compose.waitUntil(timeoutMillis = 8_000) { hasNode(hubMarker) }
             }.isSuccess
             if (opened) return
         }
