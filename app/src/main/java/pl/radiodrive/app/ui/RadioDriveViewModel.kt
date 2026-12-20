@@ -1824,7 +1824,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 it.copy(podcastPrefs = map)
             }
             // Filters decide which episodes the feed holds: fetch it again with the new ones.
-            if (before.ytNoShorts != prefsValue.ytNoShorts || before.include != prefsValue.include || before.exclude != prefsValue.exclude) {
+            if (before.ytVideos != prefsValue.ytVideos || before.ytLive != prefsValue.ytLive || before.ytShorts != prefsValue.ytShorts ||
+                before.include != prefsValue.include || before.exclude != prefsValue.exclude
+            ) {
                 refreshOnePodcast(feedUrl, prefsValue)
             }
         }

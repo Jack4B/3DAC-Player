@@ -8,8 +8,11 @@ data class PodcastPrefs(
     val skipIntroSec: Int = 0,
     /** New-episode notifications for this podcast (the global switch still applies). */
     val notify: Boolean = true,
-    /** YouTube channels: only full videos, no Shorts. */
-    val ytNoShorts: Boolean = true,
+    /** YouTube channels: which of the channel's lists to follow (at least one is on). */
+    val ytVideos: Boolean = true,
+    /** Past live streams (shows like "Godzina Zero" are published only this way). */
+    val ytLive: Boolean = true,
+    val ytShorts: Boolean = false,
     /** Comma-separated words: when set, only episodes whose title has one of them. */
     val include: String = "",
     /** Comma-separated words: episodes whose title has one of them are hidden. */
@@ -66,7 +69,8 @@ data class ExtrasSettings(
                 put(
                     k,
                     JSONObject().put("s", v.speed.toDouble()).put("i", v.skipIntroSec)
-                        .put("n", v.notify).put("ns", v.ytNoShorts).put("in", v.include).put("ex", v.exclude)
+                        .put("n", v.notify).put("yv", v.ytVideos).put("yl", v.ytLive).put("ys", v.ytShorts)
+                        .put("in", v.include).put("ex", v.exclude)
                 )
             }
         })
@@ -110,7 +114,10 @@ data class ExtrasSettings(
                             speed = (v?.optDouble("s", 1.0) ?: 1.0).toFloat().coerceIn(0.5f, 3.0f),
                             skipIntroSec = (v?.optInt("i") ?: 0).coerceIn(0, 600),
                             notify = v?.optBoolean("n", true) ?: true,
-                            ytNoShorts = v?.optBoolean("ns", true) ?: true,
+                            ytVideos = v?.optBoolean("yv", true) ?: true,
+                            ytLive = v?.optBoolean("yl", true) ?: true,
+                            // 3.3.0 stored only "no Shorts" ("ns")
+                            ytShorts = v?.optBoolean("ys", v.optBoolean("ns", true).not()) ?: false,
                             include = v?.optString("in").orEmpty().take(200),
                             exclude = v?.optString("ex").orEmpty().take(200)
                         )

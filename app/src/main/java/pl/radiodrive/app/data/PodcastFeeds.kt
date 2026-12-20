@@ -12,23 +12,32 @@ import pl.radiodrive.app.util.quietly
  */
 object PodcastFeeds {
 
-    /** The address actually downloaded for [feedUrl] (the subscription keeps its own as its id). */
-    fun fetchUrlFor(feedUrl: String, prefs: PodcastPrefs): String {
-        val channelId = YouTubeChannels.channelIdOfFeed(feedUrl) ?: return feedUrl
-        return if (prefs.ytNoShorts) YouTubeChannels.longFormFeedUrl(channelId) else feedUrl
+    /** The lists actually downloaded for [feedUrl] (the subscription keeps its own address as its id). */
+    fun fetchUrlsFor(feedUrl: String, prefs: PodcastPrefs): List<String> {
+        val channelId = YouTubeChannels.channelIdOfFeed(feedUrl) ?: return listOf(feedUrl)
+        val urls = buildList {
+            if (prefs.ytVideos) add(YouTubeChannels.videosFeedUrl(channelId))
+            if (prefs.ytLive) add(YouTubeChannels.liveFeedUrl(channelId))
+            if (prefs.ytShorts) add(YouTubeChannels.shortsFeedUrl(channelId))
+        }
+        // everything chosen, or (by mistake) nothing: the plain channel feed
+        return if (urls.isEmpty() || urls.size == 3) listOf(feedUrl) else urls
     }
 
     fun fetch(sub: PodcastSubscription, prefs: PodcastPrefs): PodcastFeed? {
-        val url = fetchUrlFor(sub.feedUrl, prefs)
-        val fetched = PodcastClient.fetchFeed(url)
-            // a channel without the full-videos list: the plain channel feed, Shorts filtered below
-            ?: (if (url != sub.feedUrl) PodcastClient.fetchFeed(sub.feedUrl) else null)
-            ?: return null
-        val feed = if (url != sub.feedUrl || fetched.subscription.feedUrl != sub.feedUrl) {
+        val urls = fetchUrlsFor(sub.feedUrl, prefs)
+        val parts = urls.mapNotNull { runCatching { PodcastClient.fetchFeed(it) }.getOrNull() }
+        val fetched = when {
+            parts.isNotEmpty() -> merge(sub, parts)
+            // the per-kind lists did not answer: the plain channel feed (Shorts filtered below)
+            urls != listOf(sub.feedUrl) -> PodcastClient.fetchFeed(sub.feedUrl) ?: return null
+            else -> return null
+        }
+        val feed = if (fetched.subscription.feedUrl != sub.feedUrl || urls != listOf(sub.feedUrl)) {
             fetched.copy(
                 subscription = fetched.subscription.copy(
                     feedUrl = sub.feedUrl,
-                    // the full-videos list is titled "Videos": keep the channel's name
+                    // the per-kind lists are titled "Videos", "Live"…: keep the channel's name
                     title = sub.title.ifBlank { fetched.subscription.title }
                 )
             )
@@ -36,10 +45,21 @@ object PodcastFeeds {
         return applyFilters(feed, prefs)
     }
 
+    /** Several lists of one channel as one feed, newest first. */
+    internal fun merge(sub: PodcastSubscription, parts: List<PodcastFeed>): PodcastFeed {
+        if (parts.size == 1) return parts.first()
+        val episodes = parts.flatMap { it.episodes }.distinctBy { it.audioUrl }.sortedByDescending { it.pubDateMs }
+        val first = parts.first()
+        return first.copy(
+            subscription = first.subscription.copy(imageUrl = first.subscription.imageUrl.ifBlank { sub.imageUrl }),
+            episodes = episodes
+        )
+    }
+
     fun applyFilters(feed: PodcastFeed, prefs: PodcastPrefs): PodcastFeed {
         val include = words(prefs.include)
         val exclude = words(prefs.exclude)
-        val noShorts = prefs.ytNoShorts && YouTubeChannels.isYouTubeFeed(feed.subscription.feedUrl)
+        val noShorts = !prefs.ytShorts && YouTubeChannels.isYouTubeFeed(feed.subscription.feedUrl)
         if (include.isEmpty() && exclude.isEmpty() && !noShorts) return feed
         return feed.copy(episodes = feed.episodes.filter { ep ->
             !(noShorts && ep.guid.startsWith(YouTubeChannels.SHORT_GUID_PREFIX)) && matchesTitle(ep.title, include, exclude)

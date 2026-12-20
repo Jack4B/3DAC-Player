@@ -14,13 +14,27 @@ class PodcastManagementTest {
         PodcastEpisode(guid = id, title = title, audioUrl = "https://ex.pl/$id.mp3", pubDateMs = now - ageDays * day)
 
     @Test
-    fun youTubeChannelWithoutShortsUsesFullVideosList() {
-        assertEquals(
-            "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFlhEl4bMD8_escGCCTmRAYg",
-            PodcastFeeds.fetchUrlFor(channel, PodcastPrefs())
-        )
-        assertEquals(channel, PodcastFeeds.fetchUrlFor(channel, PodcastPrefs(ytNoShorts = false)))
-        assertEquals("https://ex.pl/rss", PodcastFeeds.fetchUrlFor("https://ex.pl/rss", PodcastPrefs()))
+    fun youTubeKindsPickTheChannelsLists() {
+        val v = "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFlhEl4bMD8_escGCCTmRAYg"
+        val l = "https://www.youtube.com/feeds/videos.xml?playlist_id=UULVlhEl4bMD8_escGCCTmRAYg"
+        val sh = "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSHlhEl4bMD8_escGCCTmRAYg"
+        // default: full videos and past live streams (Kanał Zero's shows), no Shorts
+        assertEquals(listOf(v, l), PodcastFeeds.fetchUrlsFor(channel, PodcastPrefs()))
+        assertEquals(listOf(l), PodcastFeeds.fetchUrlsFor(channel, PodcastPrefs(ytVideos = false)))
+        assertEquals(listOf(sh), PodcastFeeds.fetchUrlsFor(channel, PodcastPrefs(ytVideos = false, ytLive = false, ytShorts = true)))
+        // everything: the plain channel feed
+        assertEquals(listOf(channel), PodcastFeeds.fetchUrlsFor(channel, PodcastPrefs(ytShorts = true)))
+        assertEquals(listOf("https://ex.pl/rss"), PodcastFeeds.fetchUrlsFor("https://ex.pl/rss", PodcastPrefs()))
+    }
+
+    @Test
+    fun listsMergeNewestFirstWithoutDuplicates() {
+        val sub = PodcastSubscription(channel, "Kanał Zero", "YouTube", "https://avatar")
+        val videos = PodcastFeed(PodcastSubscription("x", "Videos"), listOf(ep("v1", ageDays = 1), ep("v2", ageDays = 5)))
+        val live = PodcastFeed(PodcastSubscription("y", "Live"), listOf(ep("l1", ageDays = 2), ep("v1", ageDays = 1)))
+        val merged = PodcastFeeds.merge(sub, listOf(videos, live))
+        assertEquals(listOf("v1", "l1", "v2"), merged.episodes.map { it.guid })
+        assertEquals("https://avatar", merged.subscription.imageUrl)
     }
 
     @Test
@@ -31,7 +45,7 @@ class PodcastManagementTest {
         val shorts = feed.episodes.filter { it.guid.startsWith(YouTubeChannels.SHORT_GUID_PREFIX) }
         assertEquals(1, shorts.size)
         assertEquals(1, PodcastFeeds.applyFilters(feed, PodcastPrefs()).episodes.size)
-        assertEquals(2, PodcastFeeds.applyFilters(feed, PodcastPrefs(ytNoShorts = false)).episodes.size)
+        assertEquals(2, PodcastFeeds.applyFilters(feed, PodcastPrefs(ytShorts = true)).episodes.size)
         // no avatar in a YouTube feed: the newest video's picture stands in
         assertTrue(feed.subscription.imageUrl.contains("ytimg.com"))
     }
@@ -51,12 +65,15 @@ class PodcastManagementTest {
 
     @Test
     fun prefsSurviveEncoding() {
-        val prefs = PodcastPrefs(1.25f, 30, notify = false, ytNoShorts = false, include = "a, b", exclude = "c")
+        val prefs = PodcastPrefs(1.25f, 30, notify = false, ytVideos = false, ytLive = true, ytShorts = true, include = "a, b", exclude = "c")
         val back = ExtrasSettings.decode(ExtrasSettings(podcastPrefs = mapOf("u" to prefs), podcastSort = PodcastLibrary.SORT_NEW).encode())
         assertEquals(prefs, back.prefsFor("u"))
         assertEquals(PodcastLibrary.SORT_NEW, back.podcastSort)
         // old stored prefs (speed and intro only) read with the new defaults
         assertEquals(PodcastPrefs(), ExtrasSettings.decode("""{"podPrefs":{"u":{"s":1.0,"i":0}}}""").prefsFor("u"))
+        // 3.3.0 stored "no Shorts" only: switched off there means Shorts on now
+        assertEquals(true, ExtrasSettings.decode("""{"podPrefs":{"u":{"s":1.0,"i":0,"ns":false}}}""").prefsFor("u").ytShorts)
+        assertEquals(false, ExtrasSettings.decode("""{"podPrefs":{"u":{"s":1.0,"i":0,"ns":true}}}""").prefsFor("u").ytShorts)
     }
 
     @Test

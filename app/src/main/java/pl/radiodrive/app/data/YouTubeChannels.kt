@@ -52,10 +52,13 @@ object YouTubeChannels {
         url.takeIf { isChannelFeed(it) }?.removePrefix(FEED_PREFIX)?.substringBefore('&')?.takeIf { CHANNEL_ID.matches(it) }
 
     /**
-     * The channel's list of full videos only (YouTube keeps "UULF" + the channel id next to the
-     * uploads list): no Shorts, which otherwise fill most of the 15 entries the feed shows.
+     * Next to the uploads list YouTube keeps one list per kind of upload: "UULF" full videos,
+     * "UULV" past live streams (not in the full-videos list) and "UUSH" Shorts. Each feed shows
+     * the newest 15, so following only the wanted kinds also gives more episodes of them.
      */
-    fun longFormFeedUrl(channelId: String): String = playlistFeedUrl("UULF" + channelId.removePrefix("UC"))
+    fun videosFeedUrl(channelId: String): String = playlistFeedUrl("UULF" + channelId.removePrefix("UC"))
+    fun liveFeedUrl(channelId: String): String = playlistFeedUrl("UULV" + channelId.removePrefix("UC"))
+    fun shortsFeedUrl(channelId: String): String = playlistFeedUrl("UUSH" + channelId.removePrefix("UC"))
 
     /** Feed of a playlist link (`youtube.com/playlist?list=…`), not mixes. */
     fun playlistFeedFromLink(url: String): String? {

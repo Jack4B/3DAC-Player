@@ -834,7 +834,7 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
     val summary = buildString {
         append(if (youTube) "YouTube" else "Prędkość ${formatSpeed(prefs.speed)}")
         if (prefs.skipIntroSec > 0) append(" · pomija ${prefs.skipIntroSec} s intro")
-        if (youTube && prefs.ytNoShorts && YouTubeChannels.isChannelFeed(feedUrl)) append(" · bez Shorts")
+        if (YouTubeChannels.isChannelFeed(feedUrl)) append(" · " + youTubeKindsLabel(prefs))
         if (prefs.include.isNotBlank() || prefs.exclude.isNotBlank()) append(" · filtr tytułów")
         if (!prefs.notify) append(" · bez powiadomień")
     }
@@ -876,7 +876,31 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
                 }
                 PrefSwitch("Powiadomienia o nowych odcinkach", prefs.notify) { actions.setPrefs(feedUrl, prefs.copy(notify = it)) }
                 if (YouTubeChannels.isChannelFeed(feedUrl)) {
-                    PrefSwitch("Bez Shorts (tylko pełne filmy)", prefs.ytNoShorts) { actions.setPrefs(feedUrl, prefs.copy(ytNoShorts = it)) }
+                    Text("Co pokazywać z kanału", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // At least one kind stays on.
+                        val on = listOf(prefs.ytVideos, prefs.ytLive, prefs.ytShorts).count { it }
+                        FilterChip(
+                            selected = prefs.ytVideos,
+                            onClick = { if (!prefs.ytVideos || on > 1) actions.setPrefs(feedUrl, prefs.copy(ytVideos = !prefs.ytVideos)) },
+                            label = { Text("Filmy") }
+                        )
+                        FilterChip(
+                            selected = prefs.ytLive,
+                            onClick = { if (!prefs.ytLive || on > 1) actions.setPrefs(feedUrl, prefs.copy(ytLive = !prefs.ytLive)) },
+                            label = { Text("Na żywo") }
+                        )
+                        FilterChip(
+                            selected = prefs.ytShorts,
+                            onClick = { if (!prefs.ytShorts || on > 1) actions.setPrefs(feedUrl, prefs.copy(ytShorts = !prefs.ytShorts)) },
+                            label = { Text("Shorts") }
+                        )
+                    }
+                    Text(
+                        "„Na żywo” to zapisy transmisji – na wielu kanałach (np. Kanał Zero) to główne programy.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 TitleFilterEditor(prefs) { include, exclude -> actions.setPrefs(feedUrl, prefs.copy(include = include, exclude = exclude)) }
             }
@@ -918,6 +942,13 @@ private fun TitleFilterEditor(prefs: PodcastPrefs, onApply: (String, String) -> 
         Button(onClick = { onApply(include.trim(), exclude.trim()) }) { Text("Zastosuj filtr") }
     }
 }
+
+internal fun youTubeKindsLabel(prefs: PodcastPrefs): String =
+    listOfNotNull(
+        "filmy".takeIf { prefs.ytVideos },
+        "na żywo".takeIf { prefs.ytLive },
+        "Shorts".takeIf { prefs.ytShorts }
+    ).joinToString(" + ")
 
 internal fun formatSpeed(speed: Float): String {
     val tenths = speed * 10f
