@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -62,8 +64,17 @@ class PodcastsTabTest {
     /** Fresh install: the empty-state card leads to "Zarządzaj", with OPML and YouTube import. */
     private fun openManageFromEmptyState() {
         if (!hasNode("Nie subskrybujesz jeszcze podcastów")) return
-        compose.onAllNodes(hasText("Import z YouTube lub pliku OPML")).onFirst().performScrollTo().performClick()
-        compose.waitUntil(timeoutMillis = 8_000) { hasNode("Zarządzaj podcastami") }
-        compose.waitUntil(timeoutMillis = 4_000) { hasNode("Import OPML") && hasNode("Subskrypcje YouTube") }
+        // The button can sit under the bottom navigation bar, where a tap would hit the bar:
+        // run its click action directly.
+        compose.onAllNodes(hasText("Import z YouTube lub pliku OPML")).onFirst()
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        val opened = runCatching {
+            compose.waitUntil(timeoutMillis = 10_000) { hasNode("Zarządzaj podcastami") && hasNode("Import OPML") && hasNode("Subskrypcje YouTube") }
+        }.isSuccess
+        if (!opened) {
+            val tree = runCatching { compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 12) }.getOrDefault("?")
+            throw AssertionError("\"Zarządzaj podcastami\" did not open. Screen:\n" + tree.take(6_000))
+        }
     }
 }
