@@ -10,10 +10,11 @@ enum class MainTab(val id: String, val labelPl: String) {
     HOME("home", "Start"),
     RADIO("radio", "Radio"),
     MUSIC("music", "Muzyka"),
-    AUDIOBOOKS("audiobooks", "Książki");
+    AUDIOBOOKS("audiobooks", "Książki"),
+    PODCASTS("podcasts", "Podcasty");
 
     companion object {
-        val defaultOrder: List<MainTab> = listOf(HOME, RADIO, MUSIC, AUDIOBOOKS)
+        val defaultOrder: List<MainTab> = listOf(HOME, RADIO, MUSIC, AUDIOBOOKS, PODCASTS)
 
         fun parseOrder(csv: String): List<MainTab> {
             val parsed = csv.split(',')
@@ -33,7 +34,8 @@ enum class StartupTabChoice(val labelPl: String) {
     HOME("Start"),
     RADIO("Radio"),
     MUSIC("Muzyka"),
-    AUDIOBOOKS("Książki")
+    AUDIOBOOKS("Książki"),
+    PODCASTS("Podcasty")
 }
 
 enum class AppColorPalette(val labelPl: String, val previewHex: Long) {

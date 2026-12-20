@@ -13,6 +13,8 @@ import com.google.common.util.concurrent.MoreExecutors
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -1640,6 +1642,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
             if (subscribeOnSuccess) subscribePodcast(merged.subscription)
             if (subscribeOnSuccess || podcasts.value.any { it.feedUrl == merged.subscription.feedUrl }) {
+                _podcastLibrary.update { it.copy(feeds = it.feeds + (merged.subscription.feedUrl to merged)) }
                 kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged) }
             }
         }
@@ -1699,7 +1702,70 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun clearPodcastSearch() = _podcastBrowse.update { it.copy(searchResults = emptyList(), message = null, youtubeMeta = null, searching = false) }
+
     fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, loadingFeed = false, youtubeMatchedEpisodeIndex = null) }
+
+    // ---------- Podcasts tab: episodes of all subscriptions ----------
+
+    private val _podcastLibrary = MutableStateFlow(pl.radiodrive.app.data.PodcastLibraryState())
+    val podcastLibrary: StateFlow<pl.radiodrive.app.data.PodcastLibraryState> = _podcastLibrary.asStateFlow()
+    private var podcastLibraryJob: Job? = null
+
+    /** Shows cached episode lists at once; refreshes from the network when stale or incomplete. */
+    fun loadPodcastLibrary() {
+        viewModelScope.launch {
+            val subs = podcasts.value.ifEmpty { prefs.podcastsFlow.first() }
+            val cached = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                subs.mapNotNull { sub -> pl.radiodrive.app.data.PodcastStore.loadFeed(app, sub.feedUrl)?.let { sub.feedUrl to it } }.toMap()
+            }
+            _podcastLibrary.update { st -> st.copy(feeds = st.feeds.filterKeys { k -> subs.any { it.feedUrl == k } } + cached) }
+            val stale = System.currentTimeMillis() - _podcastLibrary.value.lastRefreshMs > PODCAST_LIBRARY_STALE_MS
+            if (subs.isNotEmpty() && (stale || subs.any { it.feedUrl !in cached })) refreshPodcastLibrary()
+        }
+    }
+
+    /** Downloads every subscribed feed again (4 at a time), updates the cache and fills in missing covers. */
+    fun refreshPodcastLibrary() {
+        if (podcastLibraryJob?.isActive == true) return
+        podcastLibraryJob = viewModelScope.launch {
+            _podcastLibrary.update { it.copy(refreshing = true) }
+            val subs = podcasts.value.ifEmpty { prefs.podcastsFlow.first() }
+            val fresh = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val gate = kotlinx.coroutines.sync.Semaphore(4)
+                kotlinx.coroutines.coroutineScope {
+                    subs.map { sub ->
+                        async {
+                            gate.acquire()
+                            try {
+                                runCatching { pl.radiodrive.app.data.PodcastClient.fetchFeed(sub.feedUrl) }.getOrNull()?.let { feed ->
+                                    val merged = feed.copy(subscription = pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(sub, feed.subscription))
+                                    pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged)
+                                    sub.feedUrl to merged
+                                }
+                            } finally {
+                                gate.release()
+                            }
+                        }
+                    }.awaitAll().filterNotNull().toMap()
+                }
+            }
+            _podcastLibrary.update {
+                it.copy(
+                    feeds = it.feeds.filterKeys { k -> subs.any { s -> s.feedUrl == k } } + fresh,
+                    refreshing = false,
+                    lastRefreshMs = System.currentTimeMillis()
+                )
+            }
+            // Subscriptions added by link may have no cover or author yet: take them from the feed.
+            if (fresh.values.any { f -> subs.any { it.feedUrl == f.subscription.feedUrl && (it.imageUrl.isBlank() || it.author.isBlank()) } }) {
+                prefs.updatePodcasts { list ->
+                    list.map { s -> fresh[s.feedUrl]?.let { pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(s, it.subscription) } ?: s }
+                }
+            }
+            if (fresh.isEmpty() && subs.isNotEmpty()) showFeedback("Nie udało się odświeżyć podcastów. Sprawdź internet.")
+        }
+    }
 
     fun subscribePodcast(sub: pl.radiodrive.app.data.PodcastSubscription) {
         viewModelScope.launch {
@@ -1707,6 +1773,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             // Episodes already out count as seen: only later ones trigger a notification.
             val open = _podcastBrowse.value.feed?.takeIf { it.subscription.feedUrl == sub.feedUrl }
             if (open != null) {
+                _podcastLibrary.update { it.copy(feeds = it.feeds + (sub.feedUrl to open)) }
                 kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.saveFeed(app, open) }
                 val newest = pl.radiodrive.app.data.PodcastAutomation.newestPubDate(open.episodes, System.currentTimeMillis())
                 prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs + (sub.feedUrl to newest)) }
@@ -1717,6 +1784,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun unsubscribePodcast(feedUrl: String) {
         viewModelScope.launch {
             prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == feedUrl } }
+            _podcastLibrary.update { it.copy(feeds = it.feeds - feedUrl) }
             prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs - feedUrl, podcastPrefs = it.podcastPrefs - feedUrl) }
             kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.deleteFeed(app, feedUrl) }
         }
@@ -2178,3 +2246,6 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         controllerFuture = null
     }
 }
+
+/** The Podcasts tab re-downloads feeds when they are older than this (pull-to-refresh is always possible). */
+private const val PODCAST_LIBRARY_STALE_MS = 3L * 60 * 60 * 1000

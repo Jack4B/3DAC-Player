@@ -360,12 +360,12 @@ class MainActivity : ComponentActivity() {
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
-            var showPodcasts by rememberSaveable { mutableStateOf(false) }
+            var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
             val sharedPodcastUrl by sharedPodcastUrlRequest
             androidx.compose.runtime.LaunchedEffect(sharedPodcastUrl) {
                 val url = sharedPodcastUrl
                 if (!url.isNullOrBlank()) {
-                    showPodcasts = true
+                    podcastTabRequest++
                     viewModel.addPodcastByUrl(url)
                     sharedPodcastUrlRequest.value = null
                 }
@@ -467,41 +467,6 @@ class MainActivity : ComponentActivity() {
                 pl.radiodrive.app.ui.screens.LocalTagEditor provides viewModel::openTagEditor,
                 pl.radiodrive.app.audio.LocalRadioRecording provides pl.radiodrive.app.audio.RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
             ) {
-            if (showPodcasts) {
-                val podcastProgress by viewModel.podcastProgress.collectAsStateWithLifecycle()
-                val podcastBrowse by viewModel.podcastBrowse.collectAsStateWithLifecycle()
-                val podcastActions = remember(viewModel) {
-                    pl.radiodrive.app.ui.screens.PodcastActions(
-                        search = viewModel::searchPodcasts,
-                        addByUrl = viewModel::addPodcastByUrl,
-                        open = { viewModel.openPodcast(it) },
-                        closeFeed = viewModel::closePodcastFeed,
-                        subscribe = viewModel::subscribePodcast,
-                        unsubscribe = viewModel::unsubscribePodcast,
-                        play = viewModel::playPodcastEpisode,
-                        markPlayed = viewModel::markPodcastEpisodePlayed,
-                        setPrefs = viewModel::setPodcastPrefs,
-                        setNotify = viewModel::setPodcastNotify,
-                        setAutoDownload = viewModel::setPodcastAutoDownload,
-                        loadChapters = viewModel::loadPodcastChapters,
-                        playAt = viewModel::playPodcastEpisodeAt,
-                        browseCategory = viewModel::browsePodcastCategory,
-                        closeDirectory = viewModel::closePodcastDirectory,
-                        toggleQueue = viewModel::togglePodcastQueue,
-                        moveQueue = viewModel::movePodcastQueue,
-                        removeFromQueue = viewModel::removeFromPodcastQueue,
-                        playQueue = viewModel::playPodcastQueue
-                    )
-                }
-                pl.radiodrive.app.ui.screens.PodcastsSheet(
-                    subscriptions = podcastSubs,
-                    progress = podcastProgress,
-                    browse = podcastBrowse,
-                    actions = podcastActions,
-                    onDismiss = { showPodcasts = false; viewModel.closePodcastFeed(); viewModel.closePodcastDirectory() },
-                    extras = extrasState
-                )
-            }
             if (showGlobalSearch) {
                 val globalQuery by viewModel.globalQuery.collectAsStateWithLifecycle()
                 val globalResults by viewModel.globalResults.collectAsStateWithLifecycle()
@@ -517,7 +482,7 @@ class MainActivity : ComponentActivity() {
                     openAudiobook = openAudiobookDetail,
                     playBookmark = viewModel::playBookmark,
                     playPlaylist = { viewModel.playPlaylist(it) },
-                    openPodcast = { sub -> viewModel.openPodcast(sub); showPodcasts = true },
+                    openPodcast = { sub -> viewModel.openPodcast(sub); showGlobalSearch = false; podcastTabRequest++ },
                     playEpisode = viewModel::playPodcastEpisode
                 )
                 pl.radiodrive.app.ui.screens.GlobalSearchSheet(
@@ -629,8 +594,47 @@ class MainActivity : ComponentActivity() {
                         modifier = if (sidePlayer) Modifier.fillMaxHeight().width(maxWidth - playerPaneWidth)
                         else Modifier.fillMaxSize()
                     ) {
+                    val podcastProgress by viewModel.podcastProgress.collectAsStateWithLifecycle()
+                    val podcastBrowse by viewModel.podcastBrowse.collectAsStateWithLifecycle()
+                    val podcastLibrary by viewModel.podcastLibrary.collectAsStateWithLifecycle()
+                    val podcastActions = remember(viewModel) {
+                        pl.radiodrive.app.ui.screens.PodcastActions(
+                            search = viewModel::searchPodcasts,
+                            addByUrl = viewModel::addPodcastByUrl,
+                            open = { viewModel.openPodcast(it) },
+                            closeFeed = viewModel::closePodcastFeed,
+                            subscribe = viewModel::subscribePodcast,
+                            unsubscribe = viewModel::unsubscribePodcast,
+                            play = viewModel::playPodcastEpisode,
+                            markPlayed = viewModel::markPodcastEpisodePlayed,
+                            setPrefs = viewModel::setPodcastPrefs,
+                            setNotify = viewModel::setPodcastNotify,
+                            setAutoDownload = viewModel::setPodcastAutoDownload,
+                            loadChapters = viewModel::loadPodcastChapters,
+                            playAt = viewModel::playPodcastEpisodeAt,
+                            browseCategory = viewModel::browsePodcastCategory,
+                            closeDirectory = viewModel::closePodcastDirectory,
+                            toggleQueue = viewModel::togglePodcastQueue,
+                            moveQueue = viewModel::movePodcastQueue,
+                            removeFromQueue = viewModel::removeFromPodcastQueue,
+                            playQueue = viewModel::playPodcastQueue,
+                            clearSearch = viewModel::clearPodcastSearch,
+                            loadLibrary = viewModel::loadPodcastLibrary,
+                            refreshLibrary = viewModel::refreshPodcastLibrary
+                        )
+                    }
+                    val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
+                        subscriptions = podcastSubs,
+                        progress = podcastProgress,
+                        browse = podcastBrowse,
+                        library = podcastLibrary,
+                        extras = extrasState,
+                        actions = podcastActions
+                    )
                     MainScreen(
                         state = state,
+                        podcastTab = podcastTabModel,
+                        podcastTabRequest = podcastTabRequest,
                         remoteSearch = remoteSearch,
                         feedbackMessage = userFeedback,
                         onConsumeFeedback = viewModel::consumeUserFeedback,
@@ -641,7 +645,6 @@ class MainActivity : ComponentActivity() {
                         onOpenCurrentAlbum = openCurrentAlbumAction,
                         onQuickBookmark = { viewModel.addBookmarkAtCurrentPosition("Szybka zakładka") },
                         onClearRadioHistory = viewModel::clearRadioHistory,
-                        onOpenPodcasts = { showPodcasts = true },
                         onOpenGlobalSearch = {
                             viewModel.prepareGlobalSearch()
                             showGlobalSearch = true

@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -382,9 +385,13 @@ internal fun RightSideNavRail(
                 }
             }
 
-            // Center: 4 Main Navigation Tabs (right-thumb zone!)
+            // Center: main navigation tabs (right-thumb zone!); scrolls if a short landscape screen can't fit them all
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .padding(vertical = 6.dp)
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -395,6 +402,7 @@ internal fun RightSideNavRail(
                         MainTab.RADIO -> Icons.Rounded.Radio
                         MainTab.MUSIC -> Icons.Rounded.LibraryMusic
                         MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
+                    MainTab.PODCASTS -> Icons.Rounded.Podcasts
                     }
                     Surface(
                         selected = isSelected,
@@ -503,6 +511,7 @@ internal fun RadioDriveBottomNavBar(
                     MainTab.RADIO -> Icons.Rounded.Radio
                     MainTab.MUSIC -> Icons.Rounded.LibraryMusic
                     MainTab.AUDIOBOOKS -> Icons.AutoMirrored.Rounded.MenuBook
+                    MainTab.PODCASTS -> Icons.Rounded.Podcasts
                 }
                 Surface(
                     selected = isSelected,
@@ -528,11 +537,13 @@ internal fun RadioDriveBottomNavBar(
                         )
                         Text(
                             text = tab.labelPl,
-                            style = MaterialTheme.typography.labelMedium,
+                            // five tabs on a 360 dp phone leave ~68 dp each: "Audiobooki" needs the smaller label
+                            style = if (tabOrder.size > 4) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -541,7 +552,7 @@ internal fun RadioDriveBottomNavBar(
     }
 }
 
-// ==================== CLEAN MODERN TOP BAR & 4-TAB BOTTOM NAV ====================
+// ==================== CLEAN MODERN TOP BAR & BOTTOM NAV ====================
 
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable

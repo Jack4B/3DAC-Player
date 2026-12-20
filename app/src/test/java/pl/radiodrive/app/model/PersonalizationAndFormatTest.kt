@@ -10,23 +10,23 @@ class PersonalizationAndFormatTest {
     @Test
     fun parseOrderRestoresCustomSequenceAndAppendsMissingTabs() {
         val parsed = MainTab.parseOrder("audiobooks,radio")
-        assertEquals(listOf(MainTab.AUDIOBOOKS, MainTab.RADIO, MainTab.HOME, MainTab.MUSIC), parsed)
+        assertEquals(listOf(MainTab.AUDIOBOOKS, MainTab.RADIO, MainTab.HOME, MainTab.MUSIC, MainTab.PODCASTS), parsed)
     }
 
     @Test
     fun parseOrderHandlesDuplicatesUnknownTokensAndBlankInput() {
         assertEquals(MainTab.defaultOrder, MainTab.parseOrder(""))
         assertEquals(
-            listOf(MainTab.MUSIC, MainTab.AUDIOBOOKS, MainTab.HOME, MainTab.RADIO),
+            listOf(MainTab.MUSIC, MainTab.AUDIOBOOKS, MainTab.HOME, MainTab.RADIO, MainTab.PODCASTS),
             MainTab.parseOrder("music, unknown, music, audiobooks")
         )
     }
 
     @Test
     fun serializeAndParseRoundTripIsStable() {
-        val custom = listOf(MainTab.AUDIOBOOKS, MainTab.MUSIC, MainTab.RADIO, MainTab.HOME)
+        val custom = listOf(MainTab.PODCASTS, MainTab.AUDIOBOOKS, MainTab.MUSIC, MainTab.RADIO, MainTab.HOME)
         val csv = MainTab.serializeOrder(custom)
-        assertEquals("audiobooks,music,radio,home", csv)
+        assertEquals("podcasts,audiobooks,music,radio,home", csv)
         assertEquals(custom, MainTab.parseOrder(csv))
     }
 

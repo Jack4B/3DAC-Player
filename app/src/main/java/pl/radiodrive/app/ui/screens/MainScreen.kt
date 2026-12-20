@@ -131,7 +131,6 @@ fun MainScreen(
     onOpenCurrentAlbum: (() -> Unit)?,
     onQuickBookmark: () -> Unit,
     onClearRadioHistory: () -> Unit,
-    onOpenPodcasts: () -> Unit = {},
     onOpenGlobalSearch: () -> Unit = {},
     podcastCount: Int = 0,
     onSaveHistoryEntryToRadar: (RadioHistoryEntry) -> Unit,
@@ -169,7 +168,10 @@ fun MainScreen(
     onRemoveStation: (RadioStation) -> Unit,
     onToggleShuffle: () -> Unit,
     onOpenSettings: () -> Unit,
-    onEnterCarMode: () -> Unit
+    onEnterCarMode: () -> Unit,
+    podcastTab: PodcastTabModel? = null,
+    /** Incremented from outside (shared link, global search) to bring the Podcasts tab forward. */
+    podcastTabRequest: Int = 0
 ) {
     val tabOrder = state.settings.tabOrder.ifEmpty { MainTab.defaultOrder }
     val resolvedStartupTab = remember(state.settings.startupTab, tabOrder) {
@@ -179,6 +181,7 @@ fun MainScreen(
             StartupTabChoice.RADIO -> MainTab.RADIO
             StartupTabChoice.MUSIC -> MainTab.MUSIC
             StartupTabChoice.AUDIOBOOKS -> MainTab.AUDIOBOOKS
+            StartupTabChoice.PODCASTS -> MainTab.PODCASTS
         }
     }
 
@@ -223,6 +226,24 @@ fun MainScreen(
             selectedTab = resolvedStartupTab
         }
     }
+    LaunchedEffect(podcastTabRequest) {
+        if (podcastTabRequest > 0) {
+            userManuallySwitchedTab = true
+            selectedTab = MainTab.PODCASTS
+        }
+    }
+    // The Podcasts tab loads the cached episode lists (and refreshes stale ones) when shown.
+    LaunchedEffect(selectedTab == MainTab.PODCASTS, podcastTab?.subscriptions?.size) {
+        if (selectedTab == MainTab.PODCASTS) podcastTab?.actions?.loadLibrary?.invoke()
+    }
+    // Opening a podcast or the directory starts at the top of the page.
+    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex) {
+        if (selectedTab == MainTab.PODCASTS) tabListStates.getValue(MainTab.PODCASTS).scrollToItem(0)
+    }
+    androidx.activity.compose.BackHandler(enabled = selectedTab == MainTab.PODCASTS && podcastTab?.hasSubPage == true) {
+        val pt = podcastTab ?: return@BackHandler
+        if (pt.browse.feed != null || pt.browse.loadingFeed) pt.actions.closeFeed() else pt.actions.closeDirectory()
+    }
     LaunchedEffect(state.settings.defaultMusicCategory) {
         offlineCategory = state.settings.defaultMusicCategory
     }
@@ -231,7 +252,11 @@ fun MainScreen(
     }
     val selectTab: (MainTab) -> Unit = { tab ->
         userManuallySwitchedTab = true
-        if (tab == selectedTab) {
+        if (tab == MainTab.PODCASTS && tab == selectedTab && podcastTab?.hasSubPage == true) {
+            // Re-tapping Podcasts inside a podcast or the directory goes back to the overview.
+            podcastTab.actions.closeFeed()
+            podcastTab.actions.closeDirectory()
+        } else if (tab == selectedTab) {
             // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)
             scope.launch { tabListStates.getValue(tab).animateScrollToItem(0) }
         } else {
@@ -330,6 +355,10 @@ fun MainScreen(
         MainTab.RADIO -> "${state.stations.size} stacji · Ad-Guard"
         MainTab.MUSIC -> "${allOfflineTracks.size} utworów · ${albumGroups.size} płyt"
         MainTab.AUDIOBOOKS -> "${state.audiobooks.size} audiobooków"
+        MainTab.PODCASTS -> podcastTab?.let { pt ->
+            val newTotal = pt.newTotal
+            "${pt.subscriptions.size} subskrypcji" + if (newTotal > 0) " · $newTotal nowych" else ""
+        } ?: "Podcasty"
     }
 
     Scaffold(
@@ -520,7 +549,7 @@ fun MainScreen(
                             item(key = "ls_home_podcasts") {
                                 HomePodcastsCard(
                                     podcastCount = podcastCount,
-                                    onClick = onOpenPodcasts
+                                    onClick = { selectTab(MainTab.PODCASTS) }
                                 )
                             }
 
@@ -695,7 +724,7 @@ fun MainScreen(
                     item(key = "home_podcasts_card") {
                         HomePodcastsCard(
                             podcastCount = podcastCount,
-                            onClick = onOpenPodcasts
+                            onClick = { selectTab(MainTab.PODCASTS) }
                         )
                     }
 
@@ -1315,6 +1344,11 @@ fun MainScreen(
                             }
                         }
                     }
+                }
+
+                // ==================== TAB: PODCASTY ====================
+                MainTab.PODCASTS -> {
+                    if (podcastTab != null) podcastsTabItems(podcastTab, state.settings.gridColumns)
                 }
 
                 // ==================== TAB: AUDIOBOOKI (AUDIOTEKA / VOICE) ====================

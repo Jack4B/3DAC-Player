@@ -32,14 +32,24 @@ data class PodcastEpisode(
     /** Podcasting 2.0 chapters JSON (`<podcast:chapters>`), fetched when the list is opened. */
     val chaptersUrl: String = "",
     /** Chapters written straight into the feed (Podlove Simple Chapters). */
-    val chapters: List<PodcastChapter> = emptyList()
+    val chapters: List<PodcastChapter> = emptyList(),
+    /** Episode artwork (`<itunes:image>` on the item); empty means "use the podcast cover". */
+    val imageUrl: String = ""
 ) {
     val hasChapters: Boolean get() = chapters.isNotEmpty() || chaptersUrl.isNotBlank()
 }
 
 data class PodcastChapter(val startMs: Long, val title: String)
 
-data class PodcastFeed(val subscription: PodcastSubscription, val episodes: List<PodcastEpisode>)
+data class PodcastFeed(
+    val subscription: PodcastSubscription,
+    val episodes: List<PodcastEpisode>,
+    /** Channel description (`<itunes:summary>` / `<description>`), plain text. */
+    val description: String = ""
+)
+
+/** The cover to show for an episode: its own artwork, else the podcast's. */
+fun PodcastEpisode.coverFor(sub: PodcastSubscription): String = imageUrl.ifBlank { sub.imageUrl }
 
 /** RSS / iTunes parsing, JSON storage and the mapping of episodes onto the offline player queue. */
 object PodcastCodec {
@@ -59,7 +69,7 @@ object PodcastCodec {
         folderUriString = FOLDER_PREFIX + sub.feedUrl,
         folderName = sub.title,
         durationMs = ep.durationMs,
-        artworkPath = sub.imageUrl,
+        artworkPath = ep.coverFor(sub),
         lastModified = ep.pubDateMs
     )
 
@@ -92,11 +102,13 @@ object PodcastCodec {
         .put("title", feed.subscription.title)
         .put("author", feed.subscription.author)
         .put("image", feed.subscription.imageUrl)
+        .put("desc", feed.description.take(1_200))
         .put("eps", JSONArray().apply {
             feed.episodes.take(limit).forEach { e ->
                 val o = JSONObject().put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs)
                 if (e.chaptersUrl.isNotBlank()) o.put("cu", e.chaptersUrl)
                 if (e.chapters.isNotEmpty()) o.put("ch", encodeChapters(e.chapters))
+                if (e.imageUrl.isNotBlank()) o.put("im", e.imageUrl)
                 put(o)
             }
         }).toString()
@@ -116,10 +128,15 @@ object PodcastCodec {
                 pubDateMs = e.optLong("d"),
                 durationMs = e.optLong("l"),
                 chaptersUrl = e.optString("cu").takeIf { isHttpUrl(it) }.orEmpty(),
-                chapters = decodeChapters(e.optJSONArray("ch"))
+                chapters = decodeChapters(e.optJSONArray("ch")),
+                imageUrl = e.optString("im").takeIf { isHttpUrl(it) }.orEmpty()
             )
         }
-        PodcastFeed(PodcastSubscription(url, o.optString("title").ifBlank { url }, o.optString("author"), o.optString("image")), eps)
+        PodcastFeed(
+            PodcastSubscription(url, o.optString("title").ifBlank { url }, o.optString("author"), o.optString("image")),
+            eps,
+            o.optString("desc")
+        )
     }.getOrNull()
 
     // ---------- RSS ----------
@@ -141,6 +158,7 @@ object PodcastCodec {
         val image = (firstChild(channel, "image", ITUNES_NS)?.getAttribute("href")).orEmpty()
             .ifBlank { firstChild(channel, "image")?.let { childText(it, "url") }.orEmpty() }
         val sub = PodcastSubscription(feedUrl, title.trim(), author.trim(), image.trim())
+        val channelDescription = stripHtml(childText(channel, "summary", ITUNES_NS).ifBlank { childText(channel, "description") }).take(1_200)
         val items = channel.getElementsByTagName("item")
         val episodes = (0 until items.length).mapNotNull { i ->
             val item = items.item(i) as? Element ?: return@mapNotNull null
@@ -156,10 +174,11 @@ object PodcastCodec {
                 durationMs = parseDuration(childText(item, "duration", ITUNES_NS)),
                 description = stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(600),
                 chaptersUrl = (firstChild(item, "chapters", PODCAST_NS) ?: firstChild(item, "chapters", PODCAST_NS_OLD))?.getAttribute("url")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty(),
-                chapters = firstChild(item, "chapters", PSC_NS)?.let { pscChapters(it) }.orEmpty()
+                chapters = firstChild(item, "chapters", PSC_NS)?.let { pscChapters(it) }.orEmpty(),
+                imageUrl = firstChild(item, "image", ITUNES_NS)?.getAttribute("href")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty()
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
-        PodcastFeed(sub, episodes)
+        PodcastFeed(sub, episodes, channelDescription)
     }.getOrNull()
 
     /** Standard Atom podcast feeds (`<feed>` -> `<entry>` -> `<link rel="enclosure" type="audio/...">`). */

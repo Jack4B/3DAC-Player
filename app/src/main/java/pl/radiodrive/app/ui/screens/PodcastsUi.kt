@@ -1,51 +1,56 @@
 package pl.radiodrive.app.ui.screens
 
 import android.content.Intent
-import androidx.core.net.toUri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,30 +60,37 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastDirectory
-import pl.radiodrive.app.data.PodcastQueue
-import pl.radiodrive.app.data.QueuedEpisode
-import pl.radiodrive.app.data.PodcastPrefs
-import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
+import pl.radiodrive.app.data.PodcastLibrary
+import pl.radiodrive.app.data.PodcastLibraryState
+import pl.radiodrive.app.data.PodcastPrefs
+import pl.radiodrive.app.data.PodcastQueue
+import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastSubscription
+import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.YouTubeLinkMeta
 import pl.radiodrive.app.data.YouTubeLinkResolver
+import pl.radiodrive.app.data.coverFor
+import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.quietly
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 
 data class PodcastBrowseState(
     val loadingFeed: Boolean = false,
@@ -118,225 +130,564 @@ class PodcastActions(
     val toggleQueue: (PodcastSubscription, PodcastEpisode) -> Unit = { _, _ -> },
     val moveQueue: (String, Int) -> Unit = { _, _ -> },
     val removeFromQueue: (String) -> Unit = {},
-    val playQueue: (Int) -> Unit = {}
+    val playQueue: (Int) -> Unit = {},
+    val clearSearch: () -> Unit = {},
+    /** Shows cached episodes; refreshes from the network only when stale. */
+    val loadLibrary: () -> Unit = {},
+    val refreshLibrary: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PodcastsSheet(
-    subscriptions: List<PodcastSubscription>,
-    progress: Map<String, Long>,
-    browse: PodcastBrowseState,
-    actions: PodcastActions,
-    onDismiss: () -> Unit,
-    extras: ExtrasSettings = ExtrasSettings()
+/** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
+class PodcastTabModel(
+    val subscriptions: List<PodcastSubscription>,
+    val progress: Map<String, Long>,
+    val browse: PodcastBrowseState,
+    val library: PodcastLibraryState,
+    val extras: ExtrasSettings,
+    val actions: PodcastActions
 ) {
-    val sheetState = rememberExpandedSheetState()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val feed = browse.feed
-            if (feed != null) {
-                FeedView(
-                    feed = feed,
-                    subscribed = subscriptions.any { it.feedUrl == feed.subscription.feedUrl },
-                    progress = progress,
-                    actions = actions,
-                    prefs = extras.prefsFor(feed.subscription.feedUrl),
-                    browse = browse,
-                    queuedUrls = extras.podcastQueue.map { it.audioUrl }.toSet()
+    val nowMs: Long = System.currentTimeMillis()
+    val newTotal: Int get() = subscriptions.sumOf { PodcastLibrary.newCount(library.feeds[it.feedUrl], progress, nowMs) }
+    /** The tab shows a sub-page (podcast or directory) that system Back should close. */
+    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0
+}
+
+private const val NEW_EPISODES_SHOWN = 12
+
+/** The Podcasts tab, as items of the main screen's list (one scroll for the whole tab). */
+internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns: Int) {
+    val browse = model.browse
+    val feed = browse.feed
+    when {
+        feed != null -> podcastDetailItems(model, feed)
+        browse.loadingFeed -> item(key = "pod_loading_feed") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(16.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                Text("Pobieram listę odcinków…")
+            }
+        }
+        browse.directoryIndex >= 0 -> directoryItems(model)
+        else -> overviewItems(model, gridColumns.coerceIn(2, 4))
+    }
+}
+
+// ---------------------------------------------------------------- overview
+
+private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
+    val browse = model.browse
+    val actions = model.actions
+    val subs = model.subscriptions
+    item(key = "pod_search") { SearchCard(model) }
+    browse.youtubeMeta?.let { yt -> item(key = "pod_yt") { YouTubeCard(yt, hasResults = browse.searchResults.isNotEmpty()) } }
+    if (browse.searchResults.isNotEmpty()) {
+        item(key = "pod_results_h") {
+            SectionHeader("Wyniki wyszukiwania", actionLabel = "Wyczyść", onAction = actions.clearSearch)
+        }
+        items(browse.searchResults.size, key = { "res_" + browse.searchResults[it].feedUrl }) { i ->
+            val sub = browse.searchResults[i]
+            val subscribed = subs.any { it.feedUrl == sub.feedUrl }
+            PodcastRow(sub, subscribed, onOpen = { actions.open(sub) }, onToggle = { toggleSubscription(actions, sub, subscribed) })
+        }
+    }
+
+    val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
+    if (queue.isNotEmpty()) {
+        item(key = "pod_queue_h") { SectionHeader("Do posłuchania (${queue.size})") }
+        items(queue.size, key = { "q_" + queue[it].audioUrl }) { idx ->
+            val q = queue[idx]
+            QueueRow(
+                item = q,
+                stored = model.progress[q.audioUrl],
+                first = idx == 0,
+                last = idx == queue.lastIndex,
+                onPlay = { actions.playQueue(idx) },
+                onMove = { delta -> actions.moveQueue(q.audioUrl, delta) },
+                onRemove = { actions.removeFromQueue(q.audioUrl) }
+            )
+        }
+    }
+
+    if (subs.isEmpty()) {
+        item(key = "pod_empty") { EmptyPodcastsCard(onBrowse = { actions.browseCategory(0) }) }
+        return
+    }
+
+    val latest = PodcastLibrary.latestEpisodes(subs, model.library.feeds, model.progress, model.nowMs, NEW_EPISODES_SHOWN)
+    item(key = "pod_new_h") {
+        SectionHeader(
+            "Nowe odcinki",
+            actionLabel = if (model.library.refreshing) null else "Odśwież",
+            onAction = actions.refreshLibrary,
+            busy = model.library.refreshing
+        )
+    }
+    if (latest.isEmpty()) {
+        item(key = "pod_new_empty") {
+            Text(
+                if (model.library.refreshing) "Sprawdzam nowe odcinki…" else "Brak nowych odcinków. Wszystko wysłuchane!",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
+    items(latest.size, key = { "new_" + latest[it].episode.audioUrl }) { i ->
+        val fe = latest[i]
+        NewEpisodeRow(
+            item = fe,
+            stored = model.progress[fe.episode.audioUrl],
+            isNew = PodcastLibrary.isNew(fe.episode, model.progress, model.nowMs),
+            queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
+            onPlay = { actions.play(fe.feed, fe.index) },
+            onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
+        )
+    }
+
+    item(key = "pod_subs_h") { SectionHeader("Twoje podcasty (${subs.size})") }
+    val rows = subs.chunked(columns)
+    items(rows.size, key = { "subs_row_" + rows[it].first().feedUrl }) { r ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            rows[r].forEach { sub ->
+                PodcastCoverTile(
+                    sub = sub,
+                    newCount = PodcastLibrary.newCount(model.library.feeds[sub.feedUrl], model.progress, model.nowMs),
+                    episodeCount = model.library.feeds[sub.feedUrl]?.episodes?.size ?: 0,
+                    onOpen = { actions.open(sub) },
+                    modifier = Modifier.weight(1f)
                 )
-            } else if (browse.loadingFeed) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                    Text("Pobieram listę odcinków…")
+            }
+            repeat(columns - rows[r].size) { Spacer(modifier = Modifier.weight(1f)) }
+        }
+    }
+    item(key = "pod_auto") { AutomationCard(model.extras, actions) }
+}
+
+private fun toggleSubscription(actions: PodcastActions, sub: PodcastSubscription, subscribed: Boolean) {
+    if (subscribed) actions.unsubscribe(sub.feedUrl) else actions.subscribe(sub)
+}
+
+@Composable
+private fun SearchCard(model: PodcastTabModel) {
+    val actions = model.actions
+    var query by rememberSaveable { mutableStateOf("") }
+    val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
+    val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(300) },
+                placeholder = { Text("Szukaj podcastu, wklej RSS lub link YouTube") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = ""; actions.clearSearch() }) { Icon(Icons.Rounded.Close, contentDescription = "Wyczyść") }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    isYouTube -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Znajdź z YouTube") }
+                    extractedUrl != null -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z RSS") }
+                    else -> Button(onClick = { actions.search(query) }, enabled = query.trim().length >= 2) { Text("Szukaj") }
                 }
-            } else if (browse.directoryIndex >= 0) {
-                CategoryView(subscriptions, browse, actions)
-            } else {
-                DirectoryView(subscriptions, progress, browse, actions, extras)
+                OutlinedButton(onClick = { actions.browseCategory(0) }) {
+                    Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Katalog", modifier = Modifier.padding(start = 6.dp))
+                }
+                if (model.browse.searching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+            }
+            model.browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean) {
+    val context = LocalContext.current
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Rozpoznano link YouTube", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(yt.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (yt.authorName.isNotBlank()) {
+                Text("Kanał: ${yt.authorName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                if (hasResults) "Poniżej pasujące podcasty audio (RSS, bez reklam YouTube)."
+                else "Ten twórca nie ma podcastu audio w katalogu. Możesz otworzyć film w YouTube albo wkleić adres RSS.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = { quietly { context.startActivity(Intent(Intent.ACTION_VIEW, yt.canonicalUrl.toUri())) } }) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text("Otwórz w YouTube", modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
 }
 
 @Composable
-private fun DirectoryView(
-    subscriptions: List<PodcastSubscription>,
-    progress: Map<String, Long>,
-    browse: PodcastBrowseState,
-    actions: PodcastActions,
-    extras: ExtrasSettings
-) {
-    val queue = PodcastQueue.withoutFinished(extras.podcastQueue, progress)
-    var query by rememberSaveable { mutableStateOf("") }
-    val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
-    val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
-    val isUrl = extractedUrl != null
-    val context = LocalContext.current
-    Text("Podcasty", style = MaterialTheme.typography.titleLarge)
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it.take(300) },
-        placeholder = { Text("Szukaj podcastu, wklej RSS lub link YouTube") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (isYouTube) {
-            Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Znajdź z YouTube") }
-        } else if (isUrl) {
-            Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z adresu RSS") }
-        } else {
-            Button(onClick = { actions.search(query) }, enabled = query.trim().length >= 2) { Text("Szukaj") }
+private fun EmptyPodcastsCard(onBrowse: () -> Unit) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+            Text("Nie subskrybujesz jeszcze podcastów", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Wyszukaj po nazwie, wklej adres RSS albo link z YouTube, lub przejrzyj ranking polskich podcastów.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FilledTonalButton(onClick = onBrowse) {
+                Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Przeglądaj katalog", modifier = Modifier.padding(start = 6.dp))
+            }
         }
-        OutlinedButton(onClick = { actions.browseCategory(0) }) {
-            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text("Przeglądaj", modifier = Modifier.padding(start = 6.dp))
-        }
-        if (browse.searching) CircularProgressIndicator(modifier = Modifier.size(22.dp).align(Alignment.CenterVertically))
     }
-    browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+}
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().height(460.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        browse.youtubeMeta?.let { yt ->
-            item(key = "yt_resolved_card") {
+@Composable
+private fun SectionHeader(title: String, actionLabel: String? = null, onAction: () -> Unit = {}, busy: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) {
+                if (actionLabel == "Odśwież") Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).padding(end = 4.dp))
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PodcastCoverTile(
+    sub: PodcastSubscription,
+    newCount: Int,
+    episodeCount: Int,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box {
+            Surface(onClick = onOpen, shape = RoundedCornerShape(20.dp), color = Color.Transparent) {
+                CoverArtworkBox(
+                    artworkPathOrUrl = sub.imageUrl,
+                    fallbackLabel = sub.title,
+                    fallbackIcon = Icons.Rounded.Podcasts,
+                    cornerRadius = 20.dp,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                )
+            }
+            if (newCount > 0) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Text(
+                        if (newCount == 1) "1 nowy" else "$newCount nowe",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+        Text(sub.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val sub2 = listOf(sub.author, if (episodeCount > 0) "$episodeCount odc." else "").filter { it.isNotBlank() }.joinToString(" · ")
+        if (sub2.isNotBlank()) {
+            Text(sub2, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun NewEpisodeRow(
+    item: FeedEpisode,
+    stored: Long?,
+    isNew: Boolean,
+    queued: Boolean,
+    onPlay: () -> Unit,
+    onToggleQueue: () -> Unit
+) {
+    val ep = item.episode
+    val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("pl-PL")) }
+    val status = when {
+        stored != null && stored > 0 && ep.durationMs > 0 -> "zostało ${TimeFormatters.formatCompactRemaining(ep.durationMs - stored)}"
+        ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
+        else -> ""
+    }
+    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverArtworkBox(
+                artworkPathOrUrl = ep.coverFor(item.subscription),
+                fallbackLabel = item.subscription.title,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 12.dp,
+                modifier = Modifier.size(60.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(
+                    item.subscription.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "", status, if (isNew) "nowy" else "")
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onToggleQueue) {
+                Icon(
+                    if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = if (queued) "Usuń z listy Do posłuchania" else "Dodaj do listy Do posłuchania",
+                    tint = if (queued) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, rank: Int = 0) {
+    Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (rank > 0) {
+                Text(
+                    "$rank",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.width(30.dp).padding(start = 4.dp)
+                )
+            }
+            CoverArtworkBox(
+                artworkPathOrUrl = sub.imageUrl,
+                fallbackLabel = sub.title,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 12.dp,
+                modifier = Modifier.size(56.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(sub.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (sub.author.isNotBlank()) {
+                    Text(sub.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            IconButton(onClick = onToggle) {
+                Icon(
+                    if (subscribed) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = if (subscribed) "Przestań subskrybować" else "Subskrybuj",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- directory
+
+private fun LazyListScope.directoryItems(model: PodcastTabModel) {
+    val browse = model.browse
+    val actions = model.actions
+    item(key = "dir_header") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = actions.closeDirectory) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć") }
+                Text("Katalog podcastów", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (browse.directoryLoading) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(PodcastDirectory.categories, key = { i, _ -> "cat_$i" }) { i, cat ->
+                    FilterChip(selected = browse.directoryIndex == i, onClick = { actions.browseCategory(i) }, label = { Text(cat.label) })
+                }
+            }
+            browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            Text(
+                "Ranking Apple Podcasts w Polsce. Stuknij, aby zobaczyć odcinki.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    items(browse.directory.size, key = { i -> "dir_${i}_" + browse.directory[i].feedUrl }) { i ->
+        val sub = browse.directory[i]
+        val subscribed = model.subscriptions.any { it.feedUrl == sub.feedUrl }
+        PodcastRow(sub, subscribed, rank = i + 1, onOpen = { actions.open(sub) }, onToggle = { toggleSubscription(actions, sub, subscribed) })
+    }
+}
+
+// ---------------------------------------------------------------- one podcast
+
+private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: PodcastFeed) {
+    val actions = model.actions
+    val stored = model.subscriptions.firstOrNull { it.feedUrl == feed.subscription.feedUrl }
+    val subscribed = stored != null
+    val sub = if (stored != null) PodcastLibrary.mergeSubscription(stored, feed.subscription) else feed.subscription
+    val queuedUrls = model.extras.podcastQueue.map { it.audioUrl }.toSet()
+    item(key = "det_header") {
+        PodcastHeader(
+            sub = sub,
+            feed = feed,
+            subscribed = subscribed,
+            newCount = PodcastLibrary.newCount(feed, model.progress, model.nowMs),
+            progress = model.progress,
+            actions = actions
+        )
+    }
+    if (subscribed) item(key = "det_prefs") { PodcastPrefsRow(sub.feedUrl, model.extras.prefsFor(sub.feedUrl), actions) }
+    if (feed.episodes.isEmpty()) {
+        item(key = "det_empty") { Text("Brak odcinków audio w tym kanale.", style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    model.browse.youtubeMatchedEpisodeIndex?.takeIf { it in feed.episodes.indices }?.let { matchedIdx ->
+        item(key = "det_yt_match") {
+            Surface(
+                onClick = { actions.play(feed, matchedIdx) },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Dopasowany odcinek z linku YouTube", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(
-                            text = "Rozpoznano link YouTube",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = yt.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            feed.episodes[matchedIdx].title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (yt.authorName.isNotBlank()) {
-                            Text(
-                                text = "Kanał: ${yt.authorName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = if (browse.searchResults.isNotEmpty()) {
-                                "Poniżej znajdziesz pasujące oficjalne podcasty audio RSS (bez reklam YouTube)."
-                            } else {
-                                "Ten kanał nie publikuje oficjalnego podcastu audio RSS w katalogu. Możesz otworzyć film w YouTube lub wkleić własny adres RSS (np. z Podsync)."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                quietly {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, yt.canonicalUrl.toUri()))
-                                }
-                            }
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Otwórz w YouTube", modifier = Modifier.padding(start = 6.dp))
-                        }
                     }
                 }
             }
         }
-        if (browse.searchResults.isNotEmpty()) {
-            item(key = "pod_results_h") { SectionLabel("Wyniki wyszukiwania") }
-            items(browse.searchResults, key = { "res_" + it.feedUrl }) { sub ->
-                PodcastRow(
-                    sub = sub,
-                    subscribed = subscriptions.any { it.feedUrl == sub.feedUrl },
-                    onOpen = { actions.open(sub) },
-                    onToggle = { if (subscriptions.any { it.feedUrl == sub.feedUrl }) actions.unsubscribe(sub.feedUrl) else actions.subscribe(sub) }
-                )
-            }
-        }
-        if (queue.isNotEmpty()) {
-            item(key = "pod_queue_h") { SectionLabel("Do posłuchania (${queue.size})") }
-            itemsIndexed(queue, key = { _, q -> "q_" + q.audioUrl }) { idx, q ->
-                QueueRow(
-                    item = q,
-                    stored = progress[q.audioUrl],
-                    first = idx == 0,
-                    last = idx == queue.lastIndex,
-                    onPlay = { actions.playQueue(idx) },
-                    onMove = { delta -> actions.moveQueue(q.audioUrl, delta) },
-                    onRemove = { actions.removeFromQueue(q.audioUrl) }
-                )
-            }
-        }
-        item(key = "pod_subs_h") { SectionLabel("Twoje podcasty (${subscriptions.size})") }
-        if (subscriptions.isEmpty()) {
-            item(key = "pod_empty") {
-                Text(
-                    "Wyszukaj podcast po nazwie (katalog Apple Podcasts) albo wklej adres kanału RSS.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        items(subscriptions, key = { "sub_" + it.feedUrl }) { sub ->
-            PodcastRow(sub = sub, subscribed = true, onOpen = { actions.open(sub) }, onToggle = { actions.unsubscribe(sub.feedUrl) })
-        }
-        if (subscriptions.isNotEmpty()) {
-            item(key = "pod_auto") { AutomationCard(extras, actions) }
-        }
+    }
+    item(key = "det_eps_h") { SectionHeader("Odcinki (${feed.episodes.size})") }
+    items(feed.episodes.size, key = { idx -> "ep_${idx}_" + feed.episodes[idx].guid }) { idx ->
+        val ep = feed.episodes[idx]
+        DetailEpisodeRow(model, feed, sub, idx, ep, ep.audioUrl in queuedUrls)
     }
 }
 
 @Composable
-private fun CategoryView(subscriptions: List<PodcastSubscription>, browse: PodcastBrowseState, actions: PodcastActions) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = actions.closeDirectory) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć") }
-        Text("Katalog podcastów", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (browse.directoryLoading) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+private fun DetailEpisodeRow(model: PodcastTabModel, feed: PodcastFeed, sub: PodcastSubscription, idx: Int, ep: PodcastEpisode, queued: Boolean) {
+    val context = LocalContext.current
+    val dateFmt = remember { SimpleDateFormat("d.MM.yyyy", Locale.forLanguageTag("pl-PL")) }
+    val downloaded by produceState(false, ep.audioUrl) {
+        value = withContext(Dispatchers.IO) { PodcastStore.downloadedFile(context, ep.audioUrl) != null }
     }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(PodcastDirectory.categories, key = { i, _ -> "cat_$i" }) { i, cat ->
-            FilterChip(selected = browse.directoryIndex == i, onClick = { actions.browseCategory(i) }, label = { Text(cat.label) })
-        }
-    }
-    browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-    Text(
-        "Ranking Apple Podcasts w Polsce. Stuknij, aby zobaczyć odcinki.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+    val actions = model.actions
+    EpisodeRow(
+        ep = ep,
+        cover = ep.coverFor(sub),
+        podcastTitle = sub.title,
+        stored = model.progress[ep.audioUrl],
+        dateText = if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "",
+        downloaded = downloaded,
+        queued = queued,
+        chapters = model.browse.chapters[ep.audioUrl],
+        chaptersLoading = ep.audioUrl in model.browse.loadingChapters,
+        onPlay = { actions.play(feed, idx) },
+        onTogglePlayed = { played -> actions.markPlayed(ep.audioUrl, played) },
+        onToggleQueue = { actions.toggleQueue(sub, ep) },
+        onLoadChapters = { actions.loadChapters(ep) },
+        onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) }
     )
-    LazyColumn(modifier = Modifier.fillMaxWidth().height(460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(browse.directory, key = { i, sub -> "dir_${i}_" + sub.feedUrl }) { i, sub ->
-            val subscribed = subscriptions.any { it.feedUrl == sub.feedUrl }
-            PodcastRow(
-                sub = sub,
-                subscribed = subscribed,
-                rank = i + 1,
-                onOpen = { actions.open(sub) },
-                onToggle = { if (subscribed) actions.unsubscribe(sub.feedUrl) else actions.subscribe(sub) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PodcastHeader(
+    sub: PodcastSubscription,
+    feed: PodcastFeed,
+    subscribed: Boolean,
+    newCount: Int,
+    progress: Map<String, Long>,
+    actions: PodcastActions
+) {
+    var descriptionOpen by rememberSaveable(sub.feedUrl) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconButton(onClick = actions.closeFeed) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CoverArtworkBox(
+                artworkPathOrUrl = sub.imageUrl,
+                fallbackLabel = sub.title,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 24.dp,
+                modifier = Modifier.size(140.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(sub.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (sub.author.isNotBlank()) {
+                    Text(sub.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    listOf("${feed.episodes.size} odcinków", if (newCount > 0) "$newCount nowe" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // "Play" resumes the newest episode that is not finished yet.
+            val resumeIdx = feed.episodes.indexOfFirst { progress[it.audioUrl] != PodcastCodec.FINISHED }
+            if (resumeIdx >= 0) {
+                Button(onClick = { actions.play(feed, resumeIdx) }) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(if ((progress[feed.episodes[resumeIdx].audioUrl] ?: 0L) > 0L) "Wznów" else "Odtwórz najnowszy", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            if (subscribed) {
+                OutlinedButton(onClick = { actions.unsubscribe(sub.feedUrl) }) {
+                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Subskrybujesz", modifier = Modifier.padding(start = 6.dp))
+                }
+            } else {
+                FilledTonalButton(onClick = { actions.subscribe(sub) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Subskrybuj", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+        if (feed.description.isNotBlank()) {
+            Text(
+                feed.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (descriptionOpen) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.combinedClickable(onClick = { descriptionOpen = !descriptionOpen })
             )
         }
     }
 }
 
+// ---------------------------------------------------------------- shared rows
+
 @Composable
-private fun QueueRow(
+internal fun QueueRow(
     item: QueuedEpisode,
     stored: Long?,
     first: Boolean,
@@ -352,8 +703,15 @@ private fun QueueRow(
         else -> ""
     }
     Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
+        Row(modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverArtworkBox(
+                artworkPathOrUrl = ep.coverFor(item.subscription),
+                fallbackLabel = item.subscription.title,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 12.dp,
+                modifier = Modifier.size(52.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOf(item.subscription.title, status).filter { it.isNotBlank() }.joinToString(" · "),
@@ -372,7 +730,7 @@ private fun QueueRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
+internal fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Automatycznie", style = MaterialTheme.typography.titleMedium)
@@ -417,7 +775,7 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: PodcastActions) {
+internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: PodcastActions) {
     var open by rememberSaveable(feedUrl) { mutableStateOf(false) }
     val summary = buildString {
         append("Prędkość ${formatSpeed(prefs.speed)}")
@@ -463,128 +821,10 @@ internal fun formatSpeed(speed: Float): String {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-}
-
-@Composable
-private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, rank: Int = 0) {
-    Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (rank > 0) {
-                Text(
-                    "$rank",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 12.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(sub.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub.author.isNotBlank()) {
-                    Text(sub.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            IconButton(onClick = onToggle) {
-                Icon(
-                    if (subscribed) Icons.Rounded.Check else Icons.Rounded.Add,
-                    contentDescription = if (subscribed) "Przestań subskrybować" else "Subskrybuj",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeedView(
-    feed: PodcastFeed,
-    subscribed: Boolean,
-    progress: Map<String, Long>,
-    actions: PodcastActions,
-    prefs: PodcastPrefs,
-    browse: PodcastBrowseState,
-    queuedUrls: Set<String>
-) {
-    val dateFmt = remember { SimpleDateFormat("d.MM.yyyy", Locale.forLanguageTag("pl-PL")) }
-    val context = LocalContext.current
-    val downloaded by produceState(emptySet<String>(), feed) {
-        value = withContext(Dispatchers.IO) {
-            feed.episodes.take(80).filter { PodcastStore.downloadedFile(context, it.audioUrl) != null }.map { it.audioUrl }.toSet()
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = actions.closeFeed) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć") }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(feed.subscription.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (feed.subscription.author.isNotBlank()) {
-                Text(feed.subscription.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-        }
-    }
-    OutlinedButton(onClick = { if (subscribed) actions.unsubscribe(feed.subscription.feedUrl) else actions.subscribe(feed.subscription) }) {
-        Text(if (subscribed) "Subskrybujesz · usuń" else "Subskrybuj")
-    }
-    if (subscribed) PodcastPrefsRow(feed.subscription.feedUrl, prefs, actions)
-    if (feed.episodes.isEmpty()) {
-        Text("Brak odcinków audio w tym kanale.", style = MaterialTheme.typography.bodyMedium)
-        return
-    }
-    val matchedIdx = browse.youtubeMatchedEpisodeIndex?.takeIf { it in feed.episodes.indices }
-    if (matchedIdx != null) {
-        val matchedEp = feed.episodes[matchedIdx]
-        Surface(
-            onClick = { actions.play(feed, matchedIdx) },
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Dopasowany odcinek z linku YouTube",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        matchedEp.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-    LazyColumn(modifier = Modifier.fillMaxWidth().height(480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(feed.episodes, key = { idx, ep -> "ep_${idx}_${ep.guid}" }) { idx, ep ->
-            EpisodeRow(
-                ep = ep,
-                stored = progress[ep.audioUrl],
-                dateText = if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "",
-                downloaded = ep.audioUrl in downloaded,
-                queued = ep.audioUrl in queuedUrls,
-                chapters = browse.chapters[ep.audioUrl],
-                chaptersLoading = ep.audioUrl in browse.loadingChapters,
-                onPlay = { actions.play(feed, idx) },
-                onTogglePlayed = { played -> actions.markPlayed(ep.audioUrl, played) },
-                onToggleQueue = { actions.toggleQueue(feed.subscription, ep) },
-                onLoadChapters = { actions.loadChapters(ep) },
-                onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun EpisodeRow(
+internal fun EpisodeRow(
     ep: PodcastEpisode,
+    cover: String,
+    podcastTitle: String,
     stored: Long?,
     dateText: String,
     downloaded: Boolean,
@@ -607,8 +847,15 @@ private fun EpisodeRow(
         else -> ""
     }
     Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
+        Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverArtworkBox(
+                artworkPathOrUrl = cover,
+                fallbackLabel = podcastTitle,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 12.dp,
+                modifier = Modifier.size(56.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(
                     ep.title,
                     style = MaterialTheme.typography.titleMedium,
