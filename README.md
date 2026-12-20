@@ -5,7 +5,7 @@
 <h1 align="center">3DAC Player</h1>
 
 <p align="center">
-  <b>3-w-1 odtwarzacz audio dla Androida (Polskie Radio · Muzyka FLAC/MP3 · Audiobooki) z autorskim 64-bitowym silnikiem DSP i Trybem Auta.</b>
+  <b>3-w-1 odtwarzacz audio dla Androida (Polskie Radio · Muzyka FLAC/MP3 · Audiobooki i podcasty) z autorskim 64-bitowym silnikiem DSP i Trybem Auta.</b>
 </p>
 
 <p align="center">
@@ -42,7 +42,8 @@
 - **Audiobooki:** pamięć pozycji co do sekundy, auto-cofnięcie przy wznowieniu, rozdziały, zakładki (w tym **Auto-Postój Bluetooth**), prędkość `0.6x–2.5x`, pomijanie ciszy (*Skip Silence*), wzmocnienie głosu, wyszukiwanie i kadrowanie okładek.
 - **Pełna pamięć ostatniej sesji** — przywraca po starcie ostatnią stację, dokładny utwór FLAC i sekundę lub rozdział audiobooka.
 - **Audyt biblioteki i edytor tagów** — duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i niska jakość; tagi MP3/FLAC/M4A/OGG poprawiasz od razu w pliku.
-- **Podcasty** — katalog polskich kategorii (ranking Apple Podcasts), rozdziały (Podcasting 2.0 i Podlove), kolejka „Do posłuchania” z pobieraniem w tle i automatycznym usuwaniem odsłuchanych odcinków.
+- **Podcasty we własnej karcie** — siatka okładek subskrypcji z licznikiem nowych odcinków, wspólna lista „Nowe odcinki” ze wszystkich podcastów, strona podcastu z dużą okładką, opisem i okładkami odcinków; katalog polskich kategorii (ranking Apple Podcasts), rozdziały (Podcasting 2.0 i Podlove), kolejka „Do posłuchania” z pobieraniem w tle i automatycznym usuwaniem odsłuchanych odcinków. Link z YouTube (wklejony albo udostępniony) odnajduje podcast twórcy w RSS.
+- **Import playlist z YouTube i YouTube Music** — z pliku CSV z Google Takeout, wklejonej listy „Wykonawca – Tytuł”, linków do filmów albo linku do playlisty. Aplikacja czyta tylko tytuły i dopasowuje je do Twoich plików FLAC/MP3 (radzi sobie z „(Official Video)”, kanałami „– Topic”, zamienioną kolejnością i brakiem polskich znaków); brakujące utwory skopiujesz jako listę. Dźwięk nie jest pobierany z YouTube.
 - **Synchronizacja postępów przez plik** — jeden plik JSON w wybranym folderze (np. Dysk Google lub Syncthing) łączy pozycje audiobooków i podcastów, ulubione stacje i subskrypcje między telefonami, bez konta i serwera.
 - **Kasowanie z biblioteki lub trwale z dysku telefonu (Android SAF)** — bezpieczne 2-trybowe okno dla pojedynczych utworów, całych albumów i audiobooków (*Usuń tylko z biblioteki* z możliwością przywrócenia w Ustawieniach albo *Usuń pliki źródłowe z telefonu*).
 
