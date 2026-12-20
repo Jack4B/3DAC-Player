@@ -53,6 +53,9 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -164,9 +167,20 @@ private val UnifiedSleepPresets = listOf(
  * and sized dynamically via BoxWithConstraints so elements NEVER overflow off-screen
  * on any phone (tested against Realme GT 7T tall displays, gesture nav, and font scaling).
  */
+/** The podcast episode playing now, for podcast-specific player actions. */
+data class PlayerPodcastInfo(
+    val podcastTitle: String,
+    val description: String,
+    val pubDateMs: Long,
+    /** A single YouTube video from a shared link (e.g. a music video): keeps "Tekst". */
+    val isSingleVideo: Boolean
+)
+
 @Composable
 fun UnifiedPlayerScreen(
     state: PlayerUiState,
+    podcastInfo: PlayerPodcastInfo? = null,
+    onOpenPodcast: (() -> Unit)? = null,
     inlineSyncedLyrics: List<LyricLine> = emptyList(),
     liveSpectrum: FloatArray = FloatArray(16),
     radioLibraryMatch: RadioLibraryMatch? = null,
@@ -225,6 +239,8 @@ fun UnifiedPlayerScreen(
     val remotePlayback = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? pl.radiodrive.app.RadioDriveApp)?.remotePlayback
     val remoteState = remotePlayback?.state?.collectAsStateWithLifecycle()?.value
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showEpisodeInfo by remember { mutableStateOf(false) }
+    val isEpisode = isMusic && podcastInfo != null && !podcastInfo.isSingleVideo
     var tapFeedbackLabel by remember { mutableStateOf<String?>(null) }
 
     val activeChapterIdx = if (book != null) {
@@ -667,17 +683,26 @@ fun UnifiedPlayerScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = when {
                                 playbackError != null && !state.isBuffering -> MaterialTheme.colorScheme.error
-                                (isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null) ->
+                                (isEpisode && onOpenPodcast != null) ||
+                                    (isMusic && !isEpisode && podcastInfo == null && onOpenCurrentAlbum != null) ||
+                                    (isBook && onOpenCurrentBookDetail != null) ->
                                     MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             textAlign = TextAlign.Center,
                             maxLines = if (playbackError != null) 3 else 1,
                             overflow = TextOverflow.Ellipsis,
+                            // Music: the album; a podcast episode: its podcast page.
                             modifier = Modifier.clickable(
-                                enabled = (isMusic && onOpenCurrentAlbum != null) || (isBook && onOpenCurrentBookDetail != null)
+                                enabled = (isEpisode && onOpenPodcast != null) ||
+                                    (isMusic && podcastInfo == null && onOpenCurrentAlbum != null) ||
+                                    (isBook && onOpenCurrentBookDetail != null)
                             ) {
-                                if (isMusic) onOpenCurrentAlbum?.invoke() else onOpenCurrentBookDetail?.invoke()
+                                when {
+                                    isEpisode -> onOpenPodcast?.invoke()
+                                    isMusic -> onOpenCurrentAlbum?.invoke()
+                                    else -> onOpenCurrentBookDetail?.invoke()
+                                }
                             }
                         )
 
@@ -764,7 +789,7 @@ fun UnifiedPlayerScreen(
                         }
 
                         // YumaPlayer-style Inline Live Karaoke Strip (auto-synced to track playback)
-                        if (isMusic && inlineSyncedLyrics.isNotEmpty()) {
+                        if (isMusic && !isEpisode && inlineSyncedLyrics.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             val currentLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx)?.text
                                 ?: inlineSyncedLyrics.firstOrNull()?.text.orEmpty()
@@ -1041,6 +1066,77 @@ fun UnifiedPlayerScreen(
                                 )
                             }
 
+                            isEpisode -> {
+                                // Podcast episode: no shuffle, repeat or lyrics; its description and podcast instead.
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Info,
+                                    label = "Opis",
+                                    active = false,
+                                    onClick = { showEpisodeInfo = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Podcasts,
+                                    label = "Podcast",
+                                    active = false,
+                                    onClick = { onOpenPodcast?.invoke() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Equalizer,
+                                    label = "EQ",
+                                    active = state.settings.eqEnabled,
+                                    onClick = onOpenEqualizer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    label = "Kolejka",
+                                    active = false,
+                                    onClick = { showQueueSheet = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.DirectionsCar,
+                                    label = "Auto",
+                                    active = false,
+                                    onClick = onEnterCarMode,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            isMusic && podcastInfo?.isSingleVideo == true -> {
+                                // One YouTube video (e.g. a music video): lyrics make sense, shuffle and repeat do not.
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Lyrics,
+                                    label = "Tekst",
+                                    active = false,
+                                    onClick = onOpenLyrics,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.Equalizer,
+                                    label = "EQ",
+                                    active = state.settings.eqEnabled,
+                                    onClick = onOpenEqualizer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    label = "Kolejka",
+                                    active = false,
+                                    onClick = { showQueueSheet = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PlayerBottomChip(
+                                    icon = Icons.Rounded.DirectionsCar,
+                                    label = "Auto",
+                                    active = false,
+                                    onClick = onEnterCarMode,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
                             isMusic -> {
                                 PlayerBottomChip(
                                     icon = Icons.Rounded.Shuffle,
@@ -1207,6 +1303,15 @@ fun UnifiedPlayerScreen(
                 showSleepSheet = false
             },
             onDismiss = { showSleepSheet = false }
+        )
+    }
+
+    if (showEpisodeInfo && podcastInfo != null) {
+        EpisodeInfoSheet(
+            title = state.liveTitle,
+            info = podcastInfo,
+            onOpenPodcast = onOpenPodcast?.let { open -> { showEpisodeInfo = false; open() } },
+            onDismiss = { showEpisodeInfo = false }
         )
     }
 
@@ -1689,6 +1794,41 @@ private fun RadioTimeshiftRow(
         }
         FilledTonalIconButton(onClick = onSaveSong, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Rounded.SaveAlt, contentDescription = "Zapisz ten utwór do pliku")
+        }
+    }
+}
+
+/** "Opis": the episode's description, from the podcast's feed. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EpisodeInfoSheet(title: String, info: PlayerPodcastInfo, onOpenPodcast: (() -> Unit)?, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            val date = if (info.pubDateMs > 0) {
+                java.text.SimpleDateFormat("d MMMM yyyy", Locale.forLanguageTag("pl-PL")).format(java.util.Date(info.pubDateMs))
+            } else ""
+            Text(
+                listOf(info.podcastTitle, date).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                info.description.ifBlank { "Ten odcinek nie ma opisu." },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (onOpenPodcast != null) {
+                TextButton(onClick = onOpenPodcast) { Text("Wszystkie odcinki podcastu") }
+            }
         }
     }
 }

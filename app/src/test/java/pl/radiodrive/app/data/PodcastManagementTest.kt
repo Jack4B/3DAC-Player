@@ -137,4 +137,18 @@ class PodcastManagementTest {
         assertTrue(YouTubeChannels.isYouTubeFeed("https://www.youtube.com/feeds/videos.xml?playlist_id=PLx"))
         assertEquals("UClhEl4bMD8_escGCCTmRAYg", YouTubeChannels.channelIdOfFeed(channel))
     }
+
+    @Test
+    fun singleVideosAreToldApartFromEpisodes() {
+        val sub = PodcastSubscription(channel, "Kanał Zero")
+        val episode = PodcastCodec.toTrack(sub, ep("a"))
+        val video = PodcastCodec.toTrack(
+            PodcastSubscription(YouTubeChannels.watchUrl("dQw4w9WgXcQ"), "Rick Astley"),
+            PodcastEpisode("dQw4w9WgXcQ", "Rick Astley - Never Gonna Give You Up (Official Video)", YouTubeChannels.audioUrlFor("dQw4w9WgXcQ"))
+        )
+        assertTrue(PodcastCodec.isPodcastTrack(episode))
+        assertFalse(PodcastCodec.isSingleYouTubeVideo(episode))
+        assertTrue(PodcastCodec.isSingleYouTubeVideo(video))
+        assertEquals(channel, PodcastCodec.feedUrlOf(episode))
+    }
 }

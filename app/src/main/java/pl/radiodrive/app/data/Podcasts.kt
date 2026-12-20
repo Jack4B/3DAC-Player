@@ -61,6 +61,16 @@ object PodcastCodec {
 
     fun isPodcastTrack(track: OfflineTrack?): Boolean = track?.folderUriString?.startsWith(FOLDER_PREFIX) == true
 
+    fun feedUrlOf(track: OfflineTrack?): String? =
+        track?.folderUriString?.takeIf { it.startsWith(FOLDER_PREFIX) }?.removePrefix(FOLDER_PREFIX)
+
+    /**
+     * One YouTube video played from a shared link (e.g. a music video): unlike podcast episodes it
+     * may have lyrics. Its "feed" is the video's own page.
+     */
+    fun isSingleYouTubeVideo(track: OfflineTrack?): Boolean =
+        feedUrlOf(track)?.startsWith("https://www.youtube.com/watch") == true
+
     fun toTrack(sub: PodcastSubscription, ep: PodcastEpisode): OfflineTrack = OfflineTrack(
         uriString = ep.audioUrl,
         title = ep.title,

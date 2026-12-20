@@ -464,11 +464,14 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun openLyricsForTrack(track: OfflineTrack, canSeek: Boolean = false) {
         val isCurrentlyPlayingTrack = uiState.value.activeSource == PlaybackSource.OFFLINE &&
             uiState.value.currentTrack?.uriString == track.uriString
-        val (artist, title) = LrcParser.parseArtistAndTitle(track.title, track.artist)
+        val video = if (pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(track)) {
+            pl.radiodrive.app.data.YouTubeTrackImport.fromVideo(track.title, track.artist)
+        } else null
+        val (artist, title) = if (video != null) video.artist to video.title else LrcParser.parseArtistAndTitle(track.title, track.artist)
         launchLyricsFetch(
             artist = artist,
             title = title,
-            album = track.album,
+            album = if (video != null) "" else track.album,
             durationMs = track.durationMs,
             canSeek = canSeek || isCurrentlyPlayingTrack,
             localTrackUri = track.uriString
@@ -704,17 +707,25 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         var inlineFetchJob: Job? = null
         viewModelScope.launch {
             PlaybackEngineBridge.snapshot.collect { snap ->
-                if (snap.activeSource == PlaybackSource.OFFLINE && snap.currentTrack != null) {
+                // Podcast episodes have no song lyrics; a single YouTube video (music video) may.
+                val wantsLyrics = snap.currentTrack != null &&
+                    (!pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(snap.currentTrack) ||
+                        pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(snap.currentTrack))
+                if (snap.activeSource == PlaybackSource.OFFLINE && snap.currentTrack != null && wantsLyrics) {
                     val track = snap.currentTrack
                     if (track.uriString != lastAutoLyricsTrackUri) {
                         lastAutoLyricsTrackUri = track.uriString
                         _inlineSyncedLyrics.value = emptyList()
                         inlineFetchJob?.cancel()
+                        // "Artist - Song (Official Video)" -> artist and song, as LRCLIB knows them
+                        val song = if (pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(track)) {
+                            pl.radiodrive.app.data.YouTubeTrackImport.fromVideo(track.title, track.artist)
+                        } else null
                         inlineFetchJob = launch {
                             val res = lyricsRepository.fetchLyrics(
-                                rawTitle = track.title,
-                                rawArtist = track.artist,
-                                albumName = track.album,
+                                rawTitle = song?.title ?: track.title,
+                                rawArtist = song?.artist ?: track.artist,
+                                albumName = if (song != null) "" else track.album,
                                 durationMs = track.durationMs,
                                 localTrackUri = track.uriString
                             )
@@ -1613,6 +1624,15 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
         }
+    }
+
+    /** The episode now playing, with its podcast, when the current track is one (for the player). */
+    fun podcastEpisodeFor(track: OfflineTrack?): Pair<pl.radiodrive.app.data.PodcastSubscription, pl.radiodrive.app.data.PodcastEpisode?>? {
+        val feedUrl = pl.radiodrive.app.data.PodcastCodec.feedUrlOf(track) ?: return null
+        val feed = _podcastLibrary.value.feeds[feedUrl] ?: _podcastBrowse.value.feed?.takeIf { it.subscription.feedUrl == feedUrl }
+        val sub = podcasts.value.firstOrNull { it.feedUrl == feedUrl } ?: feed?.subscription
+            ?: pl.radiodrive.app.data.PodcastSubscription(feedUrl, track?.artist.orEmpty())
+        return sub to feed?.episodes?.firstOrNull { it.audioUrl == track?.uriString }
     }
 
     fun openPodcast(sub: pl.radiodrive.app.data.PodcastSubscription, subscribeOnSuccess: Boolean = false) {

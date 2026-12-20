@@ -363,6 +363,7 @@ class MainActivity : ComponentActivity() {
             var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
             // ---- Podcasts: "Zarządzaj", OPML, YouTube subscriptions from Takeout ----
             var showPodcastManage by rememberSaveable { mutableStateOf(false) }
+            val podcastLibraryForPlayer by viewModel.podcastLibrary.collectAsStateWithLifecycle()
             var showYouTubeSubs by rememberSaveable { mutableStateOf(false) }
             val podcastRemoval by viewModel.podcastRemoval.collectAsStateWithLifecycle()
             val youTubeSubsState by viewModel.youTubeSubs.collectAsStateWithLifecycle()
@@ -920,8 +921,29 @@ class MainActivity : ComponentActivity() {
                         exit = if (twoPane) slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180))
                         else slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180))
                     ) {
+                        // A podcast episode gets "Opis" and "Podcast" instead of album, lyrics and shuffle.
+                        val playingTrack = state.currentTrack.takeIf { state.activeSource == PlaybackSource.OFFLINE }
+                        val playingEpisode = remember(playingTrack?.uriString, podcastLibraryForPlayer.feeds) {
+                            viewModel.podcastEpisodeFor(playingTrack)
+                        }
                         UnifiedPlayerScreen(
                             state = state,
+                            podcastInfo = playingEpisode?.let { (sub, ep) ->
+                                pl.radiodrive.app.ui.screens.PlayerPodcastInfo(
+                                    podcastTitle = sub.title,
+                                    description = ep?.description.orEmpty(),
+                                    pubDateMs = ep?.pubDateMs ?: playingTrack?.lastModified ?: 0L,
+                                    isSingleVideo = pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack)
+                                )
+                            },
+                            // a single shared video has no podcast page to open
+                            onOpenPodcast = playingEpisode?.takeUnless { pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack) }?.let { (sub, _) ->
+                                {
+                                    isPlayerExpanded = false
+                                    podcastTabRequest++
+                                    viewModel.openPodcast(sub)
+                                }
+                            },
                             inlineSyncedLyrics = inlineSyncedLyrics,
                             liveSpectrum = liveSpectrum,
                             radioLibraryMatch = activeRadioLibraryMatch,
