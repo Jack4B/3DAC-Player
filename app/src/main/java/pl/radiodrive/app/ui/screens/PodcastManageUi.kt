@@ -86,6 +86,7 @@ fun PodcastManageSheet(
     subscriptions: List<PodcastSubscription>,
     library: PodcastLibraryState,
     progress: Map<String, Long>,
+    extras: pl.radiodrive.app.data.ExtrasSettings,
     sortMode: String,
     removal: PodcastRemoval?,
     actions: PodcastManageActions,
@@ -101,7 +102,8 @@ fun PodcastManageSheet(
 
     val inactive = subscriptions.filter { PodcastLibrary.isInactive(library.feeds[it.feedUrl], nowMs) }
     val broken = subscriptions.filter { it.feedUrl in library.failed }
-    val ordered = PodcastLibrary.sorted(subscriptions, sortMode, library.feeds, progress, nowMs)
+    val newCountOf: (String) -> Int = { url -> pl.radiodrive.app.data.PodcastInbox.count(library.feeds[url], extras, progress, nowMs) }
+    val ordered = PodcastLibrary.sorted(subscriptions, sortMode, library.feeds, progress, nowMs, newCountOf)
     val shown = when (filter) {
         ManageFilter.ALL -> ordered
         ManageFilter.INACTIVE -> ordered.filter { s -> inactive.any { it.feedUrl == s.feedUrl } }
@@ -197,7 +199,7 @@ fun PodcastManageSheet(
                     ManageRow(
                         sub = sub,
                         feed = library.feeds[sub.feedUrl],
-                        progress = progress,
+                        newCount = newCountOf(sub.feedUrl),
                         nowMs = nowMs,
                         sizeBytes = sizes[sub.feedUrl] ?: 0L,
                         inactive = inactive.any { it.feedUrl == sub.feedUrl },
@@ -282,7 +284,7 @@ internal fun UndoBar(removal: PodcastRemoval, onUndo: () -> Unit, modifier: Modi
 private fun ManageRow(
     sub: PodcastSubscription,
     feed: PodcastFeed?,
-    progress: Map<String, Long>,
+    newCount: Int,
     nowMs: Long,
     sizeBytes: Long,
     inactive: Boolean,
@@ -297,7 +299,6 @@ private fun ManageRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val latest = PodcastLibrary.latestPubDate(feed)
-    val newCount = PodcastLibrary.newCount(feed, progress, nowMs)
     val details = buildList {
         add(if (YouTubeChannels.isYouTubeFeed(sub.feedUrl)) "YouTube" else "RSS")
         if (feed != null) add("${feed.episodes.size} odc.")

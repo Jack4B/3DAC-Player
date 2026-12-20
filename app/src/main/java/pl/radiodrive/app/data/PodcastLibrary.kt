@@ -115,12 +115,13 @@ object PodcastLibrary {
         mode: String,
         feeds: Map<String, PodcastFeed>,
         progress: Map<String, Long>,
-        nowMs: Long
+        nowMs: Long,
+        newCountOf: (String) -> Int = { newCount(feeds[it], progress, nowMs) }
     ): List<PodcastSubscription> = when (mode) {
         SORT_TITLE -> subs.sortedBy { LibrarySearchKey.of(it.title) }
         SORT_LATEST -> subs.sortedByDescending { latestPubDate(feeds[it.feedUrl]) }
         SORT_NEW -> subs.sortedWith(
-            compareByDescending<PodcastSubscription> { newCount(feeds[it.feedUrl], progress, nowMs) }
+            compareByDescending<PodcastSubscription> { newCountOf(it.feedUrl) }
                 .thenByDescending { latestPubDate(feeds[it.feedUrl]) }
         )
         else -> subs

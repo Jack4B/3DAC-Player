@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import pl.radiodrive.app.data.PodcastInbox
 import pl.radiodrive.app.data.YouTubeChannelRow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.PaddingValues
@@ -115,7 +117,17 @@ data class PodcastBrowseState(
     /** Public oEmbed metadata when the user pasted or shared a YouTube video/channel link. */
     val youtubeMeta: YouTubeLinkMeta? = null,
     /** Best matching episode index inside [feed] for the resolved YouTube video, if any. */
-    val youtubeMatchedEpisodeIndex: Int? = null
+    val youtubeMatchedEpisodeIndex: Int? = null,
+    /** The "Nowe odcinki" page is open. */
+    val inboxOpen: Boolean = false,
+    /** Episodes newer than this came after the previous visit of that page. */
+    val inboxDividerMs: Long = 0L,
+    /** "W trakcie" instead of "Nowe". */
+    val inboxInProgress: Boolean = false,
+    /** Grouped by podcast instead of by date. */
+    val inboxByPodcast: Boolean = false,
+    /** Only this podcast's episodes (feed url), or all. */
+    val inboxFilter: String? = null
 )
 
 class PodcastActions(
@@ -150,7 +162,18 @@ class PodcastActions(
     val undoRemoval: () -> Unit = {},
     /** New YouTube subscriptions found by the weekly check: review / hide the banner. */
     val reviewNewYouTube: () -> Unit = {},
-    val dismissNewYouTube: () -> Unit = {}
+    val dismissNewYouTube: () -> Unit = {},
+    // "Nowe odcinki" inbox
+    val openInbox: () -> Unit = {},
+    val closeInbox: () -> Unit = {},
+    val setInboxView: (inProgress: Boolean, byPodcast: Boolean) -> Unit = { _, _ -> },
+    val setInboxFilter: (String?) -> Unit = {},
+    val markPlayedMany: (List<String>) -> Unit = {},
+    val dismissMany: (List<String>) -> Unit = {},
+    val queueMany: (List<FeedEpisode>) -> Unit = {},
+    val download: (String) -> Unit = {},
+    val setAutoHideDays: (Int) -> Unit = {},
+    val setDigest: (Boolean) -> Unit = {}
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -169,12 +192,14 @@ class PodcastTabModel(
     val ytNewChannels: List<YouTubeChannelRow> = emptyList()
 ) {
     val nowMs: Long = System.currentTimeMillis()
-    val newTotal: Int get() = subscriptions.sumOf { PodcastLibrary.newCount(library.feeds[it.feedUrl], progress, nowMs) }
-    /** The tab shows a sub-page (podcast or directory) that system Back should close. */
-    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0
+    /** The "Nowe" inbox: everything not yet played, started, skipped or queued. */
+    val inbox: List<FeedEpisode> by lazy { PodcastInbox.episodes(subscriptions, library.feeds, extras, progress, nowMs) }
+    val inProgress: List<FeedEpisode> by lazy { PodcastInbox.inProgress(subscriptions, library.feeds, progress) }
+    val newTotal: Int get() = inbox.size
+    fun newCountOf(feedUrl: String): Int = inbox.count { it.subscription.feedUrl == feedUrl }
+    /** The tab shows a sub-page (podcast, directory, new episodes) that system Back should close. */
+    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || browse.inboxOpen
 }
-
-private const val NEW_EPISODES_SHOWN = 12
 
 /** The Podcasts tab, as items of the main screen's list (one scroll for the whole tab). */
 internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns: Int) {
@@ -193,6 +218,7 @@ internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns:
             }
         }
         browse.directoryIndex >= 0 -> directoryItems(model)
+        browse.inboxOpen -> inboxItems(model)
         else -> overviewItems(model, gridColumns.coerceIn(2, 4))
     }
 }
@@ -203,7 +229,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     val browse = model.browse
     val actions = model.actions
     // The custom order is the stored one; other modes are chosen in "Zarządzaj".
-    val subs = PodcastLibrary.sorted(model.subscriptions, model.extras.podcastSort, model.library.feeds, model.progress, model.nowMs)
+    val subs = PodcastLibrary.sorted(model.subscriptions, model.extras.podcastSort, model.library.feeds, model.progress, model.nowMs, model::newCountOf)
     model.removal?.let { removal -> item(key = "pod_undo") { UndoBar(removal, actions.undoRemoval) } }
     if (model.ytNewChannels.isNotEmpty()) {
         item(key = "pod_yt_new") { NewYouTubeChannelsBanner(model.ytNewChannels, actions.reviewNewYouTube, actions.dismissNewYouTube) }
@@ -253,10 +279,11 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         return
     }
 
-    val latest = PodcastLibrary.latestEpisodes(subs, model.library.feeds, model.progress, model.nowMs, NEW_EPISODES_SHOWN)
+    // A short preview (a few per podcast); everything is on the "Nowe odcinki" page.
+    val latest = PodcastInbox.preview(model.inbox)
     item(key = "pod_new_h") {
         SectionHeader(
-            "Nowe odcinki",
+            if (model.inbox.isEmpty()) "Nowe odcinki" else "Nowe odcinki (${model.inbox.size})",
             actionLabel = if (model.library.refreshing) null else "Odśwież",
             onAction = actions.refreshLibrary,
             busy = model.library.refreshing
@@ -277,13 +304,27 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         NewEpisodeRow(
             item = fe,
             stored = model.progress[fe.episode.audioUrl],
-            isNew = PodcastLibrary.isNew(fe.episode, model.progress, model.nowMs),
+            isNew = true,
             queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
             onPlay = { actions.play(fe.feed, fe.index) },
             onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
         )
     }
 
+    if (model.inbox.isNotEmpty() || model.inProgress.isNotEmpty()) {
+        item(key = "pod_new_all") {
+            FilledTonalButton(onClick = actions.openInbox, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    when {
+                        model.inbox.size > latest.size -> "Wszystkie nowe (${model.inbox.size})"
+                        model.inProgress.isNotEmpty() -> "Nowe i w trakcie"
+                        else -> "Wszystkie nowe"
+                    }
+                )
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+            }
+        }
+    }
     item(key = "pod_subs_h") { SectionHeader("Twoje podcasty (${subs.size})", actionLabel = "Zarządzaj", onAction = actions.openManage) }
     val rows = subs.chunked(columns)
     items(rows.size, key = { "subs_row_${it}_" + rows[it].first().feedUrl }) { r ->
@@ -291,7 +332,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             rows[r].forEach { sub ->
                 PodcastCoverTile(
                     sub = sub,
-                    newCount = PodcastLibrary.newCount(model.library.feeds[sub.feedUrl], model.progress, model.nowMs),
+                    newCount = model.newCountOf(sub.feedUrl),
                     episodeCount = model.library.feeds[sub.feedUrl]?.episodes?.size ?: 0,
                     onOpen = { actions.open(sub) },
                     modifier = Modifier.weight(1f)
@@ -676,7 +717,7 @@ private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podca
             sub = sub,
             feed = feed,
             subscribed = subscribed,
-            newCount = PodcastLibrary.newCount(feed, model.progress, model.nowMs),
+            newCount = model.newCountOf(feed.subscription.feedUrl),
             progress = model.progress,
             actions = actions
         )
@@ -870,6 +911,14 @@ internal fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
                 checked = extras.podcastNotify,
                 onChange = actions.setNotify
             )
+            if (extras.podcastNotify) {
+                SwitchRow(
+                    title = "Jedno podsumowanie dziennie",
+                    subtitle = "Zamiast osobnego powiadomienia dla każdego podcastu, np. „12 nowych odcinków w 5 podcastach”.",
+                    checked = extras.podcastDigest,
+                    onChange = actions.setDigest
+                )
+            }
             SwitchRow(
                 title = "Pobieraj nowe odcinki przez Wi‑Fi",
                 subtitle = "Grają bez internetu, także w Android Auto. Wysłuchane są usuwane.",

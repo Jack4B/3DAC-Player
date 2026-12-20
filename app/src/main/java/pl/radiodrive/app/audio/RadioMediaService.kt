@@ -3162,6 +3162,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     mediaItems.node(NODE_ALBUMS, "Albumy", gridChildren = true),
                     mediaItems.node(NODE_PLAYLISTS, "Playlisty (${cachedPlaylists.size})"),
                     mediaItems.node(NODE_PODCASTS, "Podcasty (${cachedPodcasts.size})", gridChildren = true),
+                    mediaItems.node(NODE_NEW_EPISODES, "Nowe odcinki"),
                     mediaItems.node(NODE_LISTEN_QUEUE, "Do posłuchania (${listenQueue().size})"),
                     mediaItems.node(NODE_ARTISTS, "Artyści"),
                     mediaItems.node(NODE_FOLDERS, "Foldery"),
@@ -3226,6 +3227,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 parentId == NODE_LISTEN_QUEUE -> listenQueue().mapIndexed { idx, q ->
                     mediaItems.podcastEpisode(pl.radiodrive.app.data.PodcastFeed(q.subscription, listOf(q.episode)), 0, q.episode, cachedPodcastProgress[q.audioUrl])
                         .buildUpon().setMediaId("podqueue:$idx").build()
+                }
+                // The same "Nowe" inbox as in the app, newest first.
+                parentId == NODE_NEW_EPISODES -> {
+                    val feeds = cachedPodcasts.mapNotNull { sub -> podcastFeedFor(sub.feedUrl)?.let { sub.feedUrl to it } }.toMap()
+                    pl.radiodrive.app.data.PodcastInbox.episodes(cachedPodcasts, feeds, currentExtras, cachedPodcastProgress, System.currentTimeMillis())
+                        .take(50)
+                        .map { fe -> mediaItems.podcastEpisode(fe.feed, fe.index, fe.episode, cachedPodcastProgress[fe.episode.audioUrl]) }
                 }
                 parentId == NODE_PODCASTS -> cachedPodcasts.map { sub ->
                     mediaItems.node("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
@@ -3476,6 +3484,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         private const val NODE_PLAYLISTS = "radiodrive_playlists"
         private const val NODE_PODCASTS = "radiodrive_podcasts"
         private const val NODE_LISTEN_QUEUE = "radiodrive_listen_queue"
+        private const val NODE_NEW_EPISODES = "radiodrive_new_episodes"
         private const val NODE_BOOKMARKS = "radiodrive_bookmarks"
         private const val ALARM_CHANNEL_ID = "alarm"
         private const val ALARM_NOTIFICATION_ID = 4107

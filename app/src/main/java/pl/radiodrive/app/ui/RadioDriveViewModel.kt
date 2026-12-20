@@ -787,6 +787,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         observeAudiobookFolders()
         observeBridgeAudiobooks()
         observeAutoInlineLyrics()
+        observePodcastStartDates()
     }
 
     private fun observeAutoInlineLyrics() {
@@ -2385,6 +2386,125 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             showFeedback(if (queued) "Usunięto z listy „Do posłuchania”." else "Dodano do listy „Do posłuchania”.")
             if (!queued && extras.value.podcastAutoDownload) quietly { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
         }
+    }
+
+    // ---------- "Nowe" inbox ----------
+
+    /** Every subscription, however it was added (search, OPML, YouTube), gets the date its "new" starts from. */
+    private fun observePodcastStartDates() {
+        viewModelScope.launch {
+            prefs.podcastsFlow.collect { subs ->
+                val now = System.currentTimeMillis()
+                val current = prefs.extrasFlow.first()
+                if (pl.radiodrive.app.data.PodcastInbox.withStartDates(current, subs, now) !== current) {
+                    prefs.updateExtras { pl.radiodrive.app.data.PodcastInbox.withStartDates(it, subs, now) }
+                }
+            }
+        }
+    }
+
+    fun openPodcastInbox() {
+        val lastVisit = extras.value.podcastLastVisitMs
+        _podcastBrowse.update { it.copy(inboxOpen = true, inboxDividerMs = lastVisit) }
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastLastVisitMs = System.currentTimeMillis()) } }
+    }
+
+    fun closePodcastInbox() = _podcastBrowse.update { it.copy(inboxOpen = false, inboxFilter = null) }
+
+    fun setPodcastInboxView(inProgress: Boolean, byPodcast: Boolean) =
+        _podcastBrowse.update { it.copy(inboxInProgress = inProgress, inboxByPodcast = byPodcast) }
+
+    fun setPodcastInboxFilter(feedUrl: String?) = _podcastBrowse.update { it.copy(inboxFilter = feedUrl) }
+
+    private val _podcastUndo = MutableStateFlow<String?>(null)
+    /** Label of the inbox action that "Cofnij" can still take back. */
+    val podcastUndo: StateFlow<String?> = _podcastUndo.asStateFlow()
+    private var podcastUndoAction: (suspend () -> Unit)? = null
+    private var podcastUndoJob: Job? = null
+
+    private fun offerPodcastUndo(label: String, undo: suspend () -> Unit) {
+        podcastUndoJob?.cancel()
+        podcastUndoAction = undo
+        _podcastUndo.value = label
+        podcastUndoJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(UNDO_WINDOW_MS)
+            _podcastUndo.value = null
+            podcastUndoAction = null
+        }
+    }
+
+    fun undoPodcastAction() {
+        val action = podcastUndoAction ?: return
+        podcastUndoJob?.cancel()
+        podcastUndoAction = null
+        _podcastUndo.value = null
+        viewModelScope.launch { action() }
+    }
+
+    private fun countLabel(n: Int, one: String, few: String, many: String): String = when {
+        n == 1 -> "1 $one"
+        n % 10 in 2..4 && n % 100 !in 12..14 -> "$n $few"
+        else -> "$n $many"
+    }
+
+    /** Marks episodes played (inbox swipe or "all"); "Cofnij" restores their old positions. */
+    fun markPodcastEpisodesPlayed(audioUrls: List<String>) {
+        if (audioUrls.isEmpty()) return
+        val before = podcastProgress.value.filterKeys { it in audioUrls }
+        viewModelScope.launch {
+            prefs.setPodcastProgressAll(audioUrls.associateWith { pl.radiodrive.app.data.PodcastCodec.FINISHED })
+            offerPodcastUndo("Wysłuchane: ${countLabel(audioUrls.size, "odcinek", "odcinki", "odcinków")}") {
+                prefs.removePodcastProgress(audioUrls.filterNot { it in before })
+                prefs.setPodcastProgressAll(before)
+            }
+        }
+    }
+
+    /** "Pomiń": out of the inbox without marking anything played. */
+    fun dismissPodcastEpisodes(audioUrls: List<String>) {
+        if (audioUrls.isEmpty()) return
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(podcastDismissed = pl.radiodrive.app.data.PodcastInbox.dismiss(it.podcastDismissed, audioUrls)) }
+            offerPodcastUndo("Pominięte: ${countLabel(audioUrls.size, "odcinek", "odcinki", "odcinków")}") {
+                prefs.updateExtras { it.copy(podcastDismissed = it.podcastDismissed.filterNot { u -> u in audioUrls }) }
+            }
+        }
+    }
+
+    /** Adds episodes to "Do posłuchania" (swipe or "all"); "Cofnij" takes them off again. */
+    fun queuePodcastEpisodes(items: List<pl.radiodrive.app.data.FeedEpisode>) {
+        if (items.isEmpty()) return
+        val urls = items.map { it.episode.audioUrl }
+        viewModelScope.launch {
+            prefs.updateExtras { e ->
+                e.copy(podcastQueue = items.fold(e.podcastQueue) { q, fe -> pl.radiodrive.app.data.PodcastQueue.add(q, pl.radiodrive.app.data.QueuedEpisode(fe.subscription, fe.episode)) })
+            }
+            offerPodcastUndo("Do posłuchania: ${countLabel(urls.size, "odcinek", "odcinki", "odcinków")}") {
+                prefs.updateExtras { e -> e.copy(podcastQueue = e.podcastQueue.filterNot { it.audioUrl in urls }) }
+            }
+            if (extras.value.podcastAutoDownload) quietly { pl.radiodrive.app.work.PodcastWorker.runSoon(app) }
+        }
+    }
+
+    fun downloadPodcastEpisode(audioUrl: String) {
+        if (!pl.radiodrive.app.data.PodcastCodec.isHttpUrl(audioUrl)) {
+            showFeedback("Odcinków z YouTube nie da się pobrać – grają tylko na żywo.")
+            return
+        }
+        showFeedback("Pobieram odcinek…")
+        app.applicationScope.launch {
+            val ok = runCatching { pl.radiodrive.app.data.PodcastStore.download(app, audioUrl) }.getOrDefault(false)
+            showFeedback(if (ok) "Odcinek pobrany – zagra bez internetu." else "Nie udało się pobrać odcinka.")
+        }
+    }
+
+    fun setPodcastAutoHideDays(days: Int) {
+        if (days !in pl.radiodrive.app.data.PodcastInbox.AUTO_HIDE_CHOICES) return
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastAutoHideDays = days) } }
+    }
+
+    fun setPodcastDigest(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastDigest = enabled) } }
     }
 
     fun movePodcastQueue(audioUrl: String, delta: Int) {

@@ -29,6 +29,16 @@ object PodcastAutomation {
     fun notificationTitle(podcastTitle: String, newCount: Int): String =
         if (newCount == 1) "Nowy odcinek: $podcastTitle" else "$podcastTitle: $newCount nowe odcinki"
 
+    /** "12 nowych odcinków w 5 podcastach" (Polish plural forms). */
+    fun digestTitle(episodes: Int, podcasts: Int): String {
+        val eps = when {
+            episodes == 1 -> "1 nowy odcinek"
+            episodes % 10 in 2..4 && episodes % 100 !in 12..14 -> "$episodes nowe odcinki"
+            else -> "$episodes nowych odcinków"
+        }
+        return if (podcasts == 1) "$eps w 1 podcaście" else "$eps w $podcasts podcastach"
+    }
+
     fun notificationText(newEpisodes: List<PodcastEpisode>): String =
         newEpisodes.take(3).joinToString("\n") { it.title } +
             if (newEpisodes.size > 3) "\n…i ${newEpisodes.size - 3} więcej" else ""

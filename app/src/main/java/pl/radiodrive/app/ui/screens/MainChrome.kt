@@ -341,7 +341,9 @@ internal fun RightSideNavRail(
     hazeState: HazeState,
     onSelectTab: (MainTab) -> Unit,
     onEnterCarMode: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    /** Counters on tab icons (e.g. new podcast episodes). */
+    badges: Map<MainTab, Int> = emptyMap()
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
@@ -420,13 +422,15 @@ internal fun RightSideNavRail(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null, // the visible label below already names the tab
-                                tint = if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            BadgedTabIcon(badges[tab] ?: 0) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null, // the visible label below already names the tab
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Text(
                                 text = tab.labelPl,
                                 style = MaterialTheme.typography.labelSmall,
@@ -482,7 +486,9 @@ internal fun RadioDriveBottomNavBar(
     tabOrder: List<MainTab>,
     selectedTab: MainTab,
     hazeState: HazeState,
-    onSelectTab: (MainTab) -> Unit
+    onSelectTab: (MainTab) -> Unit,
+    /** Counters on tab icons (e.g. new podcast episodes). */
+    badges: Map<MainTab, Int> = emptyMap()
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
@@ -528,13 +534,15 @@ internal fun RadioDriveBottomNavBar(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.padding(vertical = 6.dp)
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null, // the visible label below already names the tab
-                            tint = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        BadgedTabIcon(badges[tab] ?: 0) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null, // the visible label below already names the tab
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                         Text(
                             text = tab.labelPl,
                             // five tabs on a 360 dp phone leave ~68 dp each: "Audiobooki" needs the smaller label
@@ -654,5 +662,17 @@ internal fun CleanAppTopBar(
                 }
             }
         }
+    }
+}
+
+/** A tab icon with a count bubble when there is something new (e.g. podcast episodes). */
+@Composable
+private fun BadgedTabIcon(count: Int, icon: @Composable () -> Unit) {
+    if (count <= 0) {
+        icon()
+    } else {
+        androidx.compose.material3.BadgedBox(
+            badge = { androidx.compose.material3.Badge { Text(if (count > 99) "99+" else "$count") } }
+        ) { icon() }
     }
 }

@@ -37,6 +37,10 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val seenUpdates = mutableMapOf<String, Long>()
         val keep = mutableListOf<String>()
         var notificationId = NOTIFICATION_BASE
+        val now = System.currentTimeMillis()
+        // Daily summary: everything published since the previous summary, once a day at most.
+        val digestDue = extras.podcastDigest && now - extras.podcastLastDigestMs >= DIGEST_INTERVAL_MS
+        val digest = mutableListOf<Pair<String, Int>>()
 
         for (sub in subs) {
             if (isStopped) break
@@ -48,7 +52,12 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val lastSeen = extras.podcastLastSeenMs[sub.feedUrl]
             val fresh = PodcastAutomation.newEpisodes(feed.episodes, lastSeen)
             seenUpdates[sub.feedUrl] = PodcastAutomation.newestPubDate(feed.episodes, lastSeen ?: System.currentTimeMillis())
-            if (fresh.isNotEmpty() && extras.podcastNotify && podPrefs.notify) {
+            if (digestDue && extras.podcastNotify && podPrefs.notify) {
+                val since = maxOf(extras.podcastLastDigestMs, lastSeen ?: now, extras.podcastSubscribedAt[sub.feedUrl] ?: 0L)
+                val count = feed.episodes.count { it.pubDateMs in (since + 1)..now }
+                if (count > 0) digest += sub.title to count
+            }
+            if (!extras.podcastDigest && fresh.isNotEmpty() && extras.podcastNotify && podPrefs.notify) {
                 MaintenanceWorker.notify(
                     app,
                     notificationId++,
@@ -72,6 +81,20 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             keep += queued.map { it.audioUrl }
             if (unmetered) queued.forEach { q -> if (!isStopped) quietly { PodcastStore.download(app, q.audioUrl) } }
         }
+        if (digestDue && !isStopped) {
+            if (digest.isNotEmpty()) {
+                val total = digest.sumOf { it.second }
+                MaintenanceWorker.notify(
+                    app,
+                    NOTIFICATION_BASE,
+                    PodcastAutomation.digestTitle(total, digest.size),
+                    digest.sortedByDescending { it.second }.joinToString(", ") { (title, n) -> "$title ($n)" },
+                    channelId = CHANNEL_ID,
+                    channelName = "Nowe odcinki podcastów"
+                )
+            }
+            prefs.updateExtras { it.copy(podcastLastDigestMs = now) }
+        }
         if (!isStopped) {
             // Finished or unsubscribed episodes (or the feature switched off) free their space.
             PodcastStore.prune(app, keep)
@@ -93,6 +116,8 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val NOW_WORK_NAME = "podcasts_now"
         const val CHANNEL_ID = "podcast_episodes"
         private const val NOTIFICATION_BASE = 5400
+        /** A little under a day, so a run every 6 hours keeps the summary at about the same time. */
+        private const val DIGEST_INTERVAL_MS = 20L * 60 * 60 * 1000
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 

@@ -176,7 +176,10 @@ fun MainScreen(
     recentPlays: List<pl.radiodrive.app.data.RecentPlay> = emptyList(),
     onResumeRecent: (pl.radiodrive.app.data.RecentPlay) -> Unit = {},
     onRemoveRecent: (String) -> Unit = {},
-    onClearRecent: () -> Unit = {}
+    onClearRecent: () -> Unit = {},
+    /** An action that "Cofnij" can take back (shown in the snackbar). */
+    undoLabel: String? = null,
+    onUndo: () -> Unit = {}
 ) {
     val tabOrder = state.settings.tabOrder.ifEmpty { MainTab.defaultOrder }
     val resolvedStartupTab = remember(state.settings.startupTab, tabOrder) {
@@ -237,17 +240,24 @@ fun MainScreen(
             selectedTab = MainTab.PODCASTS
         }
     }
-    // The Podcasts tab loads the cached episode lists (and refreshes stale ones) when shown.
+    // Episode lists load from the phone's cache at start (so the tab's counter is right at once)
+    // and again when the tab is shown; stale ones are refreshed from the network.
     LaunchedEffect(selectedTab == MainTab.PODCASTS, podcastTab?.subscriptions?.size) {
-        if (selectedTab == MainTab.PODCASTS) podcastTab?.actions?.loadLibrary?.invoke()
+        if (selectedTab == MainTab.PODCASTS || podcastTab?.subscriptions?.isNotEmpty() == true) podcastTab?.actions?.loadLibrary?.invoke()
     }
     // Opening a podcast or the directory starts at the top of the page.
-    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex) {
+    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex, podcastTab?.browse?.inboxOpen) {
         if (selectedTab == MainTab.PODCASTS) tabListStates.getValue(MainTab.PODCASTS).scrollToItem(0)
     }
     androidx.activity.compose.BackHandler(enabled = selectedTab == MainTab.PODCASTS && podcastTab?.hasSubPage == true) {
         val pt = podcastTab ?: return@BackHandler
-        if (pt.browse.feed != null || pt.browse.loadingFeed) pt.actions.closeFeed() else pt.actions.closeDirectory()
+        when {
+            pt.browse.feed != null || pt.browse.loadingFeed -> pt.actions.closeFeed()
+            pt.browse.directoryIndex >= 0 -> pt.actions.closeDirectory()
+            // a podcast's filter on the "Nowe odcinki" page first, then the page itself
+            pt.browse.inboxFilter != null -> pt.actions.setInboxFilter(null)
+            else -> pt.actions.closeInbox()
+        }
     }
     LaunchedEffect(state.settings.defaultMusicCategory) {
         offlineCategory = state.settings.defaultMusicCategory
@@ -261,6 +271,7 @@ fun MainScreen(
             // Re-tapping Podcasts inside a podcast or the directory goes back to the overview.
             podcastTab.actions.closeFeed()
             podcastTab.actions.closeDirectory()
+            podcastTab.actions.closeInbox()
         } else if (tab == selectedTab) {
             // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)
             scope.launch { tabListStates.getValue(tab).animateScrollToItem(0) }
@@ -275,6 +286,18 @@ fun MainScreen(
             snackbarHostState.showSnackbar(feedbackMessage)
             onConsumeFeedback()
         }
+    }
+    // Podcast inbox actions ("Wysłuchane: 3 odcinki") can be taken back from the snackbar.
+    LaunchedEffect(undoLabel, state.isCarMode) {
+        val label = undoLabel
+        if (!label.isNullOrBlank() && !state.isCarMode) {
+            val result = snackbarHostState.showSnackbar(label, actionLabel = "Cofnij", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) onUndo()
+        }
+    }
+    val tabBadges = remember(podcastTab?.newTotal) {
+        val n = podcastTab?.newTotal ?: 0
+        if (n > 0) mapOf(MainTab.PODCASTS to n) else emptyMap()
     }
 
     val allOfflineTracks = remember(state.offlineFolders) {
@@ -1688,7 +1711,8 @@ fun MainScreen(
                         tabOrder = tabOrder,
                         selectedTab = selectedTab,
                         hazeState = hazeState,
-                        onSelectTab = selectTab
+                        onSelectTab = selectTab,
+                        badges = tabBadges
                     )
                 }
             }
@@ -1709,7 +1733,8 @@ fun MainScreen(
                     hazeState = hazeState,
                     onSelectTab = selectTab,
                     onEnterCarMode = onEnterCarMode,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    badges = tabBadges
                 )
             }
         } else {

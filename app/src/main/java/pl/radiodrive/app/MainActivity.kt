@@ -366,6 +366,7 @@ class MainActivity : ComponentActivity() {
             val podcastLibraryForPlayer by viewModel.podcastLibrary.collectAsStateWithLifecycle()
             val youTubeCatalog by viewModel.youTubeCatalog.collectAsStateWithLifecycle()
             val recentPlays by viewModel.recentPlays.collectAsStateWithLifecycle()
+            val podcastUndo by viewModel.podcastUndo.collectAsStateWithLifecycle()
             var showYouTubeSubs by rememberSaveable { mutableStateOf(false) }
             val podcastRemoval by viewModel.podcastRemoval.collectAsStateWithLifecycle()
             val youTubeSubsState by viewModel.youTubeSubs.collectAsStateWithLifecycle()
@@ -745,7 +746,17 @@ class MainActivity : ComponentActivity() {
                                 viewModel.reviewNewYouTubeChannels()
                                 showYouTubeSubs = true
                             },
-                            dismissNewYouTube = viewModel::dismissNewYouTubeChannels
+                            dismissNewYouTube = viewModel::dismissNewYouTubeChannels,
+                            openInbox = viewModel::openPodcastInbox,
+                            closeInbox = viewModel::closePodcastInbox,
+                            setInboxView = viewModel::setPodcastInboxView,
+                            setInboxFilter = viewModel::setPodcastInboxFilter,
+                            markPlayedMany = viewModel::markPodcastEpisodesPlayed,
+                            dismissMany = viewModel::dismissPodcastEpisodes,
+                            queueMany = viewModel::queuePodcastEpisodes,
+                            download = viewModel::downloadPodcastEpisode,
+                            setAutoHideDays = viewModel::setPodcastAutoHideDays,
+                            setDigest = viewModel::setPodcastDigest
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
@@ -787,6 +798,7 @@ class MainActivity : ComponentActivity() {
                             subscriptions = podcastSubs,
                             library = podcastLibrary,
                             progress = podcastProgress,
+                            extras = extrasState,
                             sortMode = extrasState.podcastSort,
                             removal = podcastRemoval,
                             actions = manageActions,
@@ -823,6 +835,8 @@ class MainActivity : ComponentActivity() {
                         onResumeRecent = viewModel::resumeRecent,
                         onRemoveRecent = viewModel::removeRecent,
                         onClearRecent = viewModel::clearRecent,
+                        undoLabel = podcastUndo,
+                        onUndo = viewModel::undoPodcastAction,
                         remoteSearch = remoteSearch,
                         feedbackMessage = userFeedback,
                         onConsumeFeedback = viewModel::consumeUserFeedback,
