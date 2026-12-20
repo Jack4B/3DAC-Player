@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -49,9 +50,20 @@ class PodcastsTabTest {
                 // fresh install: the empty-state card; the search field's hint as a fallback
                 compose.waitUntil(timeoutMillis = 8_000) { hasNode("Nie subskrybujesz jeszcze podcastów") || hasNode("Szukaj podcastu") }
             }.isSuccess
-            if (opened) return
+            if (opened) {
+                openManageFromEmptyState()
+                return
+            }
         }
         val tree = runCatching { compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 12) }.getOrDefault("?")
         throw AssertionError("Podcasts tab did not open. Screen:\n" + tree.take(6_000))
+    }
+
+    /** Fresh install: the empty-state card leads to "Zarządzaj", with OPML and YouTube import. */
+    private fun openManageFromEmptyState() {
+        if (!hasNode("Nie subskrybujesz jeszcze podcastów")) return
+        compose.onAllNodes(hasText("Import z YouTube lub pliku OPML")).onFirst().performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 8_000) { hasNode("Zarządzaj podcastami") }
+        compose.waitUntil(timeoutMillis = 4_000) { hasNode("Import OPML") && hasNode("Subskrypcje YouTube") }
     }
 }

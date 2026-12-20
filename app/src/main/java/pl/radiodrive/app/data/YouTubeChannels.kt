@@ -14,6 +14,8 @@ import java.net.URL
  */
 object YouTubeChannels {
     const val SCHEME = "ytaudio"
+    /** Guid of a Short in a parsed YouTube feed. */
+    const val SHORT_GUID_PREFIX = "yt:short:"
     private const val FEED_PREFIX = "https://www.youtube.com/feeds/videos.xml?channel_id="
     private val VIDEO_ID = Regex("""^[A-Za-z0-9_-]{11}$""")
     private val CHANNEL_ID = Regex("""^UC[A-Za-z0-9_-]{22}$""")
@@ -37,6 +39,30 @@ object YouTubeChannels {
     fun feedUrlFor(channelId: String): String = FEED_PREFIX + channelId
 
     fun isChannelFeed(url: String): Boolean = url.startsWith(FEED_PREFIX)
+
+    private const val PLAYLIST_FEED_PREFIX = "https://www.youtube.com/feeds/videos.xml?playlist_id="
+    private val PLAYLIST_ID = Regex("""^[A-Za-z0-9_-]{12,64}$""")
+
+    /** A YouTube playlist (e.g. one show of a channel) followed like a podcast. */
+    fun playlistFeedUrl(playlistId: String): String = PLAYLIST_FEED_PREFIX + playlistId
+
+    fun isYouTubeFeed(url: String): Boolean = isChannelFeed(url) || url.startsWith(PLAYLIST_FEED_PREFIX)
+
+    fun channelIdOfFeed(url: String): String? =
+        url.takeIf { isChannelFeed(it) }?.removePrefix(FEED_PREFIX)?.substringBefore('&')?.takeIf { CHANNEL_ID.matches(it) }
+
+    /**
+     * The channel's list of full videos only (YouTube keeps "UULF" + the channel id next to the
+     * uploads list): no Shorts, which otherwise fill most of the 15 entries the feed shows.
+     */
+    fun longFormFeedUrl(channelId: String): String = playlistFeedUrl("UULF" + channelId.removePrefix("UC"))
+
+    /** Feed of a playlist link (`youtube.com/playlist?list=…`), not mixes. */
+    fun playlistFeedFromLink(url: String): String? {
+        val id = YouTubeTrackImport.playlistIdOf(url) ?: return null
+        if (!PLAYLIST_ID.matches(id)) return null
+        return playlistFeedUrl(id)
+    }
 
     /** `/channel/UC…` links carry the id directly; @handle, /c/ and /user/ links need the page. */
     fun channelIdFromUrl(url: String): String? {

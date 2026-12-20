@@ -361,6 +361,20 @@ class MainActivity : ComponentActivity() {
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
             var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+            // ---- Podcasts: "Zarządzaj", OPML, YouTube subscriptions from Takeout ----
+            var showPodcastManage by rememberSaveable { mutableStateOf(false) }
+            var showYouTubeSubs by rememberSaveable { mutableStateOf(false) }
+            val podcastRemoval by viewModel.podcastRemoval.collectAsStateWithLifecycle()
+            val youTubeSubsState by viewModel.youTubeSubs.collectAsStateWithLifecycle()
+            val opmlExportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/x-opml")
+            ) { uri -> if (uri != null) viewModel.exportOpml(uri) }
+            val opmlImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) viewModel.importOpml(uri) }
+            val youTubeSubsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) viewModel.loadYouTubeSubscriptions(uri) }
             var showYouTubeImport by rememberSaveable { mutableStateOf(false) }
             var youTubeImportText by rememberSaveable { mutableStateOf("") }
             val youTubeImportState by viewModel.youTubeImport.collectAsStateWithLifecycle()
@@ -663,7 +677,9 @@ class MainActivity : ComponentActivity() {
                             clearSearch = viewModel::clearPodcastSearch,
                             loadLibrary = viewModel::loadPodcastLibrary,
                             refreshLibrary = viewModel::refreshPodcastLibrary,
-                            followYouTubeChannel = viewModel::followYouTubeChannel
+                            followYouTubeChannel = viewModel::followYouTubeChannel,
+                            openManage = { showPodcastManage = true },
+                            undoRemoval = viewModel::undoPodcastRemoval
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
@@ -672,8 +688,57 @@ class MainActivity : ComponentActivity() {
                         browse = podcastBrowse,
                         library = podcastLibrary,
                         extras = extrasState,
-                        actions = podcastActions
+                        actions = podcastActions,
+                        removal = podcastRemoval
                     )
+                    if (showPodcastManage) {
+                        val manageActions = remember(viewModel) {
+                            pl.radiodrive.app.ui.screens.PodcastManageActions(
+                                open = { sub ->
+                                    showPodcastManage = false
+                                    podcastTabRequest++
+                                    viewModel.openPodcast(sub)
+                                },
+                                setSort = viewModel::setPodcastSort,
+                                move = viewModel::movePodcast,
+                                unsubscribe = viewModel::unsubscribePodcasts,
+                                undo = viewModel::undoPodcastRemoval,
+                                markAllPlayed = viewModel::markPodcastPlayed,
+                                deleteDownloads = viewModel::deletePodcastDownloads,
+                                refresh = viewModel::refreshPodcast,
+                                exportOpml = { opmlExportLauncher.launch("3DAC-podcasty.opml") },
+                                importOpml = { opmlImportLauncher.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "application/octet-stream", "*/*")) },
+                                importYouTube = {
+                                    showPodcastManage = false
+                                    showYouTubeSubs = true
+                                },
+                                downloadSizes = viewModel::podcastDownloadSizes
+                            )
+                        }
+                        pl.radiodrive.app.ui.screens.PodcastManageSheet(
+                            subscriptions = podcastSubs,
+                            library = podcastLibrary,
+                            progress = podcastProgress,
+                            sortMode = extrasState.podcastSort,
+                            removal = podcastRemoval,
+                            actions = manageActions,
+                            onDismiss = { showPodcastManage = false }
+                        )
+                    }
+                    if (showYouTubeSubs) {
+                        pl.radiodrive.app.ui.screens.YouTubeSubscriptionsSheet(
+                            state = youTubeSubsState,
+                            subscribed = podcastSubs,
+                            onPickCsv = { youTubeSubsLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream")) },
+                            onCheckRss = viewModel::checkYouTubeSubscriptionsRss,
+                            onAdd = { selected, preferRss ->
+                                viewModel.addYouTubeChannels(selected, preferRss)
+                                showYouTubeSubs = false
+                            },
+                            onReset = viewModel::clearYouTubeSubscriptions,
+                            onDismiss = { showYouTubeSubs = false }
+                        )
+                    }
                     MainScreen(
                         state = state,
                         podcastTab = podcastTabModel,

@@ -838,6 +838,16 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    /** Forgets the positions of these episodes (a podcast removed together with its data). */
+    suspend fun removePodcastProgress(audioUrls: Collection<String>) {
+        if (audioUrls.isEmpty()) return
+        val drop = audioUrls.toSet()
+        context.radioDriveDataStore.edit { p ->
+            val map = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()).filterKeys { it !in drop }
+            p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+        }
+    }
+
     /** Marks an episode finished and takes it off the "Do posłuchania" list in one write. */
     suspend fun finishPodcastEpisode(audioUrl: String) {
         context.radioDriveDataStore.edit { p ->

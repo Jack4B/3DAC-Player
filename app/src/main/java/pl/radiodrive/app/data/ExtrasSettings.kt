@@ -2,8 +2,19 @@ package pl.radiodrive.app.data
 
 import org.json.JSONObject
 
-/** Per-podcast playback preferences. */
-data class PodcastPrefs(val speed: Float = 1.0f, val skipIntroSec: Int = 0)
+/** Per-podcast preferences: playback, notifications and which episodes to show. */
+data class PodcastPrefs(
+    val speed: Float = 1.0f,
+    val skipIntroSec: Int = 0,
+    /** New-episode notifications for this podcast (the global switch still applies). */
+    val notify: Boolean = true,
+    /** YouTube channels: only full videos, no Shorts. */
+    val ytNoShorts: Boolean = true,
+    /** Comma-separated words: when set, only episodes whose title has one of them. */
+    val include: String = "",
+    /** Comma-separated words: episodes whose title has one of them are hidden. */
+    val exclude: String = ""
+)
 
 /**
  * Settings added in 2.9 (automatic backup, goals, weekly summary, podcast automation, AutoEQ),
@@ -29,6 +40,8 @@ data class ExtrasSettings(
     val hearing: HearingSettings = HearingSettings(),
     val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList(),
     val podcastQueue: List<QueuedEpisode> = emptyList(),
+    /** How "Twoje podcasty" is ordered: one of [PodcastLibrary.SORT_MODES]. */
+    val podcastSort: String = PodcastLibrary.SORT_CUSTOM,
     /** Shared progress file (a document the user picked, e.g. in Google Drive). */
     val syncUri: String = "",
     val syncAuto: Boolean = true,
@@ -49,7 +62,13 @@ data class ExtrasSettings(
         .put("podDl", podcastAutoDownload)
         .put("podDlN", podcastAutoDownloadCount)
         .put("podPrefs", JSONObject().apply {
-            podcastPrefs.forEach { (k, v) -> put(k, JSONObject().put("s", v.speed.toDouble()).put("i", v.skipIntroSec)) }
+            podcastPrefs.forEach { (k, v) ->
+                put(
+                    k,
+                    JSONObject().put("s", v.speed.toDouble()).put("i", v.skipIntroSec)
+                        .put("n", v.notify).put("ns", v.ytNoShorts).put("in", v.include).put("ex", v.exclude)
+                )
+            }
         })
         .put("podSeen", JSONObject().apply { podcastLastSeenMs.forEach { (k, v) -> put(k, v) } })
         .put("xfade", trueCrossfade)
@@ -59,6 +78,7 @@ data class ExtrasSettings(
         .put("hear", hearing.encode())
         .put("recs", pl.radiodrive.app.alarm.RecordingSchedule.encodeList(recordings))
         .put("podQ", PodcastQueue.encode(podcastQueue))
+        .put("podSort", podcastSort)
         .put("syncUri", syncUri)
         .put("syncAuto", syncAuto)
         .put("syncLast", lastSyncMs)
@@ -87,8 +107,12 @@ data class ExtrasSettings(
                     podcastPrefs = pp?.keys()?.asSequence()?.associateWith { k ->
                         val v = pp.optJSONObject(k)
                         PodcastPrefs(
-                            (v?.optDouble("s", 1.0) ?: 1.0).toFloat().coerceIn(0.5f, 3.0f),
-                            (v?.optInt("i") ?: 0).coerceIn(0, 600)
+                            speed = (v?.optDouble("s", 1.0) ?: 1.0).toFloat().coerceIn(0.5f, 3.0f),
+                            skipIntroSec = (v?.optInt("i") ?: 0).coerceIn(0, 600),
+                            notify = v?.optBoolean("n", true) ?: true,
+                            ytNoShorts = v?.optBoolean("ns", true) ?: true,
+                            include = v?.optString("in").orEmpty().take(200),
+                            exclude = v?.optString("ex").orEmpty().take(200)
                         )
                     }.orEmpty(),
                     podcastLastSeenMs = seen?.keys()?.asSequence()?.associateWith { seen.optLong(it) }.orEmpty(),
@@ -99,6 +123,7 @@ data class ExtrasSettings(
                     hearing = HearingSettings.decode(o.optJSONObject("hear")),
                     recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs")),
                     podcastQueue = PodcastQueue.decode(o.optJSONArray("podQ")),
+                    podcastSort = o.optString("podSort").takeIf { it in PodcastLibrary.SORT_MODES } ?: PodcastLibrary.SORT_CUSTOM,
                     syncUri = o.optString("syncUri"),
                     syncAuto = o.optBoolean("syncAuto", true),
                     lastSyncMs = o.optLong("syncLast"),

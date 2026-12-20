@@ -220,7 +220,11 @@ object PodcastCodec {
             }
             if (audioUrl.isBlank()) return@mapNotNull null
             val epTitle = childText(entry, "title", ns).ifBlank { childText(entry, "title") }.ifBlank { "Odcinek" }
-            val guid = childText(entry, "id", ns).ifBlank { audioUrl }
+            // YouTube marks Shorts by their link; the guid carries that so filters work on cached feeds.
+            val isShort = videoId.isNotBlank() && (0 until links.length).any { k ->
+                (links.item(k) as? Element)?.getAttribute("href")?.contains("/shorts/") == true
+            }
+            val guid = if (isShort) "${YouTubeChannels.SHORT_GUID_PREFIX}$videoId" else childText(entry, "id", ns).ifBlank { audioUrl }
             val dateRaw = childText(entry, "published", ns).ifBlank { childText(entry, "updated", ns) }
             val desc = stripHtml(childText(entry, "summary", ns).ifBlank { childText(entry, "content", ns) }.ifBlank { ytDescription }).take(600)
             PodcastEpisode(
@@ -232,7 +236,10 @@ object PodcastCodec {
                 imageUrl = thumbnail
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
-        return if (episodes.isEmpty()) null else PodcastFeed(sub, episodes)
+        if (episodes.isEmpty()) return null
+        // YouTube feeds have no artwork of their own: the newest video's picture stands in.
+        val withCover = if (sub.imageUrl.isBlank()) sub.copy(imageUrl = episodes.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl.orEmpty()) else sub
+        return PodcastFeed(withCover, episodes)
     }
 
     private fun parseIso8601(raw: String): Long {

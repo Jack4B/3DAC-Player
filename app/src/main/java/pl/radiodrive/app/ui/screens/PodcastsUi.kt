@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import pl.radiodrive.app.data.PodcastRemoval
 import pl.radiodrive.app.data.YouTubeChannels
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -137,7 +138,11 @@ class PodcastActions(
     val loadLibrary: () -> Unit = {},
     val refreshLibrary: () -> Unit = {},
     /** Follows a YouTube channel as audio (channel or video link). */
-    val followYouTubeChannel: (String) -> Unit = {}
+    val followYouTubeChannel: (String) -> Unit = {},
+    /** Opens "Zarządzaj podcastami". */
+    val openManage: () -> Unit = {},
+    /** Brings back podcasts removed a moment ago. */
+    val undoRemoval: () -> Unit = {}
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -147,7 +152,9 @@ class PodcastTabModel(
     val browse: PodcastBrowseState,
     val library: PodcastLibraryState,
     val extras: ExtrasSettings,
-    val actions: PodcastActions
+    val actions: PodcastActions,
+    /** Podcasts removed a moment ago ("Cofnij" is offered). */
+    val removal: PodcastRemoval? = null
 ) {
     val nowMs: Long = System.currentTimeMillis()
     val newTotal: Int get() = subscriptions.sumOf { PodcastLibrary.newCount(library.feeds[it.feedUrl], progress, nowMs) }
@@ -183,7 +190,9 @@ internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns:
 private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     val browse = model.browse
     val actions = model.actions
-    val subs = model.subscriptions
+    // The custom order is the stored one; other modes are chosen in "Zarządzaj".
+    val subs = PodcastLibrary.sorted(model.subscriptions, model.extras.podcastSort, model.library.feeds, model.progress, model.nowMs)
+    model.removal?.let { removal -> item(key = "pod_undo") { UndoBar(removal, actions.undoRemoval) } }
     item(key = "pod_search") { SearchCard(model) }
     browse.youtubeMeta?.let { yt ->
         item(key = "pod_yt") {
@@ -224,7 +233,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     }
 
     if (subs.isEmpty()) {
-        item(key = "pod_empty") { EmptyPodcastsCard(onBrowse = { actions.browseCategory(0) }) }
+        item(key = "pod_empty") { EmptyPodcastsCard(onBrowse = { actions.browseCategory(0) }, onImport = actions.openManage) }
         return
     }
 
@@ -259,7 +268,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         )
     }
 
-    item(key = "pod_subs_h") { SectionHeader("Twoje podcasty (${subs.size})") }
+    item(key = "pod_subs_h") { SectionHeader("Twoje podcasty (${subs.size})", actionLabel = "Zarządzaj", onAction = actions.openManage) }
     val rows = subs.chunked(columns)
     items(rows.size, key = { "subs_row_${it}_" + rows[it].first().feedUrl }) { r ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -376,7 +385,7 @@ private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean, onFollow: () -
 }
 
 @Composable
-private fun EmptyPodcastsCard(onBrowse: () -> Unit) {
+private fun EmptyPodcastsCard(onBrowse: () -> Unit, onImport: () -> Unit) {
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(24.dp),
@@ -394,6 +403,7 @@ private fun EmptyPodcastsCard(onBrowse: () -> Unit) {
                 Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text("Przeglądaj katalog", modifier = Modifier.padding(start = 6.dp))
             }
+            TextButton(onClick = onImport) { Text("Import z YouTube lub pliku OPML") }
         }
     }
 }
@@ -583,6 +593,7 @@ private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podca
     val subscribed = stored != null
     val sub = if (stored != null) PodcastLibrary.mergeSubscription(stored, feed.subscription) else feed.subscription
     val queuedUrls = model.extras.podcastQueue.map { it.audioUrl }.toSet()
+    model.removal?.let { removal -> item(key = "det_undo") { UndoBar(removal, actions.undoRemoval) } }
     item(key = "det_header") {
         PodcastHeader(
             sub = sub,
@@ -819,9 +830,13 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 @Composable
 internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: PodcastActions) {
     var open by rememberSaveable(feedUrl) { mutableStateOf(false) }
+    val youTube = YouTubeChannels.isYouTubeFeed(feedUrl)
     val summary = buildString {
-        append("Prędkość ${formatSpeed(prefs.speed)}")
+        append(if (youTube) "YouTube" else "Prędkość ${formatSpeed(prefs.speed)}")
         if (prefs.skipIntroSec > 0) append(" · pomija ${prefs.skipIntroSec} s intro")
+        if (youTube && prefs.ytNoShorts && YouTubeChannels.isChannelFeed(feedUrl)) append(" · bez Shorts")
+        if (prefs.include.isNotBlank() || prefs.exclude.isNotBlank()) append(" · filtr tytułów")
+        if (!prefs.notify) append(" · bez powiadomień")
     }
     Surface(onClick = { open = !open }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -831,14 +846,22 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
                 Text(if (open) "Zwiń" else "Zmień", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             if (open) {
-                Text("Prędkość tego podcastu", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.75f, 2.0f).forEach { sp ->
-                        FilterChip(
-                            selected = kotlin.math.abs(prefs.speed - sp) < 0.01f,
-                            onClick = { actions.setPrefs(feedUrl, prefs.copy(speed = sp)) },
-                            label = { Text(formatSpeed(sp)) }
-                        )
+                if (youTube) {
+                    Text(
+                        "YouTube gra w czasie rzeczywistym, więc prędkość jest stała (1×).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text("Prędkość tego podcastu", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.75f, 2.0f).forEach { sp ->
+                            FilterChip(
+                                selected = kotlin.math.abs(prefs.speed - sp) < 0.01f,
+                                onClick = { actions.setPrefs(feedUrl, prefs.copy(speed = sp)) },
+                                label = { Text(formatSpeed(sp)) }
+                            )
+                        }
                     }
                 }
                 Text("Pomijaj intro na początku odcinka", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -851,8 +874,48 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
                         )
                     }
                 }
+                PrefSwitch("Powiadomienia o nowych odcinkach", prefs.notify) { actions.setPrefs(feedUrl, prefs.copy(notify = it)) }
+                if (YouTubeChannels.isChannelFeed(feedUrl)) {
+                    PrefSwitch("Bez Shorts (tylko pełne filmy)", prefs.ytNoShorts) { actions.setPrefs(feedUrl, prefs.copy(ytNoShorts = it)) }
+                }
+                TitleFilterEditor(prefs) { include, exclude -> actions.setPrefs(feedUrl, prefs.copy(include = include, exclude = exclude)) }
             }
         }
+    }
+}
+
+@Composable
+private fun PrefSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** "Only titles with …" / "hide titles with …", e.g. one show of a big YouTube channel. */
+@Composable
+private fun TitleFilterEditor(prefs: PodcastPrefs, onApply: (String, String) -> Unit) {
+    var include by rememberSaveable(prefs.include) { mutableStateOf(prefs.include) }
+    var exclude by rememberSaveable(prefs.exclude) { mutableStateOf(prefs.exclude) }
+    Text("Filtr tytułów (słowa oddziel przecinkiem)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedTextField(
+        value = include,
+        onValueChange = { include = it.take(200) },
+        label = { Text("Tylko odcinki z") },
+        placeholder = { Text("np. Dwóch Typów, Pierwszy gwizdek") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = exclude,
+        onValueChange = { exclude = it.take(200) },
+        label = { Text("Ukryj odcinki z") },
+        placeholder = { Text("np. zwiastun, #shorts") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    if (include.trim() != prefs.include || exclude.trim() != prefs.exclude) {
+        Button(onClick = { onApply(include.trim(), exclude.trim()) }) { Text("Zastosuj filtr") }
     }
 }
 

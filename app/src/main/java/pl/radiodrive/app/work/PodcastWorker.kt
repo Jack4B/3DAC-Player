@@ -15,7 +15,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.PodcastAutomation
-import pl.radiodrive.app.data.PodcastClient
+import pl.radiodrive.app.data.PodcastFeeds
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastStore
 import java.util.concurrent.TimeUnit
@@ -40,14 +40,15 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         for (sub in subs) {
             if (isStopped) break
-            val feed = runCatching { PodcastClient.fetchFeed(sub.feedUrl) }.getOrNull()
+            val podPrefs = extras.prefsFor(sub.feedUrl)
+            val feed = runCatching { PodcastFeeds.fetch(sub, podPrefs) }.getOrNull()
                 ?: PodcastStore.loadFeed(app, sub.feedUrl)
                 ?: continue
             PodcastStore.saveFeed(app, feed)
             val lastSeen = extras.podcastLastSeenMs[sub.feedUrl]
             val fresh = PodcastAutomation.newEpisodes(feed.episodes, lastSeen)
             seenUpdates[sub.feedUrl] = PodcastAutomation.newestPubDate(feed.episodes, lastSeen ?: System.currentTimeMillis())
-            if (fresh.isNotEmpty() && extras.podcastNotify) {
+            if (fresh.isNotEmpty() && extras.podcastNotify && podPrefs.notify) {
                 MaintenanceWorker.notify(
                     app,
                     notificationId++,

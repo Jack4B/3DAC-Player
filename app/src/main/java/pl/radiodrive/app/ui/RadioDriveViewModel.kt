@@ -1620,7 +1620,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         _podcastBrowse.update { it.copy(loadingFeed = true, message = null) }
         podcastJob = viewModelScope.launch {
             val feed = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                runCatching { pl.radiodrive.app.data.PodcastClient.fetchFeed(sub.feedUrl) }.getOrNull()
+                runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, extras.value.prefsFor(sub.feedUrl)) }.getOrNull()
             }
             if (feed == null) {
                 _podcastBrowse.update { it.copy(loadingFeed = false, message = "Nie udało się pobrać kanału RSS.") }
@@ -1655,6 +1655,14 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun addPodcastByUrl(rawInput: String) {
         val url = pl.radiodrive.app.data.YouTubeLinkResolver.extractFirstUrl(rawInput) ?: rawInput.trim()
         if (pl.radiodrive.app.data.YouTubeLinkResolver.isYouTubeUrl(url)) {
+            // A playlist link (one show of a channel) is followed as its own podcast.
+            if (pl.radiodrive.app.data.YouTubeTrackImport.isPlaylistShare(url)) {
+                pl.radiodrive.app.data.YouTubeChannels.playlistFeedFromLink(url)?.let { feedUrl ->
+                    _podcastBrowse.update { it.copy(youtubeMeta = null, searchResults = emptyList()) }
+                    openPodcast(pl.radiodrive.app.data.PodcastSubscription(feedUrl, "", "YouTube"))
+                    return
+                }
+            }
             resolveYouTubeLink(url)
             return
         }
@@ -1738,7 +1746,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     /** Shows cached episode lists at once; refreshes from the network when stale or incomplete. */
     fun loadPodcastLibrary() {
         viewModelScope.launch {
-            val subs = podcasts.value.ifEmpty { prefs.podcastsFlow.first() }
+            val subs = prefs.podcastsFlow.first() // the stored list: just-added subscriptions included
             val cached = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 subs.mapNotNull { sub -> pl.radiodrive.app.data.PodcastStore.loadFeed(app, sub.feedUrl)?.let { sub.feedUrl to it } }.toMap()
             }
@@ -1753,7 +1761,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         if (podcastLibraryJob?.isActive == true) return
         podcastLibraryJob = viewModelScope.launch {
             _podcastLibrary.update { it.copy(refreshing = true) }
-            val subs = podcasts.value.ifEmpty { prefs.podcastsFlow.first() }
+            val subs = prefs.podcastsFlow.first()
             val fresh = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 val gate = kotlinx.coroutines.sync.Semaphore(4)
                 kotlinx.coroutines.coroutineScope {
@@ -1761,7 +1769,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                         async {
                             gate.acquire()
                             try {
-                                runCatching { pl.radiodrive.app.data.PodcastClient.fetchFeed(sub.feedUrl) }.getOrNull()?.let { feed ->
+                                runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, extras.value.prefsFor(sub.feedUrl)) }.getOrNull()?.let { feed ->
                                     val merged = feed.copy(subscription = pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(sub, feed.subscription))
                                     pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged)
                                     sub.feedUrl to merged
@@ -1777,7 +1785,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 it.copy(
                     feeds = it.feeds.filterKeys { k -> subs.any { s -> s.feedUrl == k } } + fresh,
                     refreshing = false,
-                    lastRefreshMs = System.currentTimeMillis()
+                    lastRefreshMs = System.currentTimeMillis(),
+                    failed = subs.map { s -> s.feedUrl }.filterNot { u -> fresh.containsKey(u) }.toSet()
                 )
             }
             // Subscriptions added by link may have no cover or author yet: take them from the feed.
@@ -1804,21 +1813,259 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun unsubscribePodcast(feedUrl: String) {
-        viewModelScope.launch {
-            prefs.updatePodcasts { list -> list.filterNot { it.feedUrl == feedUrl } }
-            _podcastLibrary.update { it.copy(feeds = it.feeds - feedUrl) }
-            prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs - feedUrl, podcastPrefs = it.podcastPrefs - feedUrl) }
-            kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.deleteFeed(app, feedUrl) }
-        }
-    }
+    /** One podcast, keeping downloads and positions (in case it comes back); can be undone. */
+    fun unsubscribePodcast(feedUrl: String) = unsubscribePodcasts(setOf(feedUrl), removeData = false)
 
     fun setPodcastPrefs(feedUrl: String, prefsValue: pl.radiodrive.app.data.PodcastPrefs) {
+        val before = extras.value.prefsFor(feedUrl)
         viewModelScope.launch {
             prefs.updateExtras {
                 val map = if (prefsValue == pl.radiodrive.app.data.PodcastPrefs()) it.podcastPrefs - feedUrl else it.podcastPrefs + (feedUrl to prefsValue)
                 it.copy(podcastPrefs = map)
             }
+            // Filters decide which episodes the feed holds: fetch it again with the new ones.
+            if (before.ytNoShorts != prefsValue.ytNoShorts || before.include != prefsValue.include || before.exclude != prefsValue.exclude) {
+                refreshOnePodcast(feedUrl, prefsValue)
+            }
+        }
+    }
+
+    private suspend fun refreshOnePodcast(feedUrl: String, prefsValue: pl.radiodrive.app.data.PodcastPrefs = extras.value.prefsFor(feedUrl)) {
+        val sub = podcasts.value.firstOrNull { it.feedUrl == feedUrl }
+            ?: _podcastBrowse.value.feed?.subscription?.takeIf { it.feedUrl == feedUrl }
+            ?: return
+        val feed = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, prefsValue) }.getOrNull()
+        }
+        if (feed == null) {
+            showFeedback("Nie udało się odświeżyć „${sub.title}”.")
+            _podcastLibrary.update { it.copy(failed = it.failed + feedUrl) }
+            return
+        }
+        val merged = feed.copy(subscription = pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(sub, feed.subscription))
+        if (podcasts.value.any { it.feedUrl == feedUrl }) {
+            kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged) }
+            _podcastLibrary.update { it.copy(feeds = it.feeds + (feedUrl to merged), failed = it.failed - feedUrl) }
+        }
+        _podcastBrowse.update { b -> if (b.feed?.subscription?.feedUrl == feedUrl) b.copy(feed = merged) else b }
+    }
+
+    fun refreshPodcast(feedUrl: String) {
+        viewModelScope.launch { refreshOnePodcast(feedUrl) }
+    }
+
+    // ---------- "Zarządzaj" ----------
+
+    fun setPodcastSort(mode: String) {
+        if (mode !in pl.radiodrive.app.data.PodcastLibrary.SORT_MODES) return
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastSort = mode) } }
+    }
+
+    fun movePodcast(feedUrl: String, delta: Int) {
+        viewModelScope.launch {
+            prefs.updatePodcasts { pl.radiodrive.app.data.PodcastLibrary.move(it, feedUrl, delta) }
+            if (extras.value.podcastSort != pl.radiodrive.app.data.PodcastLibrary.SORT_CUSTOM) {
+                prefs.updateExtras { it.copy(podcastSort = pl.radiodrive.app.data.PodcastLibrary.SORT_CUSTOM) }
+            }
+        }
+    }
+
+    private val _podcastRemoval = MutableStateFlow<pl.radiodrive.app.data.PodcastRemoval?>(null)
+    val podcastRemoval: StateFlow<pl.radiodrive.app.data.PodcastRemoval?> = _podcastRemoval.asStateFlow()
+    private var removalJob: Job? = null
+    private var removalSnapshot: List<pl.radiodrive.app.data.PodcastSubscription>? = null
+    private var removalCleanup: (suspend () -> Unit)? = null
+
+    /**
+     * Unsubscribes now; the rest (cached episodes, settings and, with [removeData], downloads and
+     * listening positions) is cleared after a few seconds unless "Cofnij" is tapped.
+     */
+    fun unsubscribePodcasts(feedUrls: Set<String>, removeData: Boolean) {
+        if (feedUrls.isEmpty()) return
+        commitPendingRemoval()
+        val before = podcasts.value
+        val removed = before.filter { it.feedUrl in feedUrls }
+        if (removed.isEmpty()) return
+        val feedsSnapshot = _podcastLibrary.value.feeds.filterKeys { it in feedUrls }
+        removalSnapshot = before
+        val cleanup: suspend () -> Unit = {
+            prefs.updateExtras {
+                it.copy(
+                    podcastLastSeenMs = it.podcastLastSeenMs - feedUrls,
+                    podcastPrefs = it.podcastPrefs - feedUrls,
+                    podcastQueue = if (removeData) it.podcastQueue.filterNot { q -> q.subscription.feedUrl in feedUrls } else it.podcastQueue
+                )
+            }
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                feedUrls.forEach { url ->
+                    val feed = feedsSnapshot[url] ?: pl.radiodrive.app.data.PodcastStore.loadFeed(app, url)
+                    if (removeData && feed != null) {
+                        feed.episodes.forEach { ep -> pl.radiodrive.app.data.PodcastStore.deleteDownload(app, ep.audioUrl) }
+                        prefs.removePodcastProgress(feed.episodes.map { it.audioUrl })
+                    }
+                    pl.radiodrive.app.data.PodcastStore.deleteFeed(app, url)
+                }
+            }
+        }
+        removalCleanup = cleanup
+        _podcastRemoval.value = pl.radiodrive.app.data.PodcastRemoval(removed.map { it.title }, removeData)
+        viewModelScope.launch {
+            prefs.updatePodcasts { list -> list.filterNot { it.feedUrl in feedUrls } }
+            _podcastLibrary.update { it.copy(feeds = it.feeds - feedUrls, failed = it.failed - feedUrls) }
+        }
+        // The app scope: the cleanup must finish even if the screen goes away meanwhile.
+        removalJob = app.applicationScope.launch {
+            kotlinx.coroutines.delay(UNDO_WINDOW_MS)
+            commitPendingRemoval()
+        }
+    }
+
+    fun undoPodcastRemoval() {
+        val snapshot = removalSnapshot ?: return
+        removalJob?.cancel()
+        removalJob = null
+        removalCleanup = null
+        removalSnapshot = null
+        _podcastRemoval.value = null
+        viewModelScope.launch {
+            // Back in their old places; anything subscribed meanwhile stays at the end.
+            prefs.updatePodcasts { now -> snapshot + now.filterNot { n -> snapshot.any { it.feedUrl == n.feedUrl } } }
+            loadPodcastLibrary()
+        }
+    }
+
+    private fun commitPendingRemoval() {
+        val cleanup = removalCleanup ?: return
+        removalCleanup = null
+        removalSnapshot = null
+        removalJob?.cancel()
+        removalJob = null
+        _podcastRemoval.value = null
+        app.applicationScope.launch { quietly { cleanup() } }
+    }
+
+    fun markPodcastPlayed(feedUrl: String) {
+        val feed = _podcastLibrary.value.feeds[feedUrl] ?: return
+        viewModelScope.launch {
+            prefs.setPodcastProgressAll(feed.episodes.associate { it.audioUrl to pl.radiodrive.app.data.PodcastCodec.FINISHED })
+            showFeedback("Oznaczono ${feed.episodes.size} odcinków jako wysłuchane.")
+        }
+    }
+
+    fun deletePodcastDownloads(feedUrl: String) {
+        val feed = _podcastLibrary.value.feeds[feedUrl] ?: return
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                feed.episodes.forEach { pl.radiodrive.app.data.PodcastStore.deleteDownload(app, it.audioUrl) }
+            }
+            showFeedback("Usunięto pobrane odcinki „${feed.subscription.title}”.")
+        }
+    }
+
+    /** Bytes of downloaded episodes per podcast, for the "Zarządzaj" list. */
+    suspend fun podcastDownloadSizes(): Map<String, Long> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        _podcastLibrary.value.feeds.mapValues { (_, feed) ->
+            feed.episodes.sumOf { pl.radiodrive.app.data.PodcastStore.downloadedFile(app, it.audioUrl)?.length() ?: 0L }
+        }
+    }
+
+    // ---------- YouTube subscriptions (Google Takeout) ----------
+
+    private val _youTubeSubs = MutableStateFlow(pl.radiodrive.app.data.YouTubeSubsImportState())
+    val youTubeSubs: StateFlow<pl.radiodrive.app.data.YouTubeSubsImportState> = _youTubeSubs.asStateFlow()
+    private var youTubeSubsJob: Job? = null
+
+    fun loadYouTubeSubscriptions(uri: Uri) {
+        youTubeSubsJob?.cancel()
+        _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState(loading = true)
+        youTubeSubsJob = viewModelScope.launch {
+            _youTubeSubs.value = runCatching {
+                val text = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        require(bytes.size <= 4 * 1024 * 1024) { "plik jest za duży" }
+                        String(bytes, Charsets.UTF_8)
+                    } ?: error("brak dostępu do pliku")
+                }
+                val rows = pl.radiodrive.app.data.YouTubeSubscriptionsImport.parseCsv(text)
+                require(rows.isNotEmpty()) { "to nie jest plik subscriptions.csv z YouTube" }
+                pl.radiodrive.app.data.YouTubeSubsImportState(rows = rows)
+            }.getOrElse { pl.radiodrive.app.data.YouTubeSubsImportState(error = "Nie udało się wczytać: ${it.localizedMessage ?: "błąd"}") }
+        }
+    }
+
+    /** For each channel, looks for the creator's audio podcast (same name) in Apple's directory. */
+    fun checkYouTubeSubscriptionsRss() {
+        val rows = _youTubeSubs.value.rows.take(MAX_RSS_CHECKS)
+        if (rows.isEmpty() || _youTubeSubs.value.checking) return
+        youTubeSubsJob?.cancel()
+        _youTubeSubs.update { it.copy(checking = true, checked = 0) }
+        youTubeSubsJob = viewModelScope.launch {
+            for ((i, row) in rows.withIndex()) {
+                val match = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val key = pl.radiodrive.app.data.YouTubeChannels.nameKey(row.title)
+                    runCatching { pl.radiodrive.app.data.PodcastClient.search(row.title) }.getOrDefault(emptyList())
+                        .firstOrNull { pl.radiodrive.app.data.YouTubeChannels.nameKey(it.title) == key || pl.radiodrive.app.data.YouTubeChannels.nameKey(it.author) == key }
+                }
+                _youTubeSubs.update { s -> s.copy(checked = i + 1, rss = if (match != null) s.rss + (row.channelId to match) else s.rss) }
+                kotlinx.coroutines.delay(300) // Apple's directory refuses rapid-fire searches
+            }
+            _youTubeSubs.update { it.copy(checking = false) }
+        }
+    }
+
+    /** Subscribes the chosen channels: the audio podcast (RSS) where [preferRss] has it, else YouTube. */
+    fun addYouTubeChannels(selected: Set<String>, preferRss: Set<String>) {
+        val state = _youTubeSubs.value
+        val subs = state.rows.filter { it.channelId in selected }.map { row ->
+            state.rss[row.channelId]?.takeIf { row.channelId in preferRss }
+                ?: pl.radiodrive.app.data.PodcastSubscription(row.feedUrl, row.title, "YouTube", "")
+        }
+        if (subs.isEmpty()) return
+        viewModelScope.launch {
+            prefs.updatePodcasts { list -> list + subs.filterNot { s -> list.any { it.feedUrl == s.feedUrl } }.distinctBy { it.feedUrl } }
+            _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState()
+            showFeedback("Dodano ${subs.size} do Twoich podcastów. Pobieram odcinki…")
+            refreshPodcastLibrary()
+        }
+    }
+
+    fun clearYouTubeSubscriptions() {
+        youTubeSubsJob?.cancel()
+        _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState()
+    }
+
+    fun exportOpml(uri: Uri) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val now = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())
+                val text = pl.radiodrive.app.data.Opml.export(podcasts.value, now)
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: error("brak dostępu do pliku")
+                }
+                "Zapisano ${podcasts.value.size} podcastów do pliku OPML."
+            }.getOrElse { "Nie udało się zapisać OPML: ${it.localizedMessage ?: "błąd"}" }
+        }
+    }
+
+    fun importOpml(uri: Uri) {
+        viewModelScope.launch {
+            _userFeedback.value = runCatching {
+                val bytes = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        input.readBytes().also { require(it.size <= 4 * 1024 * 1024) { "plik jest za duży" } }
+                    } ?: error("brak dostępu do pliku")
+                }
+                val found = pl.radiodrive.app.data.Opml.parse(bytes)
+                require(found.isNotEmpty()) { "w pliku nie ma adresów podcastów" }
+                val existing = podcasts.value.map { it.feedUrl }.toSet()
+                val added = found.filterNot { it.feedUrl in existing }
+                prefs.updatePodcasts { list -> list + added.filterNot { a -> list.any { it.feedUrl == a.feedUrl } } }
+                if (added.isNotEmpty()) refreshPodcastLibrary()
+                if (added.isEmpty()) "Wszystkie podcasty z pliku już subskrybujesz."
+                else "Dodano ${added.size} podcastów z pliku OPML."
+            }.getOrElse { "Import OPML nieudany: ${it.localizedMessage ?: "błąd"}" }
         }
     }
 
@@ -2412,3 +2659,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
 /** The Podcasts tab re-downloads feeds when they are older than this (pull-to-refresh is always possible). */
 private const val PODCAST_LIBRARY_STALE_MS = 3L * 60 * 60 * 1000
+
+/** How long "Cofnij" is offered after removing podcasts. */
+private const val UNDO_WINDOW_MS = 6_000L
+
+/** Channels checked for an audio podcast in one go (each is one directory search). */
+private const val MAX_RSS_CHECKS = 150

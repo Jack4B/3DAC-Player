@@ -1,0 +1,118 @@
+package pl.radiodrive.app.data
+
+import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import pl.radiodrive.app.util.quietly
+
+/**
+ * Fetching a subscription with its own preferences applied: YouTube channels without Shorts use
+ * the channel's full-videos list, and title filters hide episodes the user does not want.
+ * The cached feed is the filtered one, so every list (tab, Android Auto, notifications) agrees.
+ */
+object PodcastFeeds {
+
+    /** The address actually downloaded for [feedUrl] (the subscription keeps its own as its id). */
+    fun fetchUrlFor(feedUrl: String, prefs: PodcastPrefs): String {
+        val channelId = YouTubeChannels.channelIdOfFeed(feedUrl) ?: return feedUrl
+        return if (prefs.ytNoShorts) YouTubeChannels.longFormFeedUrl(channelId) else feedUrl
+    }
+
+    fun fetch(sub: PodcastSubscription, prefs: PodcastPrefs): PodcastFeed? {
+        val url = fetchUrlFor(sub.feedUrl, prefs)
+        val fetched = PodcastClient.fetchFeed(url)
+            // a channel without the full-videos list: the plain channel feed, Shorts filtered below
+            ?: (if (url != sub.feedUrl) PodcastClient.fetchFeed(sub.feedUrl) else null)
+            ?: return null
+        val feed = if (url != sub.feedUrl || fetched.subscription.feedUrl != sub.feedUrl) {
+            fetched.copy(
+                subscription = fetched.subscription.copy(
+                    feedUrl = sub.feedUrl,
+                    // the full-videos list is titled "Videos": keep the channel's name
+                    title = sub.title.ifBlank { fetched.subscription.title }
+                )
+            )
+        } else fetched
+        return applyFilters(feed, prefs)
+    }
+
+    fun applyFilters(feed: PodcastFeed, prefs: PodcastPrefs): PodcastFeed {
+        val include = words(prefs.include)
+        val exclude = words(prefs.exclude)
+        val noShorts = prefs.ytNoShorts && YouTubeChannels.isYouTubeFeed(feed.subscription.feedUrl)
+        if (include.isEmpty() && exclude.isEmpty() && !noShorts) return feed
+        return feed.copy(episodes = feed.episodes.filter { ep ->
+            !(noShorts && ep.guid.startsWith(YouTubeChannels.SHORT_GUID_PREFIX)) && matchesTitle(ep.title, include, exclude)
+        })
+    }
+
+    fun words(raw: String): List<String> =
+        raw.split(',', ';', '\n').map { YouTubeChannels.nameKey(it) }.filter { it.isNotEmpty() }.distinct()
+
+    /** Case and accent blind: "Dwóch Typów" matches "dwoch typow". */
+    fun matchesTitle(title: String, include: List<String>, exclude: List<String>): Boolean {
+        val key = YouTubeChannels.nameKey(title)
+        if (exclude.any { key.contains(it) }) return false
+        return include.isEmpty() || include.any { key.contains(it) }
+    }
+}
+
+/** OPML, the file podcast apps (AntennaPod, Pocket Casts, …) use to move subscriptions around. */
+object Opml {
+    fun export(subs: List<PodcastSubscription>, nowRfc822: String = ""): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        append("<opml version=\"2.0\">\n  <head>\n    <title>3DAC Player – podcasty</title>\n")
+        if (nowRfc822.isNotBlank()) append("    <dateCreated>").append(esc(nowRfc822)).append("</dateCreated>\n")
+        append("  </head>\n  <body>\n")
+        subs.forEach { s ->
+            append("    <outline type=\"rss\" text=\"").append(esc(s.title)).append("\" title=\"").append(esc(s.title))
+                .append("\" xmlUrl=\"").append(esc(s.feedUrl)).append('"')
+            if (s.imageUrl.isNotBlank()) append(" imageUrl=\"").append(esc(s.imageUrl)).append('"')
+            append("/>\n")
+        }
+        append("  </body>\n</opml>\n")
+    }
+
+    /** Every outline with a web feed address, at any depth (folders are flattened). */
+    fun parse(bytes: ByteArray): List<PodcastSubscription> = runCatching {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isExpandEntityReferences = false
+            quietly { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            quietly { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        }
+        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+        val outlines = doc.getElementsByTagName("outline")
+        (0 until outlines.length).mapNotNull { i ->
+            val o = outlines.item(i) as? Element ?: return@mapNotNull null
+            val url = o.getAttribute("xmlUrl").trim()
+            if (!PodcastCodec.isHttpUrl(url)) return@mapNotNull null
+            val title = o.getAttribute("title").ifBlank { o.getAttribute("text") }.trim().ifBlank { url }
+            PodcastSubscription(url, title.take(200), "", o.getAttribute("imageUrl").trim().takeIf { PodcastCodec.isHttpUrl(it) }.orEmpty())
+        }.distinctBy { it.feedUrl }
+    }.getOrDefault(emptyList())
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+/** One channel from a Google Takeout `subscriptions.csv`. */
+data class YouTubeChannelRow(val channelId: String, val title: String) {
+    val feedUrl: String get() = YouTubeChannels.feedUrlFor(channelId)
+}
+
+object YouTubeSubscriptionsImport {
+    private val CHANNEL_ID = Regex("""^UC[A-Za-z0-9_-]{22}$""")
+
+    /**
+     * Takeout's subscriptions list (Channel Id, Channel Url, Channel Title – the header is translated
+     * in some languages, so the columns are recognised by their content).
+     */
+    fun parseCsv(text: String): List<YouTubeChannelRow> =
+        YouTubeTrackImport.csvRows(text.removePrefix("\uFEFF")).mapNotNull { row ->
+            val cells = row.map { it.trim() }
+            val id = cells.firstOrNull { CHANNEL_ID.matches(it) }
+                ?: cells.firstNotNullOfOrNull { YouTubeChannels.channelIdFromUrl(it) }
+                ?: return@mapNotNull null
+            val title = cells.firstOrNull { it.isNotEmpty() && it != id && !it.startsWith("http") } ?: id
+            YouTubeChannelRow(id, title)
+        }.distinctBy { it.channelId }
+}
