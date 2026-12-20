@@ -56,7 +56,10 @@ object PodcastCodec {
     const val FOLDER_PREFIX = "podcast:"
     /** Stored position for a finished episode. */
     const val FINISHED = -1L
-    private const val MAX_EPISODES = 300
+    /** Episodes kept per podcast: long-running shows have hundreds. */
+    const val MAX_EPISODES = 1_000
+    /** Episode descriptions in the on-phone cache are shortened, so a big feed stays small. */
+    private const val CACHED_DESCRIPTION_CHARS = 400
     private const val MAX_PROGRESS = 1000
 
     fun isPodcastTrack(track: OfflineTrack?): Boolean = track?.folderUriString?.startsWith(FOLDER_PREFIX) == true
@@ -107,7 +110,7 @@ object PodcastCodec {
     }.getOrDefault(emptyMap())
 
     /** Compact JSON of the newest episodes, cached on disk for Android Auto and the background worker. */
-    fun encodeEpisodes(feed: PodcastFeed, limit: Int = 60): String = JSONObject()
+    fun encodeEpisodes(feed: PodcastFeed, limit: Int = MAX_EPISODES): String = JSONObject()
         .put("url", feed.subscription.feedUrl)
         .put("title", feed.subscription.title)
         .put("author", feed.subscription.author)
@@ -119,6 +122,7 @@ object PodcastCodec {
                 if (e.chaptersUrl.isNotBlank()) o.put("cu", e.chaptersUrl)
                 if (e.chapters.isNotEmpty()) o.put("ch", encodeChapters(e.chapters))
                 if (e.imageUrl.isNotBlank()) o.put("im", e.imageUrl)
+                if (e.description.isNotBlank()) o.put("ds", e.description.take(CACHED_DESCRIPTION_CHARS))
                 put(o)
             }
         }).toString()
@@ -139,7 +143,8 @@ object PodcastCodec {
                 durationMs = e.optLong("l"),
                 chaptersUrl = e.optString("cu").takeIf { isHttpUrl(it) }.orEmpty(),
                 chapters = decodeChapters(e.optJSONArray("ch")),
-                imageUrl = e.optString("im").takeIf { isHttpUrl(it) }.orEmpty()
+                imageUrl = e.optString("im").takeIf { isHttpUrl(it) }.orEmpty(),
+                description = e.optString("ds")
             )
         }
         PodcastFeed(

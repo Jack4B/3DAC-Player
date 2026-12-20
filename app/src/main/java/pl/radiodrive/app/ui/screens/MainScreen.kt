@@ -171,7 +171,12 @@ fun MainScreen(
     onEnterCarMode: () -> Unit,
     podcastTab: PodcastTabModel? = null,
     /** Incremented from outside (shared link, global search) to bring the Podcasts tab forward. */
-    podcastTabRequest: Int = 0
+    podcastTabRequest: Int = 0,
+    /** "Ostatnio odtwarzane" on the Start tab. */
+    recentPlays: List<pl.radiodrive.app.data.RecentPlay> = emptyList(),
+    onResumeRecent: (pl.radiodrive.app.data.RecentPlay) -> Unit = {},
+    onRemoveRecent: (String) -> Unit = {},
+    onClearRecent: () -> Unit = {}
 ) {
     val tabOrder = state.settings.tabOrder.ifEmpty { MainTab.defaultOrder }
     val resolvedStartupTab = remember(state.settings.startupTab, tabOrder) {
@@ -686,6 +691,22 @@ fun MainScreen(
                             BatteryGuardCompactBanner(onClick = onOpenSettings)
                         }
                     }
+
+                    // Everything listened to lately, to go back to a podcast, a book or an album in one tap.
+                    // What is playing right now is already in the player card above.
+                    val playingId = when {
+                        !state.isPlaying -> null
+                        state.activeSource == PlaybackSource.RADIO -> state.currentStation?.id?.let { "radio:$it" }
+                        state.activeSource == PlaybackSource.AUDIOBOOK -> state.currentAudiobook?.id?.let { "book:$it" }
+                        pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(state.currentTrack) -> state.currentTrack?.uriString?.let { "podcast:$it" }
+                        else -> "music:" + state.currentQueueTitle.ifBlank { state.currentTrack?.uriString.orEmpty() }
+                    }
+                    recentPlaysItems(
+                        entries = recentPlays.filterNot { it.id == playingId },
+                        onResume = onResumeRecent,
+                        onRemove = onRemoveRecent,
+                        onClear = onClearRecent
+                    )
 
                     // Radar -> Offline Library Hi-Fi Bridge (1-tap jump from radio stream to your local FLAC/MP3!)
                     if (radioLibraryMatch != null) {

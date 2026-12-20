@@ -548,6 +548,92 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // ---------- "Ostatnio odtwarzane" (Start) ----------
+
+    val recentPlays: StateFlow<List<pl.radiodrive.app.data.RecentPlay>> = prefs.recentPlaysFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Plays a history entry again where it was left. */
+    fun resumeRecent(entry: pl.radiodrive.app.data.RecentPlay) {
+        when (entry.kind) {
+            pl.radiodrive.app.data.RecentKind.RADIO -> {
+                val station = uiState.value.stations.firstOrNull { it.id == entry.stationId }
+                if (station != null) playStation(station) else showFeedback("Tej stacji nie ma już na liście.")
+            }
+            pl.radiodrive.app.data.RecentKind.AUDIOBOOK -> {
+                val book = _audiobooks.value.firstOrNull { it.id == entry.audiobookId }
+                if (book != null) {
+                    // the book's own bookmark is newer when it was played elsewhere since
+                    val useBook = book.lastPlayedAtMs > entry.playedAtMs
+                    playAudiobook(
+                        book,
+                        if (useBook) book.currentChapterIndex else entry.chapterIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0)),
+                        if (useBook) book.currentPositionMs else entry.positionMs
+                    )
+                } else showFeedback("Tego audiobooka nie ma już w bibliotece.")
+            }
+            pl.radiodrive.app.data.RecentKind.MUSIC -> resumeRecentMusic(entry)
+            pl.radiodrive.app.data.RecentKind.PODCAST -> resumeRecentPodcast(entry)
+        }
+    }
+
+    private fun resumeRecentMusic(entry: pl.radiodrive.app.data.RecentPlay) {
+        val library = libraryTracks()
+        val track = library.firstOrNull { it.uriString == entry.trackUri }
+        if (track == null) {
+            showFeedback("Tego utworu nie ma już w bibliotece.")
+            return
+        }
+        // The same queue as before: a playlist of that name, else the track's album, else the track alone.
+        val playlist = (playlists.value + smartPlaylists.value).firstOrNull { it.name == entry.queueTitle }
+        val queue = playlist?.let { resolvePlaylist(it) }?.takeIf { q -> q.any { it.uriString == track.uriString } }
+            ?: track.album.takeIf { it.isNotBlank() }?.let { album ->
+                OfflineLibraryOrganizer.groupByAlbums(library, OfflineSortOrder.NAME_ASC)
+                    .firstOrNull { g -> g.title.equals(album.trim(), ignoreCase = true) && g.tracks.any { it.uriString == track.uriString } }
+                    ?.tracks
+            }
+            ?: listOf(track)
+        val index = queue.indexOfFirst { it.uriString == track.uriString }.coerceAtLeast(0)
+        playOfflineQueue(entry.queueTitle.ifBlank { track.album.ifBlank { track.title } }, queue, index, entry.positionMs)
+    }
+
+    private fun resumeRecentPodcast(entry: pl.radiodrive.app.data.RecentPlay) {
+        viewModelScope.launch {
+            val feed = _podcastLibrary.value.feeds[entry.feedUrl]
+                ?: kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.loadFeed(app, entry.feedUrl) }
+            val index = feed?.episodes?.indexOfFirst { it.audioUrl == entry.trackUri } ?: -1
+            val stored = podcastProgress.value[entry.trackUri]
+            // finished meanwhile: from the start; otherwise the newer of the two positions
+            val position = when {
+                stored == pl.radiodrive.app.data.PodcastCodec.FINISHED -> 0L
+                stored != null && stored > entry.positionMs -> stored
+                else -> entry.positionMs
+            }
+            if (feed != null && index >= 0) {
+                playPodcastEpisodeAt(feed, index, position)
+            } else {
+                // Unsubscribed podcast or a single shared video: just this episode.
+                val sub = pl.radiodrive.app.data.PodcastSubscription(entry.feedUrl, entry.subtitle.ifBlank { "Podcast" }, "", entry.artwork)
+                val ep = pl.radiodrive.app.data.PodcastEpisode(
+                    guid = entry.trackUri,
+                    title = entry.title,
+                    audioUrl = entry.trackUri,
+                    durationMs = entry.durationMs,
+                    imageUrl = entry.artwork
+                )
+                playPodcastEpisodeAt(pl.radiodrive.app.data.PodcastFeed(sub, listOf(ep)), 0, position)
+            }
+        }
+    }
+
+    fun removeRecent(id: String) {
+        viewModelScope.launch { prefs.removeRecentPlay(id) }
+    }
+
+    fun clearRecent() {
+        viewModelScope.launch { prefs.clearRecentPlays() }
+    }
+
     fun findCurrentAlbumGroup(): OfflineGroup? {
         val st = uiState.value
         val track = st.currentTrack ?: return null
@@ -2377,16 +2463,24 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Queues the feed's episodes (newest first) and starts [index] where it was left off. */
     fun playPodcastEpisode(feed: pl.radiodrive.app.data.PodcastFeed, index: Int) {
-        val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
         val ep = feed.episodes.getOrNull(index) ?: return
-        playOfflineQueue(feed.subscription.title, tracks, index, podcastStartMs(feed.subscription.feedUrl, ep, null))
+        val (tracks, start) = podcastQueueWindow(feed, index)
+        playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, null))
     }
 
     /** Starts an episode at a chapter. */
     fun playPodcastEpisodeAt(feed: pl.radiodrive.app.data.PodcastFeed, index: Int, positionMs: Long) {
-        val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
         val ep = feed.episodes.getOrNull(index) ?: return
-        playOfflineQueue(feed.subscription.title, tracks, index, podcastStartMs(feed.subscription.feedUrl, ep, positionMs))
+        val (tracks, start) = podcastQueueWindow(feed, index)
+        playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, positionMs))
+    }
+
+    /** A feed can hold up to 1000 episodes: the player queue gets the ones around the chosen one. */
+    private fun podcastQueueWindow(feed: pl.radiodrive.app.data.PodcastFeed, index: Int): Pair<List<OfflineTrack>, Int> {
+        val from = (index - 20).coerceAtLeast(0)
+        val to = (index + 100).coerceAtMost(feed.episodes.size)
+        val tracks = feed.episodes.subList(from, to).map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
+        return tracks to (index - from)
     }
 
     private fun podcastStartMs(feedUrl: String, ep: pl.radiodrive.app.data.PodcastEpisode, explicitMs: Long?): Long {

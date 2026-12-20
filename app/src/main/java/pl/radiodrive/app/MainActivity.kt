@@ -365,6 +365,7 @@ class MainActivity : ComponentActivity() {
             var showPodcastManage by rememberSaveable { mutableStateOf(false) }
             val podcastLibraryForPlayer by viewModel.podcastLibrary.collectAsStateWithLifecycle()
             val youTubeCatalog by viewModel.youTubeCatalog.collectAsStateWithLifecycle()
+            val recentPlays by viewModel.recentPlays.collectAsStateWithLifecycle()
             var showYouTubeSubs by rememberSaveable { mutableStateOf(false) }
             val podcastRemoval by viewModel.podcastRemoval.collectAsStateWithLifecycle()
             val youTubeSubsState by viewModel.youTubeSubs.collectAsStateWithLifecycle()
@@ -818,6 +819,10 @@ class MainActivity : ComponentActivity() {
                         state = state,
                         podcastTab = podcastTabModel,
                         podcastTabRequest = podcastTabRequest,
+                        recentPlays = recentPlays,
+                        onResumeRecent = viewModel::resumeRecent,
+                        onRemoveRecent = viewModel::removeRecent,
+                        onClearRecent = viewModel::clearRecent,
                         remoteSearch = remoteSearch,
                         feedbackMessage = userFeedback,
                         onConsumeFeedback = viewModel::consumeUserFeedback,
@@ -1428,5 +1433,5 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val YOUTUBE_LOGIN_UNAVAILABLE =
-    "Logowanie przez Google nie jest jeszcze włączone w tej wersji (czeka na zatwierdzenie przez Google) albo zostało anulowane. " +
-        "Na razie wczytaj plik subscriptions.csv z Google Takeout."
+    "Logowanie przez Google się nie udało albo zostało anulowane. Jeśli Google pokazał „Dostęp zablokowany” " +
+        "(aplikacja czeka na zatwierdzenie), to konto musi być dopisane jako tester. Możesz też wczytać plik subscriptions.csv z Google Takeout."

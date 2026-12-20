@@ -1,0 +1,137 @@
+package pl.radiodrive.app.ui.screens
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import pl.radiodrive.app.data.RecentKind
+import pl.radiodrive.app.data.RecentPlay
+import pl.radiodrive.app.ui.components.CoverArtworkBox
+
+internal fun recentKindLabel(kind: RecentKind): String = when (kind) {
+    RecentKind.RADIO -> "Radio"
+    RecentKind.MUSIC -> "Muzyka"
+    RecentKind.AUDIOBOOK -> "Audiobook"
+    RecentKind.PODCAST -> "Podcast"
+}
+
+/** "Ostatnio odtwarzane" on the Start tab: radio, music, audiobooks and podcasts in one row. */
+internal fun LazyListScope.recentPlaysItems(
+    entries: List<RecentPlay>,
+    onResume: (RecentPlay) -> Unit,
+    onRemove: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    if (entries.isEmpty()) return
+    item(key = "home_recent_h") {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text(
+                "Ostatnio odtwarzane",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onClear) { Text("Wyczyść") }
+        }
+    }
+    item(key = "home_recent_row") {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 2.dp)) {
+            items(entries.size, key = { "recent_${it}_" + entries[it].id }) { i ->
+                RecentTile(entries[i], onResume = { onResume(entries[i]) }, onRemove = { onRemove(entries[i].id) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val kindIcon = when (entry.kind) {
+        RecentKind.RADIO -> Icons.Rounded.Radio
+        RecentKind.MUSIC -> Icons.Rounded.LibraryMusic
+        RecentKind.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
+        RecentKind.PODCAST -> Icons.Rounded.Podcasts
+    }
+    Box {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .width(140.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .combinedClickable(onClick = onResume, onLongClick = { menu = true })
+                .semantics { contentDescription = "${recentKindLabel(entry.kind)}: ${entry.title}. Wznów" }
+        ) {
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box {
+                    CoverArtworkBox(
+                        artworkPathOrUrl = entry.artwork,
+                        fallbackLabel = entry.title,
+                        fallbackIcon = kindIcon,
+                        modifier = Modifier.size(124.dp),
+                        cornerRadius = 12.dp
+                    )
+                    // what kind of thing it is, at a glance
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                    ) {
+                        Icon(kindIcon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(5.dp).size(16.dp))
+                    }
+                }
+                if (entry.progress > 0f) {
+                    LinearProgressIndicator(progress = { entry.progress }, modifier = Modifier.fillMaxWidth())
+                }
+                Text(entry.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    entry.subtitle.ifBlank { recentKindLabel(entry.kind) },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Wznów") }, onClick = { menu = false; onResume() })
+            DropdownMenuItem(text = { Text("Usuń z historii") }, onClick = { menu = false; onRemove() })
+        }
+    }
+}

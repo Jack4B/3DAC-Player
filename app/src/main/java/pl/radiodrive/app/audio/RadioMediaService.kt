@@ -948,10 +948,87 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val key = "${state.source}:${state.stationId}:${state.trackUri}:${state.audiobookId}:${state.chapterIndex}:${state.positionMs / 2000L}"
         if (!force && key == lastPersistedSessionKey) return
         lastPersistedSessionKey = key
+        recordRecentPlay(state, force)
         // App-wide scope: onDestroy() cancels serviceScope right after the final save.
         app.applicationScope.launch {
             app.preferencesRepository.saveLastSession(state)
         }
+    }
+
+    private var lastRecentId = ""
+    private var lastRecentPositionMs = -1L
+
+    /**
+     * "Ostatnio odtwarzane": the same moments as the last session, as a list across sources.
+     * Written when the item changes, on pause/stop, and otherwise every ~15 s of playback.
+     */
+    private fun recordRecentPlay(state: LastSessionState, force: Boolean) {
+        val snap = PlaybackEngineBridge.snapshot.value
+        val now = System.currentTimeMillis()
+        val entry = when (state.source) {
+            PlaybackSource.RADIO -> {
+                val st = currentStation ?: snap.currentStation ?: return
+                pl.radiodrive.app.data.RecentPlay(
+                    kind = pl.radiodrive.app.data.RecentKind.RADIO,
+                    title = st.name,
+                    subtitle = "Radio",
+                    artwork = st.faviconUrl,
+                    playedAtMs = now,
+                    stationId = st.id
+                )
+            }
+            PlaybackSource.OFFLINE -> {
+                val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) ?: snap.currentTrack ?: return
+                val duration = localPlayer.duration.takeIf { it > 0L } ?: track.durationMs
+                if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) {
+                    val youTube = pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)
+                    pl.radiodrive.app.data.RecentPlay(
+                        kind = pl.radiodrive.app.data.RecentKind.PODCAST,
+                        title = track.title,
+                        subtitle = track.artist,
+                        artwork = track.artworkPath,
+                        positionMs = state.positionMs,
+                        // a YouTube stream declares 30 s more than the video
+                        durationMs = if (youTube && duration > 30_000L) duration - 30_000L else duration,
+                        playedAtMs = now,
+                        trackUri = track.uriString,
+                        feedUrl = pl.radiodrive.app.data.PodcastCodec.feedUrlOf(track).orEmpty()
+                    )
+                } else {
+                    pl.radiodrive.app.data.RecentPlay(
+                        kind = pl.radiodrive.app.data.RecentKind.MUSIC,
+                        title = state.queueTitle.ifBlank { track.album.ifBlank { track.title } },
+                        subtitle = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" · "),
+                        artwork = track.artworkPath,
+                        positionMs = state.positionMs,
+                        durationMs = duration,
+                        playedAtMs = now,
+                        trackUri = track.uriString,
+                        queueTitle = state.queueTitle
+                    )
+                }
+            }
+            PlaybackSource.AUDIOBOOK -> {
+                val book = currentAudiobook ?: snap.currentAudiobook ?: return
+                val chapter = book.chapters.getOrNull(state.chapterIndex)
+                pl.radiodrive.app.data.RecentPlay(
+                    kind = pl.radiodrive.app.data.RecentKind.AUDIOBOOK,
+                    title = book.title,
+                    subtitle = listOfNotNull(book.author.takeIf { it.isNotBlank() }, chapter?.title).joinToString(" · "),
+                    artwork = book.artworkPath,
+                    positionMs = state.positionMs,
+                    durationMs = localPlayer.duration.takeIf { it > 0L } ?: 0L,
+                    playedAtMs = now,
+                    audiobookId = book.id,
+                    chapterIndex = state.chapterIndex
+                )
+            }
+        }
+        val moved = kotlin.math.abs(entry.positionMs - lastRecentPositionMs) >= 15_000L
+        if (!force && entry.id == lastRecentId && !moved) return
+        lastRecentId = entry.id
+        lastRecentPositionMs = entry.positionMs
+        app.applicationScope.launch { app.preferencesRepository.upsertRecentPlay(entry) }
     }
 
     private var autoEqRaw: String? = null
@@ -2428,13 +2505,16 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val idx = body.substringBefore(':').toIntOrNull() ?: return
                 val feed = podcastFeedFor(body.substringAfter(':')) ?: return
                 val ep = feed.episodes.getOrNull(idx) ?: return
-                val tracks = feed.episodes.map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
+                // the episodes around this one (a feed can hold up to 1000)
+                val from = (idx - 20).coerceAtLeast(0)
+                val tracks = feed.episodes.subList(from, (idx + 100).coerceAtMost(feed.episodes.size))
+                    .map { pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, it) }
                 val stored = cachedPodcastProgress[ep.audioUrl]?.takeIf { it > 0L } ?: 0L
                 val resume = if (stored > 0L) (stored - 5_000L).coerceAtLeast(0L) else 0L
                 val start = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(
                     resume, currentExtras.prefsFor(feed.subscription.feedUrl).skipIntroSec, ep.durationMs
                 )
-                mainHandler.post { playOfflineQueue(feed.subscription.title, tracks, idx, start) }
+                mainHandler.post { playOfflineQueue(feed.subscription.title, tracks, idx - from, start) }
             }
             mediaId.startsWith("podqueue:") -> {
                 val queue = listenQueue()

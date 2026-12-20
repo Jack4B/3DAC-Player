@@ -801,6 +801,25 @@ class AppPreferencesRepository(private val context: Context) {
         context.radioDriveDataStore.edit { p -> p[extrasKey] = transform(ExtrasSettings.decode(p[extrasKey])).encode() }
     }
 
+    private val recentPlaysKey = stringPreferencesKey("recent_plays_v1")
+
+    /** "Ostatnio odtwarzane" on the Start tab, newest first. */
+    val recentPlaysFlow: Flow<List<RecentPlay>> = context.radioDriveDataStore.data
+        .map { RecentPlays.decode(it[recentPlaysKey]) }
+        .distinctUntilChanged()
+
+    suspend fun upsertRecentPlay(entry: RecentPlay) {
+        context.radioDriveDataStore.edit { p -> p[recentPlaysKey] = RecentPlays.encode(RecentPlays.upsert(RecentPlays.decode(p[recentPlaysKey]), entry)) }
+    }
+
+    suspend fun removeRecentPlay(id: String) {
+        context.radioDriveDataStore.edit { p -> p[recentPlaysKey] = RecentPlays.encode(RecentPlays.remove(RecentPlays.decode(p[recentPlaysKey]), id)) }
+    }
+
+    suspend fun clearRecentPlays() {
+        context.radioDriveDataStore.edit { p -> p.remove(recentPlaysKey) }
+    }
+
     private val podcastsKey = stringPreferencesKey("podcasts_v1")
     private val podcastProgressKey = stringPreferencesKey("podcast_progress_v1")
 
