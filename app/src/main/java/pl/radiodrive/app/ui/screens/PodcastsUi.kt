@@ -20,6 +20,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import pl.radiodrive.app.data.YouTubeChannelRow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.PaddingValues
+import pl.radiodrive.app.data.CatalogChannel
+import pl.radiodrive.app.data.YouTubeCatalog
 import pl.radiodrive.app.data.PodcastRemoval
 import pl.radiodrive.app.data.YouTubeChannels
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -142,7 +147,10 @@ class PodcastActions(
     /** Opens "Zarządzaj podcastami". */
     val openManage: () -> Unit = {},
     /** Brings back podcasts removed a moment ago. */
-    val undoRemoval: () -> Unit = {}
+    val undoRemoval: () -> Unit = {},
+    /** New YouTube subscriptions found by the weekly check: review / hide the banner. */
+    val reviewNewYouTube: () -> Unit = {},
+    val dismissNewYouTube: () -> Unit = {}
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -154,7 +162,11 @@ class PodcastTabModel(
     val extras: ExtrasSettings,
     val actions: PodcastActions,
     /** Podcasts removed a moment ago ("Cofnij" is offered). */
-    val removal: PodcastRemoval? = null
+    val removal: PodcastRemoval? = null,
+    /** Suggested YouTube channels. */
+    val catalog: YouTubeCatalog = YouTubeCatalog(),
+    /** Channels subscribed on YouTube since the last check (signed-in users). */
+    val ytNewChannels: List<YouTubeChannelRow> = emptyList()
 ) {
     val nowMs: Long = System.currentTimeMillis()
     val newTotal: Int get() = subscriptions.sumOf { PodcastLibrary.newCount(library.feeds[it.feedUrl], progress, nowMs) }
@@ -193,6 +205,9 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     // The custom order is the stored one; other modes are chosen in "Zarządzaj".
     val subs = PodcastLibrary.sorted(model.subscriptions, model.extras.podcastSort, model.library.feeds, model.progress, model.nowMs)
     model.removal?.let { removal -> item(key = "pod_undo") { UndoBar(removal, actions.undoRemoval) } }
+    if (model.ytNewChannels.isNotEmpty()) {
+        item(key = "pod_yt_new") { NewYouTubeChannelsBanner(model.ytNewChannels, actions.reviewNewYouTube, actions.dismissNewYouTube) }
+    }
     item(key = "pod_search") { SearchCard(model) }
     browse.youtubeMeta?.let { yt ->
         item(key = "pod_yt") {
@@ -200,7 +215,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
                 yt,
                 hasResults = browse.searchResults.isNotEmpty(),
                 onFollow = { actions.followYouTubeChannel(yt.canonicalUrl) },
-                onPlayVideo = yt.videoId?.let { id -> { actions.play(singleVideoFeed(yt, id), 0) } }
+                onPlayVideo = yt.videoId?.let { id -> { actions.play(YouTubeChannels.singleVideoFeed(yt, id), 0) } }
             )
         }
     }
@@ -234,6 +249,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
 
     if (subs.isEmpty()) {
         item(key = "pod_empty") { EmptyPodcastsCard(onBrowse = { actions.browseCategory(0) }, onImport = actions.openManage) }
+        catalogItems(model)
         return
     }
 
@@ -284,7 +300,86 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             repeat(columns - rows[r].size) { Spacer(modifier = Modifier.weight(1f)) }
         }
     }
+    catalogItems(model)
     item(key = "pod_auto") { AutomationCard(model.extras, actions) }
+}
+
+@Composable
+private fun NewYouTubeChannelsBanner(channels: List<YouTubeChannelRow>, onReview: () -> Unit, onDismiss: () -> Unit) {
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text("Nowe subskrypcje na YouTube (${channels.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(
+                    channels.take(3).joinToString(", ") { it.title } + if (channels.size > 3) "…" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(onClick = onReview) { Text("Przejrzyj") }
+            IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Ukryj") }
+        }
+    }
+}
+
+/** "Popularne kanały YouTube": suggested channels not followed yet, one tap opens the channel. */
+private fun LazyListScope.catalogItems(model: PodcastTabModel) {
+    val followed = model.subscriptions.map { it.feedUrl }.toSet()
+    val suggestions = model.catalog.channels.filterNot { YouTubeChannels.feedUrlFor(it.channelId) in followed }
+    if (suggestions.isEmpty()) return
+    item(key = "pod_cat_h") { SectionHeader("Popularne kanały YouTube") }
+    item(key = "pod_cat_row") {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 2.dp)) {
+            items(suggestions.size, key = { "cat_${it}_" + suggestions[it].channelId }) { i ->
+                val ch = suggestions[i]
+                ChannelSuggestionTile(ch) { model.actions.open(ch.toSubscription()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelSuggestionTile(channel: CatalogChannel, onOpen: () -> Unit) {
+    Surface(
+        onClick = onOpen,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.width(132.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(10.dp)
+        ) {
+            CoverArtworkBox(
+                artworkPathOrUrl = channel.imageUrl,
+                fallbackLabel = channel.title,
+                modifier = Modifier.size(84.dp),
+                cornerRadius = 42.dp
+            )
+            Text(
+                channel.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            if (channel.category.isNotBlank()) {
+                Text(
+                    channel.category,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
 }
 
 private fun toggleSubscription(actions: PodcastActions, sub: PodcastSubscription, subscribed: Boolean) {
@@ -329,24 +424,6 @@ private fun SearchCard(model: PodcastTabModel) {
         }
     }
 }
-
-/** A shared YouTube video as a one-episode "podcast", played as audio through the 3DAC engine. */
-private fun singleVideoFeed(yt: YouTubeLinkMeta, videoId: String): PodcastFeed = PodcastFeed(
-    PodcastSubscription(
-        feedUrl = YouTubeChannels.watchUrl(videoId),
-        title = yt.authorName.ifBlank { "YouTube" },
-        author = "YouTube",
-        imageUrl = yt.thumbnailUrl
-    ),
-    listOf(
-        PodcastEpisode(
-            guid = videoId,
-            title = yt.title,
-            audioUrl = YouTubeChannels.audioUrlFor(videoId),
-            imageUrl = yt.thumbnailUrl
-        )
-    )
-)
 
 @Composable
 private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean, onFollow: () -> Unit, onPlayVideo: (() -> Unit)?) {

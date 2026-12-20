@@ -1734,6 +1734,40 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // ---------- a YouTube link shared to the app ("Udostępnij" -> 3DAC) ----------
+
+    private val _sharedYouTube = MutableStateFlow<pl.radiodrive.app.data.SharedYouTubeState?>(null)
+    val sharedYouTube: StateFlow<pl.radiodrive.app.data.SharedYouTubeState?> = _sharedYouTube.asStateFlow()
+    private var sharedYouTubeJob: Job? = null
+
+    /** Looks up the channel (and video) of a shared link for the one-tap "Dodać kanał?" dialog. */
+    fun prepareSharedYouTube(url: String) {
+        sharedYouTubeJob?.cancel()
+        _sharedYouTube.value = pl.radiodrive.app.data.SharedYouTubeState(loading = true)
+        sharedYouTubeJob = viewModelScope.launch {
+            val (meta, channel) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val m = runCatching { pl.radiodrive.app.data.YouTubeLinkResolver.fetchMetadata(url) }.getOrNull()
+                val c = runCatching { pl.radiodrive.app.data.YouTubeChannels.resolveSubscription(url) }.getOrNull()
+                m to c
+            }
+            _sharedYouTube.value = if (meta == null && channel == null) {
+                pl.radiodrive.app.data.SharedYouTubeState(loading = false, error = "Nie udało się odczytać tego linku YouTube. Sprawdź internet.")
+            } else {
+                pl.radiodrive.app.data.SharedYouTubeState(
+                    loading = false,
+                    meta = meta,
+                    channel = channel,
+                    subscribed = channel != null && prefs.podcastsFlow.first().any { it.feedUrl == channel.feedUrl }
+                )
+            }
+        }
+    }
+
+    fun dismissSharedYouTube() {
+        sharedYouTubeJob?.cancel()
+        _sharedYouTube.value = null
+    }
+
     /** Follows a YouTube channel as an audio podcast: episodes from its public feed, sound via the 3DAC engine. */
     fun followYouTubeChannel(url: String) {
         podcastJob?.cancel()
@@ -1764,7 +1798,24 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var podcastLibraryJob: Job? = null
 
     /** Shows cached episode lists at once; refreshes from the network when stale or incomplete. */
+    private val _youTubeCatalog = MutableStateFlow(pl.radiodrive.app.data.YouTubeCatalog())
+    val youTubeCatalog: StateFlow<pl.radiodrive.app.data.YouTubeCatalog> = _youTubeCatalog.asStateFlow()
+    private var youTubeCatalogLoaded = false
+
+    /** "Popularne kanały YouTube": the list in the app at once, a newer one from GitHub at most daily. */
+    private fun loadYouTubeCatalog() {
+        if (youTubeCatalogLoaded) return
+        youTubeCatalogLoaded = true
+        viewModelScope.launch(Dispatchers.IO) {
+            _youTubeCatalog.value = pl.radiodrive.app.data.YouTubeCatalog.load(app)
+            pl.radiodrive.app.data.YouTubeCatalog.refreshIfStale(app)?.let { fresh ->
+                if (fresh.version >= _youTubeCatalog.value.version) _youTubeCatalog.value = fresh
+            }
+        }
+    }
+
     fun loadPodcastLibrary() {
+        loadYouTubeCatalog()
         viewModelScope.launch {
             val subs = prefs.podcastsFlow.first() // the stored list: just-added subscriptions included
             val cached = kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -2049,6 +2100,80 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState()
             showFeedback("Dodano ${subs.size} do Twoich podcastów. Pobieram odcinki…")
             refreshPodcastLibrary()
+        }
+    }
+
+    // ---------- YouTube account (Google sign-in, read-only subscriptions) ----------
+
+    /** New subscriptions found by the weekly check, offered in the Podcasts tab. */
+    private val _ytNewChannels = MutableStateFlow<List<pl.radiodrive.app.data.YouTubeChannelRow>>(emptyList())
+    val ytNewChannels: StateFlow<List<pl.radiodrive.app.data.YouTubeChannelRow>> = _ytNewChannels.asStateFlow()
+
+    fun youTubeCheckDue(nowMs: Long = System.currentTimeMillis()): Boolean =
+        extras.value.ytConnected && nowMs - extras.value.ytLastCheckMs > YT_CHECK_INTERVAL_MS
+
+    fun onYouTubeLoginStarted() {
+        _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState(loading = true, fromAccount = true)
+    }
+
+    /** Google sign-in did not give access (cancelled, no Play services, app not registered yet). */
+    fun onYouTubeLoginFailed(message: String) {
+        _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState(error = message)
+    }
+
+    /**
+     * With a fresh access token: [interactive] shows the whole list to choose from; the weekly
+     * silent check only remembers channels subscribed on YouTube since the last check.
+     */
+    fun onYouTubeAccessToken(token: String, interactive: Boolean) {
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.YouTubeApi.fetchSubscriptions(token) }
+            }
+            val rows = result.getOrElse { e ->
+                if (interactive) {
+                    _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState(
+                        error = if (e is pl.radiodrive.app.data.YouTubeApi.NotAuthorized) "YouTube nie dał dostępu do listy subskrypcji. Spróbuj zalogować się ponownie."
+                        else "Nie udało się pobrać subskrypcji: ${e.localizedMessage ?: "błąd"}"
+                    )
+                }
+                return@launch
+            }
+            val known = extras.value.ytKnownChannels.toSet()
+            val subscribed = prefs.podcastsFlow.first().map { it.feedUrl }.toSet()
+            prefs.updateExtras {
+                it.copy(ytConnected = true, ytKnownChannels = rows.map { r -> r.channelId }, ytLastCheckMs = System.currentTimeMillis())
+            }
+            if (interactive) {
+                _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState(
+                    rows = rows,
+                    fromAccount = true,
+                    error = if (rows.isEmpty()) "Na tym koncie YouTube nie ma subskrypcji." else ""
+                )
+            } else if (known.isNotEmpty()) {
+                _ytNewChannels.value = rows.filter { it.channelId !in known && it.feedUrl !in subscribed }
+            }
+        }
+    }
+
+    /** "Nowe subskrypcje na YouTube": the channel picker with just the new ones, ticked. */
+    fun reviewNewYouTubeChannels() {
+        val rows = _ytNewChannels.value
+        _ytNewChannels.value = emptyList()
+        if (rows.isEmpty()) return
+        _youTubeSubs.value = pl.radiodrive.app.data.YouTubeSubsImportState(rows = rows, fromAccount = true, preselected = rows.map { it.channelId }.toSet())
+    }
+
+    fun dismissNewYouTubeChannels() {
+        _ytNewChannels.value = emptyList()
+    }
+
+    /** Forgets the connection in the app (access itself is removed in the Google account settings). */
+    fun disconnectYouTube() {
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(ytConnected = false, ytKnownChannels = emptyList(), ytLastCheckMs = 0L) }
+            _ytNewChannels.value = emptyList()
+            showFeedback("Odłączono konto YouTube od aplikacji.")
         }
     }
 
@@ -2687,3 +2812,6 @@ private const val UNDO_WINDOW_MS = 6_000L
 
 /** Channels checked for an audio podcast in one go (each is one directory search). */
 private const val MAX_RSS_CHECKS = 150
+
+/** How often the YouTube subscriptions are checked for new channels (when signed in). */
+private const val YT_CHECK_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000

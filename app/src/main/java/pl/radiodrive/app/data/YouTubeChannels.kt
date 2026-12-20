@@ -80,6 +80,24 @@ object YouTubeChannels {
         return first.startsWith("@") || first in setOf("channel", "c", "user")
     }
 
+    /** A shared YouTube video as a one-episode "podcast", played as audio through the 3DAC engine. */
+    fun singleVideoFeed(meta: YouTubeLinkMeta, videoId: String): PodcastFeed = PodcastFeed(
+        PodcastSubscription(
+            feedUrl = watchUrl(videoId),
+            title = meta.authorName.ifBlank { "YouTube" },
+            author = "YouTube",
+            imageUrl = meta.thumbnailUrl
+        ),
+        listOf(
+            PodcastEpisode(
+                guid = videoId,
+                title = meta.title,
+                audioUrl = audioUrlFor(videoId),
+                imageUrl = meta.thumbnailUrl
+            )
+        )
+    )
+
     data class ChannelPage(val channelId: String, val title: String, val imageUrl: String)
 
     /** Reads the channel id, name and avatar from a channel page (the RSS link every channel page carries). */

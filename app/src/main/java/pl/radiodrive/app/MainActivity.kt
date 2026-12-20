@@ -364,6 +364,7 @@ class MainActivity : ComponentActivity() {
             // ---- Podcasts: "Zarządzaj", OPML, YouTube subscriptions from Takeout ----
             var showPodcastManage by rememberSaveable { mutableStateOf(false) }
             val podcastLibraryForPlayer by viewModel.podcastLibrary.collectAsStateWithLifecycle()
+            val youTubeCatalog by viewModel.youTubeCatalog.collectAsStateWithLifecycle()
             var showYouTubeSubs by rememberSaveable { mutableStateOf(false) }
             val podcastRemoval by viewModel.podcastRemoval.collectAsStateWithLifecycle()
             val youTubeSubsState by viewModel.youTubeSubs.collectAsStateWithLifecycle()
@@ -373,6 +374,40 @@ class MainActivity : ComponentActivity() {
             val opmlImportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri -> if (uri != null) viewModel.importOpml(uri) }
+            // ---- Google sign-in for the YouTube subscriptions list (read-only) ----
+            val youTubeAuthLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult()
+            ) { result ->
+                val token = runCatching {
+                    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this@MainActivity)
+                        .getAuthorizationResultFromIntent(result.data).accessToken
+                }.getOrNull()
+                if (token != null) viewModel.onYouTubeAccessToken(token, interactive = true)
+                else viewModel.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
+            }
+            /** [interactive]: may show Google's account and consent screens; otherwise only a silent refresh. */
+            fun requestYouTubeAccess(interactive: Boolean) {
+                if (interactive) viewModel.onYouTubeLoginStarted()
+                val request = com.google.android.gms.auth.api.identity.AuthorizationRequest.builder()
+                    .setRequestedScopes(listOf(com.google.android.gms.common.api.Scope(pl.radiodrive.app.data.YouTubeApi.SCOPE)))
+                    .build()
+                runCatching {
+                    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this@MainActivity)
+                        .authorize(request)
+                        .addOnSuccessListener { auth ->
+                            val pending = auth.pendingIntent
+                            when {
+                                auth.hasResolution() && pending != null -> if (interactive) {
+                                    youTubeAuthLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pending.intentSender).build())
+                                }
+                                auth.accessToken != null -> viewModel.onYouTubeAccessToken(auth.accessToken!!, interactive)
+                                interactive -> viewModel.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
+                            }
+                        }
+                        .addOnFailureListener { if (interactive) viewModel.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE) }
+                }.onFailure { if (interactive) viewModel.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE) }
+            }
+            val ytNewChannels by viewModel.ytNewChannels.collectAsStateWithLifecycle()
             val youTubeSubsLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri -> if (uri != null) viewModel.loadYouTubeSubscriptions(uri) }
@@ -399,6 +434,9 @@ class MainActivity : ComponentActivity() {
                         youTubeImportText = url
                         showYouTubeImport = true
                         viewModel.importYouTubeText(url)
+                    } else if (pl.radiodrive.app.data.YouTubeLinkResolver.isYouTubeUrl(url)) {
+                        // A channel or video from the YouTube app: one-tap "Dodać kanał?".
+                        viewModel.prepareSharedYouTube(url)
                     } else {
                         podcastTabRequest++
                         viewModel.addPodcastByUrl(url)
@@ -408,6 +446,27 @@ class MainActivity : ComponentActivity() {
             }
             var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
             val podcastSubs by viewModel.podcasts.collectAsStateWithLifecycle()
+            val sharedYouTube by viewModel.sharedYouTube.collectAsStateWithLifecycle()
+            sharedYouTube?.let { shared ->
+                pl.radiodrive.app.ui.screens.SharedYouTubeDialog(
+                    state = shared,
+                    onFollow = { channel ->
+                        viewModel.dismissSharedYouTube()
+                        podcastTabRequest++
+                        viewModel.openPodcast(channel, subscribeOnSuccess = true)
+                    },
+                    onOpenChannel = { channel ->
+                        viewModel.dismissSharedYouTube()
+                        podcastTabRequest++
+                        viewModel.openPodcast(channel)
+                    },
+                    onPlayVideo = { meta, id ->
+                        viewModel.dismissSharedYouTube()
+                        viewModel.playPodcastEpisode(pl.radiodrive.app.data.YouTubeChannels.singleVideoFeed(meta, id), 0)
+                    },
+                    onDismiss = viewModel::dismissSharedYouTube
+                )
+            }
             val radioRecording by viewModel.radioRecording.collectAsStateWithLifecycle()
             val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
             val listenBrainzState by viewModel.listenBrainz.collectAsStateWithLifecycle()
@@ -680,7 +739,12 @@ class MainActivity : ComponentActivity() {
                             refreshLibrary = viewModel::refreshPodcastLibrary,
                             followYouTubeChannel = viewModel::followYouTubeChannel,
                             openManage = { showPodcastManage = true },
-                            undoRemoval = viewModel::undoPodcastRemoval
+                            undoRemoval = viewModel::undoPodcastRemoval,
+                            reviewNewYouTube = {
+                                viewModel.reviewNewYouTubeChannels()
+                                showYouTubeSubs = true
+                            },
+                            dismissNewYouTube = viewModel::dismissNewYouTubeChannels
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
@@ -690,7 +754,9 @@ class MainActivity : ComponentActivity() {
                         library = podcastLibrary,
                         extras = extrasState,
                         actions = podcastActions,
-                        removal = podcastRemoval
+                        removal = podcastRemoval,
+                        catalog = youTubeCatalog,
+                        ytNewChannels = ytNewChannels
                     )
                     if (showPodcastManage) {
                         val manageActions = remember(viewModel) {
@@ -726,10 +792,18 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { showPodcastManage = false }
                         )
                     }
+                    // Weekly, while the Podcasts tab is in use: new YouTube subscriptions (signed-in users only).
+                    androidx.compose.runtime.LaunchedEffect(podcastTabRequest, podcastSubs.size, extrasState.ytConnected) {
+                        if (viewModel.youTubeCheckDue()) requestYouTubeAccess(interactive = false)
+                    }
                     if (showYouTubeSubs) {
                         pl.radiodrive.app.ui.screens.YouTubeSubscriptionsSheet(
                             state = youTubeSubsState,
                             subscribed = podcastSubs,
+                            loginOpen = youTubeCatalog.youtubeLogin,
+                            connected = extrasState.ytConnected,
+                            onSignIn = { requestYouTubeAccess(interactive = true) },
+                            onDisconnect = viewModel::disconnectYouTube,
                             onPickCsv = { youTubeSubsLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream")) },
                             onCheckRss = viewModel::checkYouTubeSubscriptionsRss,
                             onAdd = { selected, preferRss ->
@@ -1352,3 +1426,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private const val YOUTUBE_LOGIN_UNAVAILABLE =
+    "Logowanie przez Google nie jest jeszcze włączone w tej wersji (czeka na zatwierdzenie przez Google) albo zostało anulowane. " +
+        "Na razie wczytaj plik subscriptions.csv z Google Takeout."

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "youtubeLogin": false,
+  "channels": [
+    {
+      "channelId": "UClhEl4bMD8_escGCCTmRAYg",
+      "title": "Kanał Zero",
+      "category": "Rozmowy i publicystyka",
+      "description": "Wywiady, programy publicystyczne i transmisje (Godzina Zero, Śniadanie Symetrystów).",
+      "imageUrl": "https://yt3.googleusercontent.com/JYzME6mj72Cx-S4j60dosUU4HKv6bc0Zl0c9nJtKK7V5Qabqox5DNvnO8DjbzJYyabJJpocAcDo=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCNbQpy2EqkiK0AUdyyr35vA",
+      "title": "Kanał Zero Extra",
+      "category": "Rozmowy i publicystyka",
+      "description": "Dodatkowe programy i fragmenty Kanału Zero.",
+      "imageUrl": "https://yt3.googleusercontent.com/0IuHOl8PQXHsCyjVylmJguUa6XinKYRMWg3u4G1cJ0JtZCEqTFSIONbp1Xp6mSli1uxO8DpKQQ=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCjm6FscF7zdV37gnxNoF6DQ",
+      "title": "Kanał Sportowy",
+      "category": "Sport",
+      "description": "Piłka nożna i sport: Hejt Park, rozmowy, studia meczowe.",
+      "imageUrl": "https://yt3.googleusercontent.com/ytc/AIdro_kuo4tWSVB1DS03kHvVwQ3JVr-QDDbWD2hcpQbUFdKfCw=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCsOsC07_jdCII52CAW9SbUg",
+      "title": "Mówiąc Inaczej",
+      "category": "Nauka i wiedza",
+      "description": "Język polski, ciekawostki i rozmowy o słowach.",
+      "imageUrl": "https://yt3.googleusercontent.com/ytc/AIdro_nugesQBdmO7BdD663xLupBTuK3EFHdYEVsXRkA3lYx45Q=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCtcUMxUSMWUNBfOaKUv5cjg",
+      "title": "Nauka. To Lubię",
+      "category": "Nauka i wiedza",
+      "description": "Nauka i technologia – Tomasz Rożek.",
+      "imageUrl": "https://yt3.googleusercontent.com/ytc/AIdro_nCZOaKga77aQfpVdHLC8S37TJZotKsNj_Tog5gntCynA=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCwz-vpQaawff1CxXKpU-FAw",
+      "title": "7 metrów pod ziemią",
+      "category": "Rozmowy i publicystyka",
+      "description": "Długie rozmowy Rafała Gębury z ciekawymi ludźmi.",
+      "imageUrl": "https://yt3.googleusercontent.com/8q2mHqokrpJwb1M8SzaARxoomSeqdsiekAFgQqINxI2A5NavYVyETuwIY-Y_MMOw6fxULOq_-zI=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCjHJwETvfm2y9vPIyJpVgZA",
+      "title": "Przygody Przedsiębiorców",
+      "category": "Biznes",
+      "description": "Rozmowy o biznesie i przedsiębiorczości.",
+      "imageUrl": "https://yt3.googleusercontent.com/4zUIeIkeGj0CcEm5hgYJfFqBK7Ev_wEXA3SqCEQyznt4j7kzc_28-wGjgNx7ENORx3qetqnVeA=s240-c-k-c0x00ffffff-no-rj"
+    },
+    {
+      "channelId": "UCvR7rN8Q_SZxE7rVFOMsgVA",
+      "title": "Kryminatorium",
+      "category": "Kryminał",
+      "description": "Historie kryminalne.",
+      "imageUrl": "https://yt3.googleusercontent.com/LEs-vNV0-PPIB_OGVfF2Mf17ueSY9I47LhLYFlAO6iC2nFdzmib9WU4V9f8K6aTa_MVxf1B_=s240-c-k-c0x00ffffff-no-rj"
+    }
+  ]
+}

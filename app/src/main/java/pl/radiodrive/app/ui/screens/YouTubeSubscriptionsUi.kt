@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import pl.radiodrive.app.ui.components.CoverArtworkBox
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Podcasts
@@ -55,6 +57,11 @@ import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 fun YouTubeSubscriptionsSheet(
     state: YouTubeSubsImportState,
     subscribed: List<PodcastSubscription>,
+    /** Google sign-in is open to everybody (switched on in the channel list on GitHub). */
+    loginOpen: Boolean,
+    connected: Boolean,
+    onSignIn: () -> Unit,
+    onDisconnect: () -> Unit,
     onPickCsv: () -> Unit,
     onCheckRss: () -> Unit,
     onAdd: (selected: Set<String>, preferRss: Set<String>) -> Unit,
@@ -63,7 +70,7 @@ fun YouTubeSubscriptionsSheet(
 ) {
     val sheetState = rememberExpandedSheetState()
     var query by rememberSaveable { mutableStateOf("") }
-    var selected by remember(state.rows) { mutableStateOf(emptySet<String>()) }
+    var selected by remember(state.rows) { mutableStateOf(state.preselected) }
     // Channels where the user switched the audio podcast off and wants YouTube itself.
     var youTubeInstead by remember(state.rows) { mutableStateOf(emptySet<String>()) }
     val subscribedUrls = subscribed.map { it.feedUrl }.toSet()
@@ -84,7 +91,11 @@ fun YouTubeSubscriptionsSheet(
             ) {
                 item(key = "title") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Subskrypcje YouTube", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (state.fromAccount && state.preselected.isNotEmpty()) "Nowe subskrypcje YouTube" else "Subskrypcje YouTube",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
                         Text(
                             "Wybierz kanały, których chcesz słuchać jak podcastów – bez obrazu, przez silnik 3DAC.",
                             style = MaterialTheme.typography.bodySmall,
@@ -94,7 +105,7 @@ fun YouTubeSubscriptionsSheet(
                 }
                 when {
                     state.loading -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    state.rows.isEmpty() -> item(key = "pick") { PickCsv(state.error, onPickCsv) }
+                    state.rows.isEmpty() -> item(key = "pick") { PickSource(state.error, loginOpen, connected, onSignIn, onDisconnect, onPickCsv) }
                     else -> {
                         item(key = "tools") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,7 +125,7 @@ fun YouTubeSubscriptionsSheet(
                                         Text(if (selectable.isNotEmpty() && selected.containsAll(selectable.map { it.channelId })) "Odznacz widoczne" else "Zaznacz widoczne")
                                     }
                                     Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = onReset) { Text("Inny plik") }
+                                    TextButton(onClick = onReset) { Text(if (state.fromAccount) "Wróć" else "Inny plik") }
                                 }
                                 RssCheckCard(state, onCheckRss)
                             }
@@ -124,6 +135,7 @@ fun YouTubeSubscriptionsSheet(
                             val rss = state.rss[row.channelId]
                             ChannelRow(
                                 title = row.title,
+                                imageUrl = row.imageUrl,
                                 checked = row.channelId in selected,
                                 already = have,
                                 rss = rss,
@@ -155,6 +167,37 @@ fun YouTubeSubscriptionsSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PickSource(
+    error: String,
+    loginOpen: Boolean,
+    connected: Boolean,
+    onSignIn: () -> Unit,
+    onDisconnect: () -> Unit,
+    onPickCsv: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Google sign-in: the main way once Google has approved the app, a beta before that.
+        if (loginOpen || connected) {
+            Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(if (connected) "Pobierz moje subskrypcje" else "Zaloguj przez Google", modifier = Modifier.padding(start = 6.dp))
+            }
+            Text(
+                "Tylko odczyt listy subskrypcji. Aplikacja nie widzi hasła i nie zmienia niczego na Twoim koncie.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (connected) TextButton(onClick = onDisconnect) { Text("Odłącz konto YouTube") }
+            Text("albo z pliku:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        PickCsv(error, onPickCsv)
+        if (!loginOpen && !connected) {
+            TextButton(onClick = onSignIn) { Text("Zaloguj przez Google (wersja testowa)") }
         }
     }
 }
@@ -211,6 +254,7 @@ private fun RssCheckCard(state: YouTubeSubsImportState, onCheckRss: () -> Unit) 
 @Composable
 private fun ChannelRow(
     title: String,
+    imageUrl: String,
     checked: Boolean,
     already: Boolean,
     rss: PodcastSubscription?,
@@ -227,6 +271,10 @@ private fun ChannelRow(
         Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = checked || already, enabled = !already, onCheckedChange = { onToggle() })
+                if (imageUrl.isNotBlank()) {
+                    CoverArtworkBox(artworkPathOrUrl = imageUrl, fallbackLabel = title, modifier = Modifier.size(36.dp), cornerRadius = 18.dp)
+                    Spacer(Modifier.size(10.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (already) {

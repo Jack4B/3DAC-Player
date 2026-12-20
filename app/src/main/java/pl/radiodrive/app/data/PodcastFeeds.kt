@@ -115,7 +115,7 @@ object Opml {
 }
 
 /** One channel from a Google Takeout `subscriptions.csv`. */
-data class YouTubeChannelRow(val channelId: String, val title: String) {
+data class YouTubeChannelRow(val channelId: String, val title: String, val imageUrl: String = "") {
     val feedUrl: String get() = YouTubeChannels.feedUrlFor(channelId)
 }
 
@@ -135,4 +135,63 @@ object YouTubeSubscriptionsImport {
             val title = cells.firstOrNull { it.isNotEmpty() && it != id && !it.startsWith("http") } ?: id
             YouTubeChannelRow(id, title)
         }.distinctBy { it.channelId }
+}
+
+/**
+ * The signed-in user's YouTube subscriptions over the official YouTube Data API (read-only scope).
+ * The access token comes from Google sign-in on the phone; nothing is stored but the channel list.
+ */
+object YouTubeApi {
+    const val SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
+    private const val MAX_PAGES = 20 // 1000 channels
+
+    class NotAuthorized : Exception("not authorized")
+
+    data class Page(val rows: List<YouTubeChannelRow>, val nextPageToken: String?)
+
+    fun parsePage(json: String): Page {
+        val o = org.json.JSONObject(json)
+        val items = o.optJSONArray("items") ?: org.json.JSONArray()
+        val rows = (0 until items.length()).mapNotNull { i ->
+            val snippet = items.optJSONObject(i)?.optJSONObject("snippet") ?: return@mapNotNull null
+            val id = snippet.optJSONObject("resourceId")?.optString("channelId").orEmpty()
+            if (!Regex("""^UC[A-Za-z0-9_-]{22}$""").matches(id)) return@mapNotNull null
+            val thumbs = snippet.optJSONObject("thumbnails")
+            val image = listOf("medium", "high", "default").firstNotNullOfOrNull { k ->
+                thumbs?.optJSONObject(k)?.optString("url")?.takeIf { it.startsWith("https://") }
+            }.orEmpty()
+            YouTubeChannelRow(id, snippet.optString("title").ifBlank { id }, image)
+        }
+        return Page(rows, o.optString("nextPageToken").ifBlank { null })
+    }
+
+    /** All subscriptions, A–Z as YouTube sorts them. Throws [NotAuthorized] on 401/403. */
+    fun fetchSubscriptions(accessToken: String): List<YouTubeChannelRow> {
+        val all = ArrayList<YouTubeChannelRow>()
+        var token: String? = null
+        repeat(MAX_PAGES) {
+            val url = "https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50&order=alphabetical" +
+                (token?.let { "&pageToken=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 12_000
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+            }
+            try {
+                when (conn.responseCode) {
+                    200 -> Unit
+                    401, 403 -> throw NotAuthorized()
+                    else -> error("YouTube API: HTTP ${conn.responseCode}")
+                }
+                val page = parsePage(conn.inputStream.bufferedReader().use { it.readText() })
+                all += page.rows
+                token = page.nextPageToken ?: return all.distinctBy { it.channelId }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return all.distinctBy { it.channelId }
+    }
 }

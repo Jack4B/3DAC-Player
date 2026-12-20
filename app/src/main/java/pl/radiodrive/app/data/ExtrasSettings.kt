@@ -43,6 +43,11 @@ data class ExtrasSettings(
     val hearing: HearingSettings = HearingSettings(),
     val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList(),
     val podcastQueue: List<QueuedEpisode> = emptyList(),
+    /** Signed in to YouTube (Google) for the subscriptions list; the token itself is not stored. */
+    val ytConnected: Boolean = false,
+    /** Channel ids seen in the last subscriptions check, to point out new ones. */
+    val ytKnownChannels: List<String> = emptyList(),
+    val ytLastCheckMs: Long = 0L,
     /** How "Twoje podcasty" is ordered: one of [PodcastLibrary.SORT_MODES]. */
     val podcastSort: String = PodcastLibrary.SORT_CUSTOM,
     /** Shared progress file (a document the user picked, e.g. in Google Drive). */
@@ -83,6 +88,9 @@ data class ExtrasSettings(
         .put("recs", pl.radiodrive.app.alarm.RecordingSchedule.encodeList(recordings))
         .put("podQ", PodcastQueue.encode(podcastQueue))
         .put("podSort", podcastSort)
+        .put("ytConn", ytConnected)
+        .put("ytKnown", org.json.JSONArray(ytKnownChannels))
+        .put("ytCheck", ytLastCheckMs)
         .put("syncUri", syncUri)
         .put("syncAuto", syncAuto)
         .put("syncLast", lastSyncMs)
@@ -131,6 +139,9 @@ data class ExtrasSettings(
                     recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs")),
                     podcastQueue = PodcastQueue.decode(o.optJSONArray("podQ")),
                     podcastSort = o.optString("podSort").takeIf { it in PodcastLibrary.SORT_MODES } ?: PodcastLibrary.SORT_CUSTOM,
+                    ytConnected = o.optBoolean("ytConn"),
+                    ytKnownChannels = o.optJSONArray("ytKnown")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                    ytLastCheckMs = o.optLong("ytCheck"),
                     syncUri = o.optString("syncUri"),
                     syncAuto = o.optBoolean("syncAuto", true),
                     lastSyncMs = o.optLong("syncLast"),

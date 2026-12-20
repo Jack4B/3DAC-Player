@@ -9,6 +9,15 @@ data class PodcastLibraryState(
     val failed: Set<String> = emptySet()
 )
 
+/** A YouTube link shared to the app: the channel to follow and, for a video, the video itself. */
+data class SharedYouTubeState(
+    val loading: Boolean = true,
+    val meta: YouTubeLinkMeta? = null,
+    val channel: PodcastSubscription? = null,
+    val subscribed: Boolean = false,
+    val error: String = ""
+)
+
 /** Podcasts just removed, while "Cofnij" can still bring them back. */
 data class PodcastRemoval(val titles: List<String>, val withData: Boolean) {
     val label: String get() = if (titles.size == 1) "Usunięto „${titles.first()}”" else "Usunięto ${titles.size} podcasty"
@@ -23,7 +32,11 @@ data class YouTubeSubsImportState(
     val checked: Int = 0,
     /** Channel id -> the creator's audio podcast (RSS), when one was found. */
     val rss: Map<String, PodcastSubscription> = emptyMap(),
-    val error: String = ""
+    val error: String = "",
+    /** The list came from the signed-in YouTube account (not a Takeout file). */
+    val fromAccount: Boolean = false,
+    /** Channels to tick at once (e.g. new subscriptions since the last check). */
+    val preselected: Set<String> = emptySet()
 )
 
 /** One episode inside a known feed, so it can be played with the rest of that feed as the queue. */
