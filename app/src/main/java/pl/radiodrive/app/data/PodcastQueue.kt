@@ -57,7 +57,7 @@ object PodcastQueue {
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val feed = o.optString("f")
             val audio = o.optString("u")
-            if (!PodcastCodec.isHttpUrl(feed) || !PodcastCodec.isHttpUrl(audio)) return@mapNotNull null
+            if (!PodcastCodec.isHttpUrl(feed) || !PodcastCodec.isEpisodeUrl(audio)) return@mapNotNull null
             QueuedEpisode(
                 PodcastSubscription(feed, o.optString("pt").ifBlank { feed }, o.optString("pa"), o.optString("pi")),
                 PodcastEpisode(

@@ -13,8 +13,8 @@ android {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23
-        versionName = "3.1.0"
+        versionCode = 24
+        versionName = "3.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -98,6 +98,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.webkit)
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)

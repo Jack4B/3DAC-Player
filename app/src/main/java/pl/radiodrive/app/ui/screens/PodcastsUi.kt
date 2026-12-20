@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import pl.radiodrive.app.data.YouTubeChannels
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -134,7 +135,9 @@ class PodcastActions(
     val clearSearch: () -> Unit = {},
     /** Shows cached episodes; refreshes from the network only when stale. */
     val loadLibrary: () -> Unit = {},
-    val refreshLibrary: () -> Unit = {}
+    val refreshLibrary: () -> Unit = {},
+    /** Follows a YouTube channel as audio (channel or video link). */
+    val followYouTubeChannel: (String) -> Unit = {}
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -182,7 +185,16 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     val actions = model.actions
     val subs = model.subscriptions
     item(key = "pod_search") { SearchCard(model) }
-    browse.youtubeMeta?.let { yt -> item(key = "pod_yt") { YouTubeCard(yt, hasResults = browse.searchResults.isNotEmpty()) } }
+    browse.youtubeMeta?.let { yt ->
+        item(key = "pod_yt") {
+            YouTubeCard(
+                yt,
+                hasResults = browse.searchResults.isNotEmpty(),
+                onFollow = { actions.followYouTubeChannel(yt.canonicalUrl) },
+                onPlayVideo = yt.videoId?.let { id -> { actions.play(singleVideoFeed(yt, id), 0) } }
+            )
+        }
+    }
     if (browse.searchResults.isNotEmpty()) {
         item(key = "pod_results_h") {
             SectionHeader("Wyniki wyszukiwania", actionLabel = "Wyczyść", onAction = actions.clearSearch)
@@ -309,8 +321,26 @@ private fun SearchCard(model: PodcastTabModel) {
     }
 }
 
+/** A shared YouTube video as a one-episode "podcast", played as audio through the 3DAC engine. */
+private fun singleVideoFeed(yt: YouTubeLinkMeta, videoId: String): PodcastFeed = PodcastFeed(
+    PodcastSubscription(
+        feedUrl = YouTubeChannels.watchUrl(videoId),
+        title = yt.authorName.ifBlank { "YouTube" },
+        author = "YouTube",
+        imageUrl = yt.thumbnailUrl
+    ),
+    listOf(
+        PodcastEpisode(
+            guid = videoId,
+            title = yt.title,
+            audioUrl = YouTubeChannels.audioUrlFor(videoId),
+            imageUrl = yt.thumbnailUrl
+        )
+    )
+)
+
 @Composable
-private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean) {
+private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean, onFollow: () -> Unit, onPlayVideo: (() -> Unit)?) {
     val context = LocalContext.current
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -320,14 +350,26 @@ private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean) {
                 Text("Kanał: ${yt.authorName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                if (hasResults) "Poniżej pasujące podcasty audio (RSS, bez reklam YouTube)."
-                else "Ten twórca nie ma podcastu audio w katalogu. Możesz otworzyć film w YouTube albo wkleić adres RSS.",
+                if (hasResults) "Poniżej pasujące podcasty audio (RSS, bez reklam YouTube). Możesz też słuchać samego kanału YouTube."
+                else "Ten twórca nie ma podcastu audio w katalogu. Możesz słuchać kanału YouTube jako audio – bez obrazu, przez silnik 3DAC.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedButton(onClick = { quietly { context.startActivity(Intent(Intent.ACTION_VIEW, yt.canonicalUrl.toUri())) } }) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("Otwórz w YouTube", modifier = Modifier.padding(start = 6.dp))
+            if (onPlayVideo != null) {
+                Button(onClick = onPlayVideo) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Odtwórz ten film (sam dźwięk)", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = onFollow) {
+                    Icon(Icons.Rounded.Podcasts, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Słuchaj kanału", modifier = Modifier.padding(start = 6.dp))
+                }
+                OutlinedButton(onClick = { quietly { context.startActivity(Intent(Intent.ACTION_VIEW, yt.canonicalUrl.toUri())) } }) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("YouTube", modifier = Modifier.padding(start = 6.dp))
+                }
             }
         }
     }

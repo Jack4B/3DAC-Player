@@ -1,0 +1,124 @@
+package pl.radiodrive.app.audio.youtube
+
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import pl.radiodrive.app.data.YouTubeChannels
+import java.io.IOException
+
+/**
+ * `ytaudio://<videoId>` as a WAV stream for ExoPlayer: a 44-byte header, then the PCM the YouTube
+ * player produces (see [YouTubeAudioEngine]). Byte offsets map to the video's time, so ExoPlayer's
+ * own seeking (notification, Android Auto, ±30 s) becomes a seek of the YouTube player.
+ */
+@UnstableApi
+class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
+    private var uri: Uri? = null
+    private var videoId: String? = null
+    private var header: ByteArray? = null
+    private var headerPos = 0
+    private var remaining = C.LENGTH_UNSET.toLong()
+    private var opened = false
+
+    override fun open(dataSpec: DataSpec): Long {
+        val id = YouTubeChannels.videoIdOf(dataSpec.uri.toString()) ?: throw IOException("Nieprawidłowy adres YouTube")
+        transferInitializing(dataSpec)
+        uri = dataSpec.uri
+        videoId = id
+        // The tap asks the page for 48 kHz; the rate of an already loaded video is known exactly.
+        val knownRate = YouTubeAudioEngine.loadedSampleRate(id) ?: 48_000
+        val startSec = WavHeader.secondsAt(dataSpec.position, knownRate, YouTubeAudioEngine.CHANNELS)
+        val info = YouTubeAudioEngine.open(id, startSec)
+        val bps = WavHeader.bytesPerSecond(info.sampleRate, YouTubeAudioEngine.CHANNELS).toLong()
+        // A little slack past the reported duration: the stream really ends when the video does.
+        val dataBytes = if (info.isLive) WavHeader.MAX_DATA_BYTES
+        else ((info.durationSec + 30.0) * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
+        val total = WavHeader.SIZE + dataBytes
+        header = if (dataSpec.position < WavHeader.SIZE) {
+            WavHeader.build(info.sampleRate, YouTubeAudioEngine.CHANNELS, dataBytes).copyOfRange(dataSpec.position.toInt(), WavHeader.SIZE)
+        } else null
+        headerPos = 0
+        remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else (total - dataSpec.position).coerceAtLeast(0)
+        opened = true
+        transferStarted(dataSpec)
+        return remaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (remaining == 0L) return C.RESULT_END_OF_INPUT
+        val want = if (remaining > 0) minOf(length.toLong(), remaining).toInt() else length
+        val h = header
+        val n = if (h != null && headerPos < h.size) {
+            val c = minOf(want, h.size - headerPos)
+            System.arraycopy(h, headerPos, buffer, offset, c)
+            headerPos += c
+            c
+        } else {
+            YouTubeAudioEngine.read(videoId ?: return C.RESULT_END_OF_INPUT, buffer, offset, want)
+        }
+        if (n < 0) return C.RESULT_END_OF_INPUT
+        if (remaining > 0) remaining -= n
+        bytesTransferred(n)
+        return n
+    }
+
+    override fun getUri(): Uri? = uri
+
+    override fun close() {
+        uri = null
+        header = null
+        if (opened) {
+            opened = false
+            videoId?.let { YouTubeAudioEngine.release(it) }
+            transferEnded()
+        }
+    }
+
+    class Factory : DataSource.Factory {
+        override fun createDataSource(): DataSource = YouTubeAudioDataSource()
+    }
+}
+
+/** Sends `ytaudio://` to [YouTubeAudioDataSource] and everything else to the usual data source. */
+@UnstableApi
+class SchemeRoutingDataSource(
+    private val fallback: DataSource,
+    private val youTube: DataSource
+) : DataSource {
+    private var active: DataSource? = null
+
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+        fallback.addTransferListener(transferListener)
+        youTube.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val target = if (dataSpec.uri.scheme == YouTubeChannels.SCHEME) youTube else fallback
+        active = target
+        return target.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        active?.read(buffer, offset, length) ?: throw IOException("źródło nie jest otwarte")
+
+    override fun getUri(): Uri? = active?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = active?.responseHeaders ?: emptyMap()
+
+    override fun close() {
+        try {
+            active?.close()
+        } finally {
+            active = null
+        }
+    }
+
+    class Factory(private val fallback: DataSource.Factory) : DataSource.Factory {
+        override fun createDataSource(): DataSource =
+            SchemeRoutingDataSource(fallback.createDataSource(), YouTubeAudioDataSource())
+    }
+}

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.quietly
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
@@ -466,6 +467,12 @@ private fun GoogleImagesWebViewPicker(
                         )
 
                         webViewClient = object : WebViewClient() {
+                            // A crashed or killed page renderer must not take the app down with it.
+                            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                                quietly { view?.destroy() }
+                                return true
+                            }
+
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?

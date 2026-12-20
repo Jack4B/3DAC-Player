@@ -1702,6 +1702,25 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /** Follows a YouTube channel as an audio podcast: episodes from its public feed, sound via the 3DAC engine. */
+    fun followYouTubeChannel(url: String) {
+        podcastJob?.cancel()
+        _podcastBrowse.update { it.copy(loadingFeed = true, message = null) }
+        podcastJob = viewModelScope.launch {
+            val sub = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { pl.radiodrive.app.data.YouTubeChannels.resolveSubscription(url) }.getOrNull()
+            }
+            if (sub == null) {
+                _podcastBrowse.update {
+                    it.copy(loadingFeed = false, message = "Nie udało się odczytać kanału YouTube. Sprawdź link lub połączenie.")
+                }
+                return@launch
+            }
+            _podcastBrowse.update { it.copy(youtubeMeta = null, searchResults = emptyList()) }
+            openPodcast(sub, subscribeOnSuccess = true)
+        }
+    }
+
     fun clearPodcastSearch() = _podcastBrowse.update { it.copy(searchResults = emptyList(), message = null, youtubeMeta = null, searching = false) }
 
     fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, loadingFeed = false, youtubeMatchedEpisodeIndex = null) }

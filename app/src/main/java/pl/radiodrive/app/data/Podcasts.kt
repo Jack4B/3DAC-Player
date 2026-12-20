@@ -121,7 +121,7 @@ object PodcastCodec {
         val eps = (0 until arr.length()).mapNotNull { i ->
             val e = arr.optJSONObject(i) ?: return@mapNotNull null
             val audio = e.optString("u")
-            if (!isHttpUrl(audio)) null else PodcastEpisode(
+            if (!isEpisodeUrl(audio)) null else PodcastEpisode(
                 guid = e.optString("g").ifBlank { audio },
                 title = e.optString("t").ifBlank { "Odcinek" },
                 audioUrl = audio,
@@ -206,17 +206,30 @@ object PodcastCodec {
                     break
                 }
             }
+            // YouTube channel feed: no enclosure, but a video id the app can play as audio
+            val videoId = childText(entry, "videoId", YT_NS)
+            var thumbnail = ""
+            var ytDescription = ""
+            if (audioUrl.isBlank() && videoId.isNotBlank()) {
+                audioUrl = YouTubeChannels.audioUrlFor(videoId)
+                if (!YouTubeChannels.isYouTubeAudio(audioUrl)) return@mapNotNull null
+                firstChild(entry, "group", MEDIA_NS)?.let { group ->
+                    thumbnail = firstChild(group, "thumbnail", MEDIA_NS)?.getAttribute("url")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty()
+                    ytDescription = childText(group, "description", MEDIA_NS)
+                }
+            }
             if (audioUrl.isBlank()) return@mapNotNull null
             val epTitle = childText(entry, "title", ns).ifBlank { childText(entry, "title") }.ifBlank { "Odcinek" }
             val guid = childText(entry, "id", ns).ifBlank { audioUrl }
             val dateRaw = childText(entry, "published", ns).ifBlank { childText(entry, "updated", ns) }
-            val desc = stripHtml(childText(entry, "summary", ns).ifBlank { childText(entry, "content", ns) }).take(600)
+            val desc = stripHtml(childText(entry, "summary", ns).ifBlank { childText(entry, "content", ns) }.ifBlank { ytDescription }).take(600)
             PodcastEpisode(
                 guid = guid,
                 title = epTitle.trim(),
                 audioUrl = audioUrl,
                 pubDateMs = parseIso8601(dateRaw),
-                description = desc
+                description = desc,
+                imageUrl = thumbnail
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
         return if (episodes.isEmpty()) null else PodcastFeed(sub, episodes)
@@ -360,7 +373,12 @@ object PodcastCodec {
 
     fun isHttpUrl(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://")
 
+    /** An episode plays from a web address or, for followed YouTube channels, from `ytaudio://<id>`. */
+    fun isEpisodeUrl(url: String): Boolean = isHttpUrl(url) || YouTubeChannels.isYouTubeAudio(url)
+
     private const val ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+    private const val YT_NS = "http://www.youtube.com/xml/schemas/2015"
+    private const val MEDIA_NS = "http://search.yahoo.com/mrss/"
     private const val PODCAST_NS = "https://podcastindex.org/namespace/1.0"
     private const val PODCAST_NS_OLD = "https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/1.0.md"
     private const val PSC_NS = "http://podlove.org/simple-chapters"

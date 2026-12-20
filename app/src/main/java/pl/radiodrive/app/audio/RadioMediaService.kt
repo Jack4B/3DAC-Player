@@ -256,6 +256,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         super.onCreate()
         app = application as RadioDriveApp
         PlaybackEngineBridge.commandReceiver = this
+        pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.init(this)
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -381,7 +382,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .build()
         radioPlayer.addListener(radioPlayerListener)
 
+        // ytaudio:// (YouTube channels) is the PCM of YouTube's own player, piped in as WAV;
+        // everything else goes through the usual file / content / http sources.
+        val localSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+            pl.radiodrive.app.audio.youtube.SchemeRoutingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this))
+        )
         localPlayer = ExoPlayer.Builder(this, localAudiophileRenderersFactory)
+            .setMediaSourceFactory(localSourceFactory)
             .setLoadControl(hiResLocalLoadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -1275,7 +1282,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private fun applyPodcastSpeedIfNeeded() {
         if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
         val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
-        val speed = if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) && track != null) {
+        val speed = if (track != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)) {
+            // YouTube plays in real time; a faster player would run out of audio.
+            1.0f
+        } else if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) && track != null) {
             currentExtras.prefsFor(track.folderUriString.removePrefix(pl.radiodrive.app.data.PodcastCodec.FOLDER_PREFIX)).speed
         } else 1.0f
         if (localPlayer.playbackParameters.speed != speed) {
@@ -1417,7 +1427,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (!pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) || track == null) return
         if (!force && ++podcastProgressTick % 20 != 0) return
         val pos = localPlayer.currentPosition.coerceAtLeast(0L)
-        val dur = localPlayer.duration.takeIf { it > 0L } ?: track.durationMs
+        val youTube = pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)
+        // A YouTube stream declares 30 s more than the video, so the real end is never cut off.
+        val dur = (localPlayer.duration.takeIf { it > 0L }?.let { if (youTube) it - 30_000L else it } ?: track.durationMs)
         val value = if (dur > 0L && dur - pos < 30_000L) pl.radiodrive.app.data.PodcastCodec.FINISHED else pos
         if (value == pl.radiodrive.app.data.PodcastCodec.FINISHED) {
             if (cachedPodcastProgress[track.uriString] == value) return
@@ -3318,6 +3330,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     override fun onDestroy() {
+        pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.shutdown()
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
             persistCurrentAudiobookProgress(force = true)
         }

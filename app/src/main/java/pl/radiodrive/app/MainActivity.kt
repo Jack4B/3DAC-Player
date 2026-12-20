@@ -662,7 +662,8 @@ class MainActivity : ComponentActivity() {
                             playQueue = viewModel::playPodcastQueue,
                             clearSearch = viewModel::clearPodcastSearch,
                             loadLibrary = viewModel::loadPodcastLibrary,
-                            refreshLibrary = viewModel::refreshPodcastLibrary
+                            refreshLibrary = viewModel::refreshPodcastLibrary,
+                            followYouTubeChannel = viewModel::followYouTubeChannel
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UClhEl4bMD8_escGCCTmRAYg"/>
+ <id>yt:channel:lhEl4bMD8_escGCCTmRAYg</id>
+ <yt:channelId>lhEl4bMD8_escGCCTmRAYg</yt:channelId>
+ <title>Kanał Zero</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UClhEl4bMD8_escGCCTmRAYg"/>
+ <author>
+  <name>Kanał Zero</name>
+  <uri>https://www.youtube.com/channel/UClhEl4bMD8_escGCCTmRAYg</uri>
+ </author>
+ <published>2023-10-24T08:32:09+00:00</published>
+ <entry>
+  <id>yt:video:tjB_fvQs0VI</id>
+  <yt:videoId>tjB_fvQs0VI</yt:videoId>
+  <yt:channelId>UClhEl4bMD8_escGCCTmRAYg</yt:channelId>
+  <title>KRYCHOWIAK: JAK WYGRYWAĆ? JAK BUDOWAĆ ZAWODNIKA? | PIERWSZY GWIZDEK #3</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=tjB_fvQs0VI"/>
+  <author>
+   <name>Kanał Zero</name>
+   <uri>https://www.youtube.com/channel/UClhEl4bMD8_escGCCTmRAYg</uri>
+  </author>
+  <published>2026-12-20T08:00:14+00:00</published>
+  <updated>2026-12-20T08:00:15+00:00</updated>
+  <media:group>
+   <media:title>KRYCHOWIAK: JAK WYGRYWAĆ? JAK BUDOWAĆ ZAWODNIKA? | PIERWSZY GWIZDEK #3</media:title>
+   <media:content url="https://www.youtube.com/v/tjB_fvQs0VI?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/tjB_fvQs0VI/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Audycja przeznaczona dla osób powyżej 16. roku życia.
+Bohaterowie serialu “Pierwszy gwizdek” wchodzą w decydującą fazę obozu i rozgrywek. Gorycz smaku porażki kształtuje charakter zawodnika i upór w drodze do zwycięstwa, ale jak wytłumaczyć to dziecku? Zapraszamy na 3 już odcinek serialu Grzegorza Krychowiaka.
+
+🎬 Wszystkie odcinki: https://www.youtube.com/playlist?list=PLvLrA9jH7wQgeK3frVnhfoEM9xP3oWfqD
+
+Wpadnij tutaj:
+🔴 Kanał Zero Extra: https://www.youtube.com/channel/UCNbQpy2EqkiK0AUdyyr35vA
+🔴Portal Zero: https://www.zero.pl/
+
+📩 biznes@kanalzero.pl
+
+#kanałzero #pierwszygwizdek #serial #piłkanożna #krychowiak #polska #futbol #dzieci #wychowanie #sport</media:description>
+   <media:community>
+    <media:starRating count="71" average="5.00" min="1" max="5"/>
+    <media:statistics views="794"/>
+   </media:community>
+  </media:group>
+ </entry>
+<entry>
+  <id>yt:video:D9SKJtk1s_Y</id>
+  <yt:videoId>D9SKJtk1s_Y</yt:videoId>
+  <yt:channelId>UClhEl4bMD8_escGCCTmRAYg</yt:channelId>
+  <title>TRZECI ODCINEK SERIALU KRYCHOWIAKA!</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/D9SKJtk1s_Y"/>
+  <author>
+   <name>Kanał Zero</name>
+   <uri>https://www.youtube.com/channel/UClhEl4bMD8_escGCCTmRAYg</uri>
+  </author>
+  <published>2026-12-19T19:37:12+00:00</published>
+  <updated>2026-12-20T06:59:54+00:00</updated>
+  <media:group>
+   <media:title>TRZECI ODCINEK SERIALU KRYCHOWIAKA!</media:title>
+   <media:content url="https://www.youtube.com/v/D9SKJtk1s_Y?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/D9SKJtk1s_Y/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Wpadnij tutaj:
+🔴 Kanał Zero Extra: https://www.youtube.com/channel/UCNbQpy2EqkiK0AUdyyr35vA
+🔴Portal Zero: https://www.zero.pl/
+
+📩 biznes@kanalzero.pl
+
+#kanałzero #krychowiak #serial #pierwszygwizdek #polska #piłkanożna #michniewicz</media:description>
+   <media:community>
+    <media:starRating count="60" average="5.00" min="1" max="5"/>
+    <media:statistics views="3580"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>

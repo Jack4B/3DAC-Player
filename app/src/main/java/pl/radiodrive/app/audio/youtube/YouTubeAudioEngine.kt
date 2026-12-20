@@ -1,0 +1,369 @@
+package pl.radiodrive.app.audio.youtube
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import pl.radiodrive.app.data.YouTubeChannels
+import pl.radiodrive.app.util.quietly
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Plays a YouTube video's sound through the 3DAC engine without touching YouTube's streams.
+ *
+ * YouTube's own web player (the embeddable player, or the mobile watch page when a video does not
+ * allow embedding) runs in an off-screen WebView. `youtube_audio_tap.js` takes the sound that player
+ * has already decoded, silences the page and sends 16-bit PCM here; [YouTubeAudioDataSource] hands it
+ * to ExoPlayer as a WAV stream, so it goes through the same DSP, audio focus, notification and
+ * Android Auto path as any other episode. Seeking and pausing are sent to the YouTube player.
+ */
+// Holds only the application context and a WebView made from it, for the life of the playback service.
+@SuppressLint("StaticFieldLeak")
+object YouTubeAudioEngine {
+    private const val TAG = "YouTubeAudio"
+    const val CHANNELS = 2
+    private const val BRIDGE = "DAC3"
+    private val ORIGINS = setOf("https://www.youtube.com", "https://m.youtube.com")
+    /** About 40 s of 48 kHz stereo 16-bit audio. */
+    private const val PIPE_BYTES = 48_000 * 4 * 40
+    /** Pause the YouTube player above this much unplayed audio, resume below [LOW_WATER]. */
+    private const val HIGH_WATER = 48_000 * 4 * 25
+    private const val LOW_WATER = 48_000 * 4 * 10
+    private const val STALL_MS = 45_000L
+    private const val IDLE_TEARDOWN_MS = 20_000L
+
+    data class StreamInfo(val sampleRate: Int, val durationSec: Double) {
+        val isLive: Boolean get() = durationSec <= 0
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var appContext: Context
+    private var tapScriptTemplate: String = ""
+
+    // ---- state of the current video (written on the main thread, read by the loader thread) ----
+    private var webView: WebView? = null
+    private var proxy: JavaScriptReplyProxy? = null
+    @Volatile private var videoId: String? = null
+    @Volatile private var info: StreamInfo? = null
+    @Volatile private var error: String? = null
+    @Volatile private var lastDataMs = 0L
+    @Volatile private var backpressurePaused = false
+    @Volatile private var mediaTimeSec = 0.0
+    private var sampleRate = 48_000
+    private var usedWatchPage = false
+    private var directMode = false
+    private var lastStateT = -1.0
+    private var readyLatch = CountDownLatch(1)
+    private val pipe = PcmPipe(PIPE_BYTES)
+    private val teardown = Runnable { stopNow() }
+
+    /** Sample rate of [id] when it is the video loaded now. */
+    fun loadedSampleRate(id: String): Int? = info?.sampleRate?.takeIf { videoId == id && error == null }
+
+    /** Position the YouTube player reported last (seconds), for saving progress. */
+    val currentMediaTimeSec: Double get() = mediaTimeSec
+
+    fun init(context: Context) {
+        if (this::appContext.isInitialized) return
+        appContext = context.applicationContext
+        tapScriptTemplate = runCatching {
+            appContext.assets.open("youtube_audio_tap.js").bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+    }
+
+    // ------------------------------------------------------------------ loader-thread API
+
+    /**
+     * Makes sure [id] is loaded and positioned at [startSec]; blocks until the stream format is known.
+     * A seek within the loaded video only moves the YouTube player.
+     */
+    fun open(id: String, startSec: Double, timeoutMs: Long = 30_000): StreamInfo {
+        check(this::appContext.isInitialized) { "YouTubeAudioEngine.init not called" }
+        val latch: CountDownLatch
+        val setup = CountDownLatch(1)
+        main.post {
+            main.removeCallbacks(teardown)
+            if (videoId == id && webView != null && error == null) {
+                pipe.clear()
+                if (startSec > 0.0 || mediaTimeSec > 1.0) send("seek:$startSec")
+                resumeIfBackpressured()
+            } else {
+                startNow(id, startSec)
+            }
+            setup.countDown()
+        }
+        try {
+            if (!setup.await(5, TimeUnit.SECONDS)) throw IOException("YouTube: brak odpowiedzi aplikacji")
+            latch = readyLatch
+            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                throw IOException(error ?: "YouTube nie odpowiada. Sprawdź internet.")
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw java.io.InterruptedIOException("przerwano")
+        }
+        if (videoId != id) throw IOException("YouTube: przełączono nagranie")
+        error?.let { throw IOException("YouTube: $it") }
+        return info ?: throw IOException("YouTube: brak danych o nagraniu")
+    }
+
+    /** Next PCM bytes; blocks while YouTube buffers. -1 when the video has ended. */
+    fun read(id: String, dst: ByteArray, off: Int, len: Int): Int {
+        while (true) {
+            // Another video took over the page (the user moved on): this stream is over.
+            if (videoId != id) return -1
+            val n = pipe.read(dst, off, len, 1_000)
+            if (n != 0) {
+                if (backpressurePaused && pipe.available() < LOW_WATER) main.post { resumeIfBackpressured() }
+                return n
+            }
+            error?.let { throw IOException("YouTube: $it") }
+            if (!backpressurePaused && SystemClock.elapsedRealtime() - lastDataMs > STALL_MS) {
+                throw IOException("YouTube przestał odpowiadać. Sprawdź internet.")
+            }
+        }
+    }
+
+    /** ExoPlayer let go of the stream: keep the page a little in case it re-opens (seek), then stop. */
+    fun release(id: String) {
+        main.post {
+            if (videoId == id) {
+                main.removeCallbacks(teardown)
+                main.postDelayed(teardown, IDLE_TEARDOWN_MS)
+            }
+        }
+    }
+
+    fun shutdown() = main.post { stopNow() }
+
+    // ------------------------------------------------------------------ main thread
+
+    private fun resumeIfBackpressured() {
+        if (backpressurePaused) {
+            backpressurePaused = false
+            send("play")
+        }
+    }
+
+    private fun send(message: String) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        quietly { proxy?.postMessage(message) }
+    }
+
+    private fun stopNow() {
+        main.removeCallbacks(teardown)
+        webView?.let { wv ->
+            quietly { wv.loadUrl("about:blank") }
+            quietly { wv.destroy() }
+        }
+        webView = null
+        proxy = null
+        videoId = null
+        pipe.end()
+        // wake anyone still waiting for the old video to get ready
+        readyLatch.countDown()
+    }
+
+    private fun startNow(id: String, startSec: Double) {
+        stopNow()
+        pipe.clear()
+        videoId = id
+        info = null
+        error = null
+        usedWatchPage = false
+        directMode = false
+        backpressurePaused = false
+        lastStateT = -1.0
+        mediaTimeSec = startSec
+        lastDataMs = SystemClock.elapsedRealtime()
+        readyLatch = CountDownLatch(1)
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            fail("zaktualizuj „Android System WebView” w Sklepie Play")
+            return
+        }
+        val wv = runCatching { createWebView(tap = true) }.getOrElse {
+            fail("brak WebView na tym telefonie")
+            return
+        }
+        webView = wv
+        loadPage(wv, id, startSec)
+    }
+
+    private fun fail(message: String) {
+        error = message
+        readyLatch.countDown()
+        pipe.end()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWebView(tap: Boolean): WebView {
+        val wv = WebView(appContext)
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = true
+        wv.settings.mediaPlaybackRequiresUserGesture = false
+        // An off-screen view still needs a size for the player to lay itself out. YouTube picks the
+        // picture quality from the player size: the smallest one keeps the unseen video at 144p,
+        // so mobile data goes on the sound (which keeps its full quality).
+        wv.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(256, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(144, android.view.View.MeasureSpec.EXACTLY)
+        )
+        wv.layout(0, 0, 256, 144)
+        // Decline YouTube's cookie consent so the player loads instead of the consent page.
+        CookieManager.getInstance().setCookie("https://www.youtube.com", "SOCS=CAI; Path=/; Secure")
+        CookieManager.getInstance().setCookie("https://m.youtube.com", "SOCS=CAI; Path=/; Secure")
+        wv.webChromeClient = WebChromeClient()
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val host = request.url.host?.lowercase().orEmpty()
+                // Stay on YouTube's player; links out of it are not followed.
+                return !(host == "youtube.com" || host.endsWith(".youtube.com") || host.endsWith(".google.com"))
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                // The page renderer crashed or was killed for memory: stop this video cleanly.
+                if (view === webView) {
+                    webView = null
+                    proxy = null
+                    fail("odtwarzacz YouTube został zamknięty przez system")
+                }
+                quietly { view.destroy() }
+                return true
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    view.evaluateJavascript(tapScript(tap), null)
+                }
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(wv, BRIDGE, ORIGINS) { view, message, _, _, replyProxy ->
+                if (view !== webView) return@addWebMessageListener
+                proxy = replyProxy
+                onMessage(message)
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(wv, tapScript(tap), ORIGINS)
+        }
+        wv.onResume()
+        wv.resumeTimers()
+        return wv
+    }
+
+    private fun tapScript(tap: Boolean): String {
+        val binary = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
+        return tapScriptTemplate
+            .replace("__BIN__", binary.toString())
+            .replace("__TAP__", tap.toString())
+    }
+
+    private fun loadPage(wv: WebView, id: String, startSec: Double) {
+        val start = startSec.toLong().coerceAtLeast(0)
+        val url = if (!usedWatchPage) {
+            "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0&start=$start"
+        } else {
+            "https://m.youtube.com/watch?v=$id&t=${start}s"
+        }
+        wv.loadUrl(url, mapOf("Referer" to "https://${appContext.packageName}/"))
+    }
+
+    /** The tap hears nothing (protected media): a fresh page plays the sound itself, ExoPlayer gets silence. */
+    private fun restartDirect(id: String, atSec: Double) {
+        webView?.let { quietly { it.destroy() } }
+        directMode = true
+        lastStateT = -1.0
+        val wv = runCatching { createWebView(tap = false) }.getOrElse {
+            fail("brak WebView na tym telefonie")
+            return
+        }
+        webView = wv
+        loadPage(wv, id, atSec)
+    }
+
+    private fun onMessage(message: WebMessageCompat) {
+        if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+            onPcm(message.arrayBuffer)
+            return
+        }
+        val text = message.data ?: return
+        if (text.startsWith("B:")) {
+            onPcm(Base64.decode(text.substring(2), Base64.DEFAULT))
+            return
+        }
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return
+        when (o.optString("k")) {
+            "fmt" -> sampleRate = o.optInt("rate", sampleRate).takeIf { it in 8_000..192_000 } ?: sampleRate
+            "ready" -> {
+                if (info == null) {
+                    val rate = o.optInt("rate", 0).takeIf { it in 8_000..192_000 } ?: sampleRate
+                    sampleRate = rate
+                    info = StreamInfo(rate, o.optDouble("dur", -1.0))
+                    readyLatch.countDown()
+                }
+            }
+            "st" -> onState(o.optDouble("t", 0.0), o.optBoolean("p"), o.optBoolean("ad"), o.optBoolean("e"))
+            "silent" -> {
+                // The tap hears nothing (protected media): let the page play it itself.
+                Log.w(TAG, "tap silent, falling back to direct playback")
+                restartDirect(videoId ?: return, o.optDouble("t", mediaTimeSec))
+            }
+            "err" -> {
+                val msg = o.optString("m").ifBlank { "błąd odtwarzacza" }
+                val wv = webView
+                if (!usedWatchPage && wv != null && info == null) {
+                    // Embedding switched off for this video: use the mobile watch page instead.
+                    usedWatchPage = true
+                    loadPage(wv, videoId ?: return, mediaTimeSec)
+                } else {
+                    fail(msg)
+                }
+            }
+            "log" -> Log.d(TAG, o.optString("m"))
+        }
+    }
+
+    private fun onState(t: Double, paused: Boolean, ad: Boolean, ended: Boolean) {
+        if (!ad) mediaTimeSec = t
+        if (directMode && !paused) {
+            // Sound comes out of the page itself; feed ExoPlayer silence at the same pace.
+            val prev = lastStateT
+            if (prev >= 0 && t > prev && t - prev < 2) {
+                val frames = ((t - prev) * sampleRate).toInt()
+                onPcm(ByteArray(frames * CHANNELS * 2))
+            }
+        }
+        lastStateT = t
+        if (ended) pipe.end()
+    }
+
+    private fun onPcm(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        lastDataMs = SystemClock.elapsedRealtime()
+        if (!pipe.writeWhole(bytes)) Log.w(TAG, "pipe full, dropped ${bytes.size} bytes")
+        if (!backpressurePaused && pipe.available() > HIGH_WATER) {
+            backpressurePaused = true
+            send("pause")
+        }
+    }
+
+    /** `ytaudio://<id>` -> id, for the data source. */
+    fun videoIdOf(uri: Uri): String? = YouTubeChannels.videoIdOf(uri.toString())
+}

@@ -99,6 +99,8 @@ object PodcastStore {
 
     /** Downloads one episode (follows redirects, size cap). Returns true when the file is ready. */
     fun download(context: Context, audioUrl: String): Boolean {
+        // YouTube channel episodes are never downloaded: they only play live through YouTube's player.
+        if (!PodcastCodec.isHttpUrl(audioUrl)) return false
         if (downloadedFile(context, audioUrl) != null) return true
         val target = audioFile(context, audioUrl)
         target.parentFile?.mkdirs()
