@@ -1,6 +1,8 @@
 package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -73,7 +76,8 @@ class PlaylistActions(
     val delete: (playlistId: String) -> Unit,
     val exportM3u: (playlistId: String) -> Unit,
     val importM3u: () -> Unit,
-    val resolveEach: (UserPlaylist) -> List<OfflineTrack?>
+    val resolveEach: (UserPlaylist) -> List<OfflineTrack?>,
+    val importYouTube: () -> Unit = {}
 )
 
 val LocalPlaylists = staticCompositionLocalOf<List<UserPlaylist>> { emptyList() }
@@ -176,8 +180,11 @@ fun AddToPlaylistDialog(
 }
 
 @Composable
-fun PlaylistsToolbar(onCreate: () -> Unit, onImport: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun PlaylistsToolbar(onCreate: () -> Unit, onImport: () -> Unit, onImportYouTube: () -> Unit = {}) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState())
+    ) {
         FilledTonalButton(onClick = onCreate, shape = RoundedCornerShape(14.dp)) {
             Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
@@ -187,6 +194,11 @@ fun PlaylistsToolbar(onCreate: () -> Unit, onImport: () -> Unit) {
             Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Import M3U")
+        }
+        FilledTonalButton(onClick = onImportYouTube, shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Rounded.SmartDisplay, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Z YouTube")
         }
     }
 }

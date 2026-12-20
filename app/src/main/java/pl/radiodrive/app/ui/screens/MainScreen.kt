@@ -1122,7 +1122,8 @@ fun MainScreen(
                                 item(key = "playlists_toolbar") {
                                     PlaylistsToolbar(
                                         onCreate = { showCreatePlaylist = true },
-                                        onImport = { playlistActions?.importM3u?.invoke() }
+                                        onImport = { playlistActions?.importM3u?.invoke() },
+                                        onImportYouTube = { playlistActions?.importYouTube?.invoke() }
                                     )
                                 }
                                 if (smartPlaylists.isNotEmpty()) {

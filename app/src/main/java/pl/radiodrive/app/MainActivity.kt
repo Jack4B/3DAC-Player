@@ -361,12 +361,33 @@ class MainActivity : ComponentActivity() {
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
             var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+            var showYouTubeImport by rememberSaveable { mutableStateOf(false) }
+            var youTubeImportText by rememberSaveable { mutableStateOf("") }
+            val youTubeImportState by viewModel.youTubeImport.collectAsStateWithLifecycle()
+            val youTubeCsvLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    val name = runCatching {
+                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull().orEmpty()
+                    viewModel.importYouTubeCsv(uri, name)
+                }
+            }
             val sharedPodcastUrl by sharedPodcastUrlRequest
             androidx.compose.runtime.LaunchedEffect(sharedPodcastUrl) {
                 val url = sharedPodcastUrl
                 if (!url.isNullOrBlank()) {
-                    podcastTabRequest++
-                    viewModel.addPodcastByUrl(url)
+                    if (pl.radiodrive.app.data.YouTubeTrackImport.isPlaylistShare(url)) {
+                        // A shared YouTube Music playlist: match its songs to the library, not a podcast.
+                        youTubeImportText = url
+                        showYouTubeImport = true
+                        viewModel.importYouTubeText(url)
+                    } else {
+                        podcastTabRequest++
+                        viewModel.addPodcastByUrl(url)
+                    }
                     sharedPodcastUrlRequest.value = null
                 }
             }
@@ -410,7 +431,8 @@ class MainActivity : ComponentActivity() {
                     importM3u = {
                         playlistImportLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream"))
                     },
-                    resolveEach = { p -> pl.radiodrive.app.data.PlaylistCodec.resolveEach(p.entries, viewModel.libraryTracksSnapshot()) }
+                    resolveEach = { p -> pl.radiodrive.app.data.PlaylistCodec.resolveEach(p.entries, viewModel.libraryTracksSnapshot()) },
+                    importYouTube = { showYouTubeImport = true }
                 )
             }
 
@@ -542,6 +564,26 @@ class MainActivity : ComponentActivity() {
                         else viewModel.showFeedback("Ten album nie ma tagu albumu: najpierw uzupełnij tagi.")
                     },
                     onDismiss = viewModel::closeLibraryAudit
+                )
+            }
+            if (showYouTubeImport) {
+                pl.radiodrive.app.ui.screens.YouTubeImportSheet(
+                    state = youTubeImportState,
+                    initialText = youTubeImportText,
+                    onMatchText = { text ->
+                        youTubeImportText = text
+                        viewModel.importYouTubeText(text)
+                    },
+                    onPickCsv = {
+                        youTubeCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel", "application/octet-stream"))
+                    },
+                    onSave = { name, skipped ->
+                        viewModel.saveYouTubeImport(name, skipped)
+                        youTubeImportText = ""
+                        showYouTubeImport = false
+                    },
+                    onReset = viewModel::clearYouTubeImport,
+                    onDismiss = { showYouTubeImport = false }
                 )
             }
             if (showRecordings) {

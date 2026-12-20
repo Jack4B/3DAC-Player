@@ -2219,6 +2219,146 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // ------------------------------------------------------------------ YouTube playlist import
+    // Only titles are read (Takeout CSV, pasted list, oEmbed, public playlist feed) and matched to the
+    // user's own files. Nothing is downloaded from YouTube.
+
+    private val _youTubeImport = MutableStateFlow(pl.radiodrive.app.data.YouTubeImportState())
+    val youTubeImport: StateFlow<pl.radiodrive.app.data.YouTubeImportState> = _youTubeImport.asStateFlow()
+    private var youTubeImportJob: Job? = null
+
+    fun importYouTubeText(text: String) {
+        val parsed = pl.radiodrive.app.data.YouTubeTrackImport.parseText(text)
+        if (parsed.tracks.isEmpty() && parsed.playlistIds.isEmpty()) {
+            _youTubeImport.value = pl.radiodrive.app.data.YouTubeImportState(
+                error = "Nie znalazłem utworów. Wklej link do playlisty, linki do filmów albo listę „Wykonawca – Tytuł”, po jednej w wierszu."
+            )
+            return
+        }
+        runYouTubeImport { parsed }
+    }
+
+    fun importYouTubeCsv(uri: Uri, displayName: String) {
+        runYouTubeImport {
+            val text = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    require(bytes.size <= 8 * 1024 * 1024) { "plik jest za duży" }
+                    String(bytes, Charsets.UTF_8)
+                } ?: error("brak dostępu do pliku")
+            }
+            val name = displayName.substringBeforeLast('.').removeSuffix("-videos").ifBlank { "YouTube" }
+            pl.radiodrive.app.data.YouTubeTrackImport.parseCsv(text, name).also {
+                require(it.tracks.isNotEmpty()) { "w pliku nie ma kolumny Video ID ani tytułów utworów" }
+            }
+        }
+    }
+
+    private fun runYouTubeImport(source: suspend () -> pl.radiodrive.app.data.ParsedTrackList) {
+        val yt = pl.radiodrive.app.data.YouTubeTrackImport
+        youTubeImportJob?.cancel()
+        _youTubeImport.value = pl.radiodrive.app.data.YouTubeImportState(working = true, stage = "Czytam listę…")
+        youTubeImportJob = viewModelScope.launch {
+            val result = runCatching {
+                val parsed = source()
+                var name = parsed.name
+                val wanted = parsed.tracks.toMutableList()
+                val notes = ArrayList<String>()
+                for (id in parsed.playlistIds) {
+                    _youTubeImport.update { it.copy(stage = "Pobieram playlistę z YouTube…") }
+                    val list = kotlinx.coroutines.withContext(Dispatchers.IO) { yt.fetchPlaylist(id) }
+                    if (list == null) {
+                        notes += "Nie udało się odczytać playlisty – musi być publiczna lub niepubliczna (z linkiem), nie prywatna."
+                        continue
+                    }
+                    if (name.isBlank()) name = list.name
+                    wanted += list.tracks
+                    if (list.tracks.size >= 15) {
+                        notes += "YouTube udostępnia z linku tylko pierwsze ${list.tracks.size} pozycji. Całą playlistę zaimportujesz z pliku CSV z Google Takeout."
+                    }
+                }
+                // Video ids without a title: ask oEmbed, 4 at a time.
+                val ids = wanted.filter { it.title.isBlank() && it.videoId.isNotBlank() }.map { it.videoId }.distinct()
+                val toLookup = ids.take(yt.MAX_LOOKUPS)
+                val named = java.util.concurrent.ConcurrentHashMap<String, pl.radiodrive.app.data.WantedTrack>()
+                if (toLookup.isNotEmpty()) {
+                    val done = java.util.concurrent.atomic.AtomicInteger()
+                    _youTubeImport.update { it.copy(stage = "Sprawdzam tytuły w YouTube…", progress = 0, total = toLookup.size) }
+                    val gate = kotlinx.coroutines.sync.Semaphore(4)
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        toLookup.map { id ->
+                            async {
+                                gate.acquire()
+                                try {
+                                    runCatching { yt.lookupVideo(id) }.getOrNull()?.let { named[id] = it }
+                                } finally {
+                                    gate.release()
+                                }
+                                val n = done.incrementAndGet()
+                                _youTubeImport.update { it.copy(progress = n) }
+                            }
+                        }.awaitAll()
+                    }
+                    if (ids.size > toLookup.size) notes += "Sprawdzono pierwsze ${toLookup.size} z ${ids.size} filmów."
+                }
+                val resolved = wanted.mapNotNull { w ->
+                    if (w.title.isNotBlank()) w else named[w.videoId]
+                }
+                val unnamed = wanted.size - resolved.size
+                require(resolved.isNotEmpty()) {
+                    if (wanted.isEmpty()) "lista jest pusta" else "YouTube nie podał tytułów tych filmów (prywatne, usunięte albo brak internetu)"
+                }
+                _youTubeImport.update { it.copy(stage = "Dopasowuję do biblioteki…", progress = 0, total = 0) }
+                val library = libraryTracks()
+                val matches = kotlinx.coroutines.withContext(Dispatchers.Default) { yt.match(resolved, library) }
+                pl.radiodrive.app.data.YouTubeImportState(
+                    name = name.ifBlank { "Z YouTube" }.take(80),
+                    matches = matches,
+                    unnamed = unnamed,
+                    note = buildList {
+                        addAll(notes)
+                        if (library.isEmpty()) add("Biblioteka muzyki jest pusta – dodaj folder z muzyką, aby dopasować utwory.")
+                    }.joinToString("\n")
+                )
+            }
+            _youTubeImport.value = result.getOrElse { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                pl.radiodrive.app.data.YouTubeImportState(error = "Import nieudany: ${e.localizedMessage ?: "błąd"}")
+            }
+        }
+    }
+
+    /** Saves the found songs (minus [skipped] positions in the match list) as a new playlist. */
+    fun saveYouTubeImport(name: String, skipped: Set<Int>) {
+        val state = _youTubeImport.value
+        val tracks = state.matches.mapIndexedNotNull { i, m -> m.track?.takeIf { i !in skipped } }.distinctBy { it.uriString }
+        if (tracks.isEmpty()) {
+            _userFeedback.value = "Brak dopasowanych utworów do zapisania."
+            return
+        }
+        val title = name.trim().ifBlank { state.name }.take(80)
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            prefs.updatePlaylists { list ->
+                list + pl.radiodrive.app.data.UserPlaylist(
+                    id = "pl_${now}_${(1000..9999).random()}",
+                    name = title,
+                    entries = tracks.map { pl.radiodrive.app.data.PlaylistCodec.entryOf(it) },
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            }
+            val missing = state.matches.size - state.foundCount
+            _userFeedback.value = "Utworzono playlistę „$title”: ${tracks.size} utw." + if (missing > 0) " Brakuje $missing." else ""
+            _youTubeImport.value = pl.radiodrive.app.data.YouTubeImportState()
+        }
+    }
+
+    fun clearYouTubeImport() {
+        youTubeImportJob?.cancel()
+        _youTubeImport.value = pl.radiodrive.app.data.YouTubeImportState()
+    }
+
     fun resumePlayback() = ensureServiceCommand { it.resumePlayback() }
     fun playLastStation() = ensureServiceCommand { it.playLastStation() }
     fun resumeLatestAudiobook() = ensureServiceCommand { it.resumeLatestAudiobook() }
