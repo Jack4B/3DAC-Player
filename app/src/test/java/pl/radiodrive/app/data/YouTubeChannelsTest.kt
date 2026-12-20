@@ -60,4 +60,18 @@ class YouTubeChannelsTest {
         val cached = PodcastCodec.decodeEpisodes(PodcastCodec.encodeEpisodes(feed))!!
         assertEquals(feed.episodes.map { it.audioUrl }, cached.episodes.map { it.audioUrl })
     }
+
+    @Test
+    fun channelNamesAndHandles() {
+        assertEquals("kanalzero", YouTubeChannels.nameKey("Kanał Zero"))
+        assertEquals("kanalzero", YouTubeChannels.nameKey("  KANAŁ  ZERO! "))
+        assertEquals(listOf("kanalzero", "kanalzeropl", "kanalzeroofficial", "kanalzerotv"), YouTubeChannels.handleCandidates("kanał zero"))
+        assertTrue(YouTubeChannels.handleCandidates("ab").isEmpty())
+    }
+
+    @Test
+    fun duplicateDirectoryResultsCollapse() {
+        val json = """{"results":[{"collectionName":"A","feedUrl":"https://f.pl/rss"},{"collectionName":"A","feedUrl":"https://f.pl/rss"},{"collectionName":"B","feedUrl":"https://g.pl/rss"}]}"""
+        assertEquals(listOf("A", "B"), PodcastCodec.parseItunesSearch(json).map { it.title })
+    }
 }

@@ -50,7 +50,7 @@ object PodcastLibrary {
             }
             .take(MAX_PER_PODCAST)
             .map { FeedEpisode(withSub, it) }
-    }.sortedByDescending { it.episode.pubDateMs }.take(limit)
+    }.distinctBy { it.episode.audioUrl }.sortedByDescending { it.episode.pubDateMs }.take(limit)
 
     /** The stored subscription wins for the title; the feed fills in a missing cover or author. */
     fun mergeSubscription(stored: PodcastSubscription, fromFeed: PodcastSubscription): PodcastSubscription = stored.copy(

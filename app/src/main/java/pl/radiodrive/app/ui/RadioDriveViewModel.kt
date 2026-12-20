@@ -1594,17 +1594,21 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         podcastJob?.cancel()
         _podcastBrowse.update { it.copy(searching = true, message = null, youtubeMeta = null, youtubeMatchedEpisodeIndex = null) }
         podcastJob = viewModelScope.launch {
-            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                runCatching { pl.radiodrive.app.data.PodcastClient.search(term) }
+            // Apple's podcast directory and, in parallel, a YouTube channel of exactly this name.
+            val (result, channels) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val yt = async { runCatching { pl.radiodrive.app.data.YouTubeChannels.findByName(term) }.getOrDefault(emptyList()) }
+                val apple = runCatching { pl.radiodrive.app.data.PodcastClient.search(term) }
+                apple to yt.await()
             }
+            val merged = (channels + result.getOrDefault(emptyList())).distinctBy { it.feedUrl }
             _podcastBrowse.update {
                 it.copy(
                     searching = false,
-                    searchResults = result.getOrDefault(emptyList()),
+                    searchResults = merged,
                     message = when {
+                        merged.isNotEmpty() -> null
                         result.isFailure -> "Brak połączenia z katalogiem podcastów."
-                        result.getOrNull().isNullOrEmpty() -> "Nic nie znaleziono."
-                        else -> null
+                        else -> "Nic nie znaleziono."
                     }
                 )
             }

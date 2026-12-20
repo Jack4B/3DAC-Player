@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -163,7 +163,8 @@ private fun <T> LazyListScope.section(title: String, list: List<T>, key: (T) -> 
             modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
         )
     }
-    items(list, key = { "${title}_" + key(it) }) { row(it) }
+    // The position keeps keys unique even when a source returns the same entry twice.
+    itemsIndexed(list, key = { i, item -> "${title}_${i}_" + key(item) }) { _, item -> row(item) }
 }
 
 @Composable

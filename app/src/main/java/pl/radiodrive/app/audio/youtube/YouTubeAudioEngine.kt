@@ -55,6 +55,9 @@ object YouTubeAudioEngine {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var appContext: Context
     private var tapScriptTemplate: String = ""
+    private var workletScript: ByteArray = ByteArray(0)
+    /** Where the page loads the audio-thread half of the tap; answered by the app, never fetched. */
+    private const val WORKLET_PATH = "/__3dac/tap-worklet.js"
 
     // ---- state of the current video (written on the main thread, read by the loader thread) ----
     private var webView: WebView? = null
@@ -69,6 +72,9 @@ object YouTubeAudioEngine {
     private var usedWatchPage = false
     private var directMode = false
     private var lastStateT = -1.0
+    /** Set after a seek until the player reports the new position; PCM meanwhile is old and dropped. */
+    private var seekTargetSec = -1.0
+    private var seekSentAt = 0L
     private var readyLatch = CountDownLatch(1)
     private val pipe = PcmPipe(PIPE_BYTES)
     private val teardown = Runnable { stopNow() }
@@ -85,6 +91,9 @@ object YouTubeAudioEngine {
         tapScriptTemplate = runCatching {
             appContext.assets.open("youtube_audio_tap.js").bufferedReader().use { it.readText() }
         }.getOrDefault("")
+        workletScript = runCatching {
+            appContext.assets.open("youtube_audio_worklet.js").use { it.readBytes() }
+        }.getOrDefault(ByteArray(0))
     }
 
     // ------------------------------------------------------------------ loader-thread API
@@ -101,7 +110,12 @@ object YouTubeAudioEngine {
             main.removeCallbacks(teardown)
             if (videoId == id && webView != null && error == null) {
                 pipe.clear()
-                if (startSec > 0.0 || mediaTimeSec > 1.0) send("seek:$startSec")
+                if (startSec > 0.0 || mediaTimeSec > 1.0) {
+                    // Audio still on its way from before the seek would click; wait for the new spot.
+                    seekTargetSec = startSec
+                    seekSentAt = SystemClock.elapsedRealtime()
+                    send("seek:$startSec")
+                }
                 resumeIfBackpressured()
             } else {
                 startNow(id, startSec)
@@ -191,6 +205,7 @@ object YouTubeAudioEngine {
         backpressurePaused = false
         lastStateT = -1.0
         mediaTimeSec = startSec
+        seekTargetSec = -1.0
         lastDataMs = SystemClock.elapsedRealtime()
         readyLatch = CountDownLatch(1)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -234,6 +249,19 @@ object YouTubeAudioEngine {
                 val host = request.url.host?.lowercase().orEmpty()
                 // Stay on YouTube's player; links out of it are not followed.
                 return !(host == "youtube.com" || host.endsWith(".youtube.com") || host.endsWith(".google.com"))
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                val host = request.url.host?.lowercase().orEmpty()
+                if (request.url.path != WORKLET_PATH || !(host == "www.youtube.com" || host == "m.youtube.com")) return null
+                // The tap's AudioWorklet module, served under the page's own origin (its security
+                // policy only runs YouTube's own scripts). It runs on the audio thread, so a busy
+                // page no longer drops sound (heard as crackles).
+                return android.webkit.WebResourceResponse(
+                    "text/javascript", "utf-8", 200, "OK",
+                    mapOf("Cache-Control" to "no-store"),
+                    java.io.ByteArrayInputStream(workletScript)
+                )
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -342,6 +370,9 @@ object YouTubeAudioEngine {
 
     private fun onState(t: Double, paused: Boolean, ad: Boolean, ended: Boolean) {
         if (!ad) mediaTimeSec = t
+        if (seekTargetSec >= 0 && (kotlin.math.abs(t - seekTargetSec) < 1.5 || SystemClock.elapsedRealtime() - seekSentAt > 3_000)) {
+            seekTargetSec = -1.0
+        }
         if (directMode && !paused) {
             // Sound comes out of the page itself; feed ExoPlayer silence at the same pace.
             val prev = lastStateT
@@ -355,7 +386,7 @@ object YouTubeAudioEngine {
     }
 
     private fun onPcm(bytes: ByteArray) {
-        if (bytes.isEmpty()) return
+        if (bytes.isEmpty() || seekTargetSec >= 0) return
         lastDataMs = SystemClock.elapsedRealtime()
         if (!pipe.writeWhole(bytes)) Log.w(TAG, "pipe full, dropped ${bytes.size} bytes")
         if (!backpressurePaused && pipe.available() > HIGH_WATER) {

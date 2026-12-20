@@ -41,17 +41,25 @@
     return btoa(s);
   }
 
-  function ensureContext() {
-    if (ctx) return ctx;
-    var AC = window.AudioContext || window.webkitAudioContext;
-    try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
-    var proc = ctx.createScriptProcessor(4096, 2, 2);
+  // Chunks to the app. Silence while the player is paused or stalled is dropped, so ExoPlayer
+  // only receives the programme itself.
+  function forward(buffer, peak) {
+    var v = video;
+    var playing = v && !v.paused && v.readyState >= 3;
+    if (!playing && peak < 1e-5) return;
+    if (peak > 1e-5) heard = true;
+    try {
+      if (BIN) bridge.postMessage(buffer); else bridge.postMessage('B:' + b64(new Uint8Array(buffer)));
+    } catch (err) { /* ignore */ }
+  }
+
+  // Fallback sink when AudioWorklet is unavailable: runs on the page's main thread, so a busy
+  // page can lose audio blocks. The largest buffer makes that rarer.
+  function scriptProcessorSink(c) {
+    var proc = c.createScriptProcessor(16384, 2, 2);
     proc.onaudioprocess = function (e) {
       var ob = e.outputBuffer;
-      for (var c = 0; c < ob.numberOfChannels; c++) ob.getChannelData(c).fill(0);
-      var v = video;
-      // Nothing to hand over while paused or stalled: the processor only sees silence then.
-      if (!v || v.paused || v.readyState < 3) return;
+      for (var ch = 0; ch < ob.numberOfChannels; ch++) ob.getChannelData(ch).fill(0);
       var ib = e.inputBuffer;
       var L = ib.getChannelData(0);
       var R = ib.numberOfChannels > 1 ? ib.getChannelData(1) : L;
@@ -65,22 +73,63 @@
         out[2 * i] = l < 0 ? l * 32768 : l * 32767;
         out[2 * i + 1] = r < 0 ? r * 32768 : r * 32767;
       }
-      if (peak > 1e-5) heard = true;
-      try {
-        if (BIN) bridge.postMessage(out.buffer); else bridge.postMessage('B:' + b64(new Uint8Array(out.buffer)));
-      } catch (err) { /* ignore */ }
+      forward(out.buffer, peak);
     };
-    proc.connect(ctx.destination);
-    ctx.__proc = proc;
-    send({ k: 'fmt', rate: ctx.sampleRate });
-    return ctx;
+    proc.connect(c.destination);
+    return proc;
+  }
+
+  function useSink(c, node, kind) {
+    c.__sink = node;
+    c.__pending.forEach(function (src) { src.connect(node); });
+    c.__pending = [];
+    send({ k: 'log', m: 'tap sink: ' + kind });
+  }
+
+  function ensureContext() {
+    if (ctx) return ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    try { ctx = new AC({ sampleRate: 48000, latencyHint: 'playback' }); } catch (e) { ctx = new AC(); }
+    var c = ctx;
+    c.__sink = null;
+    c.__pending = [];
+    send({ k: 'fmt', rate: c.sampleRate });
+    // Preferred: an AudioWorklet on the real-time audio thread. Its module is served by the app
+    // under the page's own origin (the page's security policy allows only its own scripts).
+    var started = false;
+    try {
+      if (c.audioWorklet && window.AudioWorkletNode) {
+        var url = location.origin + '/__3dac/tap-worklet.js';
+        if (window.trustedTypes && trustedTypes.createPolicy) {
+          try { url = trustedTypes.createPolicy('dac3-tap', { createScriptURL: function (u) { return u; } }).createScriptURL(url); } catch (e) { /* use the plain url */ }
+        }
+        c.audioWorklet.addModule(url).then(function () {
+          var node = new AudioWorkletNode(c, 'dac3-tap', {
+            numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+            channelCount: 2, channelCountMode: 'explicit'
+          });
+          node.port.onmessage = function (e) { forward(e.data.b, e.data.p); };
+          node.connect(c.destination);
+          useSink(c, node, 'worklet');
+        }).catch(function (err) {
+          send({ k: 'log', m: 'worklet failed: ' + err });
+          useSink(c, scriptProcessorSink(c), 'script-processor');
+        });
+        started = true;
+      }
+    } catch (e) { send({ k: 'log', m: 'worklet error: ' + e }); }
+    if (!started) useSink(c, scriptProcessorSink(c), 'script-processor');
+    return c;
   }
 
   function tap(v) {
     if (!TAP || tapped.indexOf(v) >= 0) return;
     tapped.push(v);
     var c = ensureContext();
-    try { c.createMediaElementSource(v).connect(c.__proc); } catch (e) { send({ k: 'log', m: 'tap: ' + e }); }
+    try {
+      var src = c.createMediaElementSource(v);
+      if (c.__sink) src.connect(c.__sink); else c.__pending.push(src);
+    } catch (e) { send({ k: 'log', m: 'tap: ' + e }); }
   }
 
   bridge.onmessage = function (ev) {

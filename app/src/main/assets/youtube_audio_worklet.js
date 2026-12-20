@@ -1,0 +1,41 @@
+// 3DAC Player – audio-thread half of the YouTube audio tap (see youtube_audio_tap.js).
+// Runs on the browser's real-time audio thread, so a busy or throttled page cannot drop samples:
+// it packs what YouTube's player outputs into 16-bit stereo chunks and posts them to the page,
+// which forwards them to the app. Its own output stays silent.
+class Dac3Tap extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.frames = 4096;
+    this.buf = new Int16Array(this.frames * 2);
+    this.n = 0;
+    this.peak = 0;
+  }
+
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || input.length === 0) return true;
+    const L = input[0];
+    const R = input.length > 1 ? input[1] : input[0];
+    for (let i = 0; i < L.length; i++) {
+      let l = L[i];
+      let r = R[i];
+      const al = l < 0 ? -l : l;
+      const ar = r < 0 ? -r : r;
+      if (al > this.peak) this.peak = al;
+      if (ar > this.peak) this.peak = ar;
+      l = l > 1 ? 1 : (l < -1 ? -1 : l);
+      r = r > 1 ? 1 : (r < -1 ? -1 : r);
+      this.buf[2 * this.n] = l < 0 ? l * 32768 : l * 32767;
+      this.buf[2 * this.n + 1] = r < 0 ? r * 32768 : r * 32767;
+      if (++this.n === this.frames) {
+        this.port.postMessage({ b: this.buf.buffer, p: this.peak }, [this.buf.buffer]);
+        this.buf = new Int16Array(this.frames * 2);
+        this.n = 0;
+        this.peak = 0;
+      }
+    }
+    return true;
+  }
+}
+
+registerProcessor('dac3-tap', Dac3Tap);

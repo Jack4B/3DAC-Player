@@ -199,7 +199,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         item(key = "pod_results_h") {
             SectionHeader("Wyniki wyszukiwania", actionLabel = "Wyczyść", onAction = actions.clearSearch)
         }
-        items(browse.searchResults.size, key = { "res_" + browse.searchResults[it].feedUrl }) { i ->
+        items(browse.searchResults.size, key = { "res_${it}_" + browse.searchResults[it].feedUrl }) { i ->
             val sub = browse.searchResults[i]
             val subscribed = subs.any { it.feedUrl == sub.feedUrl }
             PodcastRow(sub, subscribed, onOpen = { actions.open(sub) }, onToggle = { toggleSubscription(actions, sub, subscribed) })
@@ -209,7 +209,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
     if (queue.isNotEmpty()) {
         item(key = "pod_queue_h") { SectionHeader("Do posłuchania (${queue.size})") }
-        items(queue.size, key = { "q_" + queue[it].audioUrl }) { idx ->
+        items(queue.size, key = { "q_${it}_" + queue[it].audioUrl }) { idx ->
             val q = queue[idx]
             QueueRow(
                 item = q,
@@ -247,7 +247,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             )
         }
     }
-    items(latest.size, key = { "new_" + latest[it].episode.audioUrl }) { i ->
+    items(latest.size, key = { "new_${it}_" + latest[it].episode.audioUrl }) { i ->
         val fe = latest[i]
         NewEpisodeRow(
             item = fe,
@@ -261,7 +261,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
 
     item(key = "pod_subs_h") { SectionHeader("Twoje podcasty (${subs.size})") }
     val rows = subs.chunked(columns)
-    items(rows.size, key = { "subs_row_" + rows[it].first().feedUrl }) { r ->
+    items(rows.size, key = { "subs_row_${it}_" + rows[it].first().feedUrl }) { r ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             rows[r].forEach { sub ->
                 PodcastCoverTile(

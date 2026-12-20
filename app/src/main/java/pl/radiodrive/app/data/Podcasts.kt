@@ -342,7 +342,7 @@ object PodcastCodec {
             val feed = o.optString("feedUrl")
             if (!isHttpUrl(feed)) null
             else PodcastSubscription(feed, o.optString("collectionName"), o.optString("artistName"), o.optString("artworkUrl600").ifBlank { o.optString("artworkUrl100") })
-        }
+        }.distinctBy { it.feedUrl } // Apple sometimes lists the same show twice
     }.getOrDefault(emptyList())
 
     /** Apple top-chart RSS (`/rss/toppodcasts/…/json`): podcast ids in chart order. */

@@ -90,6 +90,37 @@ object YouTubeChannels {
         )
     }
 
+    /** "Kanał Zero" -> "kanalzero": how a name compares with a channel's title or @handle. */
+    fun nameKey(name: String): String =
+        java.text.Normalizer.normalize(name.lowercase().replace('ł', 'l'), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9]"), "")
+
+    /** @handles worth trying for a typed channel name, most likely first. */
+    fun handleCandidates(query: String): List<String> {
+        val base = nameKey(query)
+        if (base.length < 3 || base.length > 40) return emptyList()
+        return listOf(base, base + "pl", base + "official", base + "tv").distinct()
+    }
+
+    /**
+     * Finds YouTube channels whose name is exactly the typed one by trying the usual @handles
+     * (YouTube has no search API without a key). Only channels named like the query are returned.
+     */
+    fun findByName(query: String): List<PodcastSubscription> {
+        val wanted = nameKey(query)
+        val found = LinkedHashMap<String, PodcastSubscription>()
+        for (handle in handleCandidates(query)) {
+            val page = runCatching { fetchPage("https://www.youtube.com/@$handle") }.getOrNull()?.let(::parseChannelPage) ?: continue
+            if (nameKey(page.title) != wanted) continue
+            found.putIfAbsent(
+                page.channelId,
+                PodcastSubscription(feedUrlFor(page.channelId), page.title, "YouTube · @$handle", page.imageUrl)
+            )
+        }
+        return found.values.toList()
+    }
+
     private fun fetchPage(url: String): String? {
         if (!url.startsWith("https://")) return null
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
@@ -107,12 +138,19 @@ object YouTubeChannels {
             conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16 * 1024)
+                var stopAt = -1
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    // the RSS link and og: tags sit in <head>
+                    // The RSS link and og: tags come about 300 kB in; stop once they have been read.
                     if (out.size() > 1_500_000) break
+                    if (stopAt < 0 && out.size() % (64 * 1024) < n &&
+                        out.toString("UTF-8").let { it.contains("og:image") && it.contains("feeds/videos.xml") }
+                    ) {
+                        stopAt = out.size() + 32 * 1024 // a little more, so the tags are complete
+                    }
+                    if (stopAt in 0..out.size()) break
                 }
                 out.toString("UTF-8")
             }
