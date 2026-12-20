@@ -1,3 +1,7 @@
+---
+title: Polityka prywatności – 3DAC Player
+---
+
 # 3DAC Player – polityka prywatności
 
 *Ostatnia aktualizacja: grudzień 2026*

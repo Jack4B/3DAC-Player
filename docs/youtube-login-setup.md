@@ -35,16 +35,45 @@ Dane aplikacji potrzebne w formularzach:
 Od tej chwili w aplikacji: Podcasty → „Zarządzaj” → „Subskrypcje YouTube” → „Zaloguj przez Google (wersja testowa)”
 działa dla kont dopisanych jako testerzy. W trybie Testing Google każe logować się ponownie co 7 dni.
 
-## 4. Udostępnienie wszystkim (weryfikacja Google)
+## 4. Strona aplikacji i potwierdzenie własności domeny
 
-1. Strona aplikacji i polityka prywatności muszą być pod adresem w domenie, którą potwierdzisz w Google Search Console.
-   Najprościej: GitHub Pages (np. repozytorium `Jack4B.github.io` lub własna domena). Treść polityki: `docs/privacy-policy.md`.
-2. Na ekranie zgody uzupełnij: stronę aplikacji, politykę prywatności, autoryzowaną domenę.
-3. „Audience” → **Publish app** → Google poprosi o weryfikację zakresu YouTube (bez opłat; zwykle kilka dni–kilka tygodni).
+Google wymaga strony aplikacji i polityki prywatności w domenie, której własność potwierdzisz.
+Darmowo: GitHub Pages, domena `jack4b.github.io` (jest na liście publicznych sufiksów, więc liczy się jako Twoja domena).
+
+**a) Strona aplikacji (repozytorium 3DAC-Player)**
+
+1. GitHub → repozytorium **3DAC-Player** → **Settings** → **Pages**.
+2. Source: **Deploy from a branch**, Branch: **main**, folder **/docs** → **Save**.
+3. Po 1–2 minutach działają:
+   - strona: `https://jack4b.github.io/3DAC-Player/`
+   - polityka prywatności: `https://jack4b.github.io/3DAC-Player/privacy-policy.html`
+
+**b) Potwierdzenie domeny w Google Search Console**
+
+1. https://search.google.com/search-console → **Dodaj usługę** → **Prefiks URL** → wpisz `https://jack4b.github.io/`
+   (sam adres główny, bez `3DAC-Player`).
+2. Metoda **Plik HTML** → pobierz plik `googleXXXXXXXX.html`.
+3. Adres główny `jack4b.github.io` obsługuje repozytorium o nazwie **`Jack4B.github.io`**:
+   utwórz takie **publiczne** repozytorium, wgraj do niego pobrany plik (w głównym katalogu),
+   a w jego Settings → Pages włącz Deploy from a branch → main → / (root).
+4. Gdy `https://jack4b.github.io/googleXXXXXXXX.html` się otwiera, kliknij **Zweryfikuj** w Search Console.
+   Użyj tego samego konta Google, które jest właścicielem projektu w Google Cloud.
+
+**c) Ekran zgody w Google Cloud** („Google Auth Platform” → „Branding”)
+
+- Strona główna aplikacji: `https://jack4b.github.io/3DAC-Player/`
+- Polityka prywatności: `https://jack4b.github.io/3DAC-Player/privacy-policy.html`
+- Autoryzowane domeny: `jack4b.github.io`
+
+Jeśli Google nie przyjmie domeny `github.io`, pozostaje własna domena (kilkadziesiąt zł rocznie) potwierdzona rekordem DNS TXT.
+
+## 5. Udostępnienie wszystkim (weryfikacja Google)
+
+1. „Audience” → **Publish app** → Google poprosi o weryfikację zakresu YouTube (bez opłat; zwykle kilka dni–kilka tygodni).
    Przygotuj krótkie nagranie: logowanie w aplikacji → lista subskrypcji → wybór kanałów → odcinki w karcie Podcasty,
    oraz opis: „Aplikacja tylko odczytuje listę subskrypcji, żeby użytkownik wybrał kanały do słuchania jako podcasty.
    Dane nie opuszczają telefonu i nie są przechowywane na żadnym serwerze.”
-4. Po zatwierdzeniu włącz przycisk dla wszystkich bez wydawania nowej wersji: w pliku
+2. Po zatwierdzeniu włącz przycisk dla wszystkich bez wydawania nowej wersji: w pliku
    `app/src/main/assets/youtube_channels.json` na gałęzi `main` ustaw `"youtubeLogin": true` i podnieś `"version"` o 1.
    Aplikacje pobierają ten plik raz na dobę.
 

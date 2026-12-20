@@ -1,0 +1,7 @@
+title: 3DAC Player
+description: Odtwarzacz audio na Androida – radio, muzyka FLAC/MP3, audiobooki i podcasty
+theme: jekyll-theme-cayman
+lang: pl
+# Instructions for the author, not part of the public site
+exclude:
+  - youtube-login-setup.md
