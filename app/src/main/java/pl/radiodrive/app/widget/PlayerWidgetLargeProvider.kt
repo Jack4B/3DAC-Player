@@ -40,6 +40,10 @@ object WidgetArtwork {
         return bmp
     }
 
+    /** Decodes [path] without touching the single-entry cache of the player widget. */
+    fun decode(context: Context, path: String): Bitmap? =
+        runCatching { readBytes(context, path) }.getOrNull()?.let { decodeScaled(it) }
+
     private fun readBytes(context: Context, path: String): ByteArray? = when {
         path.startsWith("http://") || path.startsWith("https://") -> download(path)
         path.startsWith("content://") -> context.contentResolver.openInputStream(path.toUri())?.use { it.readBytes() }

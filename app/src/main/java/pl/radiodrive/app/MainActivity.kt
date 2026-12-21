@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
     private val salonSettingsRequest = mutableStateOf(false)
     /** Set when a YouTube or RSS link is shared to 3DAC Player via Android's Share sheet. */
     private val sharedPodcastUrlRequest = mutableStateOf<String?>(null)
+    /** Bumped by the "Nowe odcinki" widget header: open Podcasts → Nowe. */
+    private val newEpisodesRequest = androidx.compose.runtime.mutableIntStateOf(0)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -104,6 +106,12 @@ class MainActivity : ComponentActivity() {
             LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
             LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
             LaunchActions.SALON_SETTINGS -> salonSettingsRequest.value = true
+            LaunchActions.OPEN_NEW_EPISODES -> newEpisodesRequest.intValue++
+            LaunchActions.PLAY_NEW_EPISODE -> {
+                val feedUrl = intent.getStringExtra(LaunchActions.EXTRA_FEED_URL).orEmpty()
+                val audioUrl = intent.getStringExtra(LaunchActions.EXTRA_AUDIO_URL).orEmpty()
+                if (feedUrl.isNotBlank() && audioUrl.isNotBlank()) viewModel.playNewEpisode(feedUrl, audioUrl)
+            }
             Intent.ACTION_SEND -> {
                 val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 val url = pl.radiodrive.app.data.YouTubeLinkResolver.extractFirstUrl(shared)
@@ -361,6 +369,13 @@ class MainActivity : ComponentActivity() {
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
             var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+            val newEpisodesAsked by newEpisodesRequest
+            androidx.compose.runtime.LaunchedEffect(newEpisodesAsked) {
+                if (newEpisodesAsked > 0) {
+                    viewModel.openPodcastInbox()
+                    podcastTabRequest++
+                }
+            }
             // ---- Podcasts: "Zarządzaj", OPML, YouTube subscriptions from Takeout ----
             var showPodcastManage by rememberSaveable { mutableStateOf(false) }
             val podcastLibraryForPlayer by viewModel.podcastLibrary.collectAsStateWithLifecycle()
@@ -756,7 +771,9 @@ class MainActivity : ComponentActivity() {
                             queueMany = viewModel::queuePodcastEpisodes,
                             download = viewModel::downloadPodcastEpisode,
                             setAutoHideDays = viewModel::setPodcastAutoHideDays,
-                            setDigest = viewModel::setPodcastDigest
+                            setDigest = viewModel::setPodcastDigest,
+                            setSponsorBlock = viewModel::setSponsorBlock,
+                            playSet = viewModel::playPodcastSet
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(

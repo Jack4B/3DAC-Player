@@ -42,7 +42,19 @@ object PodcastFeeds {
         feed: PodcastFeed,
         previous: PodcastFeed?,
         nowMs: Long,
-        lookup: (String) -> YouTubeChannels.VideoInfo? = { YouTubeChannels.fetchVideoInfo(it) }
+        lookup: (String) -> YouTubeChannels.VideoInfo? = { id ->
+            YouTubeChannels.fetchVideoInfo(id).also { info ->
+                pl.radiodrive.app.util.AppLog.i(
+                    "Wkrótce",
+                    "$id: " + when {
+                        info == null -> "strona filmu nie odpowiedziała"
+                        info.upcomingStartMs > 0L -> "zapowiedź, start ${java.util.Date(info.upcomingStartMs)}"
+                        info.upcomingStartMs == PodcastEpisode.UPCOMING_UNKNOWN -> "zapowiedź bez godziny"
+                        else -> "zwykły film, ${info.durationMs / 1000} s"
+                    }
+                )
+            }
+        }
     ): PodcastFeed {
         val known = previous?.episodes?.associateBy { it.audioUrl }.orEmpty()
         var checks = 0

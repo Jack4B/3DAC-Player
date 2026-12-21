@@ -13,8 +13,8 @@ android {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 32
-        versionName = "3.5.2"
+        versionCode = 33
+        versionName = "3.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

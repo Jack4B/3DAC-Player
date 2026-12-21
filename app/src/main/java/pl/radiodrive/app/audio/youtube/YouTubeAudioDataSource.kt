@@ -30,12 +30,14 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
         videoId = id
         // The tap asks the page for 48 kHz; the rate of an already loaded video is known exactly.
         val knownRate = YouTubeAudioEngine.loadedSampleRate(id) ?: 48_000
-        val startSec = WavHeader.secondsAt(dataSpec.position, knownRate, YouTubeAudioEngine.CHANNELS)
+        // At a faster speed each second of stream carries [speed] seconds of video.
+        val speed = YouTubeAudioEngine.speed.toDouble()
+        val startSec = WavHeader.secondsAt(dataSpec.position, knownRate, YouTubeAudioEngine.CHANNELS) * speed
         val info = YouTubeAudioEngine.open(id, startSec)
         val bps = WavHeader.bytesPerSecond(info.sampleRate, YouTubeAudioEngine.CHANNELS).toLong()
         // A little slack past the reported duration: the stream really ends when the video does.
         val dataBytes = if (info.isLive) WavHeader.MAX_DATA_BYTES
-        else ((info.durationSec + 30.0) * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
+        else ((info.durationSec + 30.0) / speed * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
         val total = WavHeader.SIZE + dataBytes
         header = if (dataSpec.position < WavHeader.SIZE) {
             WavHeader.build(info.sampleRate, YouTubeAudioEngine.CHANNELS, dataBytes).copyOfRange(dataSpec.position.toInt(), WavHeader.SIZE)

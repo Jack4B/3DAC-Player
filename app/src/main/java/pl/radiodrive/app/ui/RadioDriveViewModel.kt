@@ -1955,6 +1955,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                     list.map { s -> fresh[s.feedUrl]?.let { pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(s, it.subscription) } ?: s }
                 }
             }
+            pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(app)
+            val failedTitles = subs.filterNot { fresh.containsKey(it.feedUrl) }.map { it.title }
+            if (failedTitles.isNotEmpty()) {
+                pl.radiodrive.app.util.AppLog.w("Podcasty", "Nie odświeżono ${failedTitles.size}/${subs.size}: " + failedTitles.take(10).joinToString(", "))
+            }
             if (fresh.isEmpty() && subs.isNotEmpty()) showFeedback("Nie udało się odświeżyć podcastów. Sprawdź internet.")
         }
     }
@@ -2505,6 +2510,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { prefs.updateExtras { it.copy(podcastAutoHideDays = days) } }
     }
 
+    fun setSponsorBlock(enabled: Boolean, categories: List<String>) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(sponsorBlock = enabled, sponsorBlockCategories = categories) } }
+    }
+
     fun setPodcastDigest(enabled: Boolean) {
         viewModelScope.launch { prefs.updateExtras { it.copy(podcastDigest = enabled) } }
     }
@@ -2605,6 +2614,30 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         if (refuseUpcoming(ep)) return
         val (tracks, start) = podcastQueueWindow(feed, index)
         playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, positionMs))
+    }
+
+    /** A tap on the "Nowe odcinki" widget: plays that episode from the saved feed. */
+    fun playNewEpisode(feedUrl: String, audioUrl: String) {
+        viewModelScope.launch {
+            val feed = _podcastLibrary.value.feeds[feedUrl]
+                ?: kotlinx.coroutines.withContext(Dispatchers.IO) { pl.radiodrive.app.data.PodcastStore.loadFeed(app, feedUrl) }
+            val sub = prefs.podcastsFlow.first().firstOrNull { it.feedUrl == feedUrl }
+            if (feed == null) {
+                showFeedback("Nie znaleziono odcinka – odśwież podcasty.")
+                return@launch
+            }
+            val merged = if (sub != null) feed.copy(subscription = pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(sub, feed.subscription)) else feed
+            val index = merged.episodes.indexOfFirst { it.audioUrl == audioUrl }
+            if (index < 0) showFeedback("Nie znaleziono odcinka – odśwież podcasty.") else playPodcastEpisode(merged, index)
+        }
+    }
+
+    /** Episodes of different podcasts as one queue ("Dojazd" set); each resumes where it was left. */
+    fun playPodcastSet(items: List<pl.radiodrive.app.data.FeedEpisode>, title: String) {
+        val playable = items.filterNot { it.episode.isUpcoming(System.currentTimeMillis()) }
+        val first = playable.firstOrNull() ?: return
+        val tracks = playable.map { pl.radiodrive.app.data.PodcastCodec.toTrack(it.subscription, it.episode) }
+        playOfflineQueue(title, tracks, 0, podcastStartMs(first.subscription.feedUrl, first.episode, null))
     }
 
     /** A feed can hold up to 1000 episodes: the player queue gets the ones around the chosen one. */

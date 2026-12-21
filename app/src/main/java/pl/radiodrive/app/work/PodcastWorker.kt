@@ -76,6 +76,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 }
             }
         }
+        quietly { pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(app) }
         if (extras.podcastAutoDownload) {
             // "Do posłuchania" episodes are kept offline too.
             val queued = PodcastQueue.withoutFinished(extras.podcastQueue, progress)

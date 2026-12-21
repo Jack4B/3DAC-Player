@@ -1466,6 +1466,7 @@ fun SettingsScreen(
                                     Text("Otwórz wydania na GitHub w przeglądarce")
                                 }
                             }
+                            DiagnosticsCard()
                         }
                     }
 
@@ -1735,6 +1736,46 @@ private fun AutoBackupSettings(
             OutlinedButton(onClick = onBackupNow, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
                 Text("Kopia teraz")
             }
+        }
+    }
+}
+
+/** "Zgłoś problem": the diagnostic log (device, versions, last crash, recent events) to copy or share. */
+@Composable
+private fun DiagnosticsCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var preview by remember { mutableStateOf<String?>(null) }
+    SettingsGroupCard("Zgłoś problem") {
+        Text(
+            "Gdy coś nie działa (YouTube, odświeżanie podcastów, radio), skopiuj dziennik i wklej go w zgłoszeniu. " +
+                "Zawiera model telefonu, wersje i ostatnie zdarzenia aplikacji, w tym tytuły tego, co grało. Nic nie jest wysyłane samo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = {
+                val text = pl.radiodrive.app.util.AppLog.report(context, BuildConfig.VERSION_NAME)
+                context.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("3DAC – diagnostyka", text))
+                preview = text
+            }, modifier = Modifier.weight(1f)) { Text("Kopiuj dziennik") }
+            OutlinedButton(onClick = {
+                val text = pl.radiodrive.app.util.AppLog.report(context, BuildConfig.VERSION_NAME)
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "3DAC Player – zgłoszenie problemu")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                pl.radiodrive.app.util.quietly { context.startActivity(android.content.Intent.createChooser(send, "Udostępnij dziennik")) }
+            }, modifier = Modifier.weight(1f)) { Text("Udostępnij") }
+        }
+        preview?.let { text ->
+            Text("Skopiowano. Ostatnie wpisy:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text.lines().takeLast(12).joinToString("\n"),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = { pl.radiodrive.app.util.AppLog.clear(); preview = null }) { Text("Wyczyść dziennik") }
         }
     }
 }

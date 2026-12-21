@@ -56,6 +56,9 @@ data class ExtrasSettings(
     /** One daily summary notification instead of one per podcast. */
     val podcastDigest: Boolean = false,
     val podcastLastDigestMs: Long = 0L,
+    /** Skip community-marked parts (sponsor reads…) of YouTube episodes. */
+    val sponsorBlock: Boolean = true,
+    val sponsorBlockCategories: List<String> = SponsorBlock.DEFAULT_CATEGORIES.toList(),
     /** Signed in to YouTube (Google) for the subscriptions list; the token itself is not stored. */
     val ytConnected: Boolean = false,
     /** Channel ids seen in the last subscriptions check, to point out new ones. */
@@ -108,6 +111,8 @@ data class ExtrasSettings(
         .put("podHide", podcastAutoHideDays)
         .put("podDigest", podcastDigest)
         .put("podDigestAt", podcastLastDigestMs)
+        .put("sbOn", sponsorBlock)
+        .put("sbCats", org.json.JSONArray(sponsorBlockCategories))
         .put("ytConn", ytConnected)
         .put("ytKnown", org.json.JSONArray(ytKnownChannels))
         .put("ytCheck", ytLastCheckMs)
@@ -166,6 +171,10 @@ data class ExtrasSettings(
                     podcastAutoHideDays = o.optInt("podHide", PodcastInbox.DEFAULT_AUTO_HIDE_DAYS).let { if (it in PodcastInbox.AUTO_HIDE_CHOICES) it else PodcastInbox.DEFAULT_AUTO_HIDE_DAYS },
                     podcastDigest = o.optBoolean("podDigest"),
                     podcastLastDigestMs = o.optLong("podDigestAt"),
+                    sponsorBlock = o.optBoolean("sbOn", true),
+                    sponsorBlockCategories = o.optJSONArray("sbCats")
+                        ?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { k -> SponsorBlock.Category.entries.any { it.key == k } } }
+                        ?: SponsorBlock.DEFAULT_CATEGORIES.toList(),
                     ytConnected = o.optBoolean("ytConn"),
                     ytKnownChannels = o.optJSONArray("ytKnown")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     ytLastCheckMs = o.optLong("ytCheck"),

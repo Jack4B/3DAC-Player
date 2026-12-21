@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.AppPreferencesRepository
@@ -48,6 +49,7 @@ class RadioDriveApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        pl.radiodrive.app.util.AppLog.init(this)
         preferencesRepository = AppPreferencesRepository(this)
         libraryDatabase = LibraryDatabase(this)
         artworkCache = ArtworkCacheManager(this)
@@ -57,6 +59,23 @@ class RadioDriveApp : Application() {
         listenBrainz.flush()
         quietly { pl.radiodrive.app.work.MaintenanceWorker.schedule(this) }
         quietly { pl.radiodrive.app.work.PodcastWorker.schedule(this) }
+        keepNewEpisodesWidgetFresh()
+    }
+
+    /** The "Nowe odcinki" widget follows subscriptions, the inbox and listening progress. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun keepNewEpisodesWidgetFresh() {
+        applicationScope.launch {
+            kotlinx.coroutines.flow.combine(
+                preferencesRepository.podcastsFlow,
+                preferencesRepository.extrasFlow,
+                preferencesRepository.podcastProgressFlow
+            ) { subs, extras, progress -> Triple(subs, extras.podcastDismissed to extras.podcastQueue, progress.keys) }
+                .distinctUntilChanged()
+                .drop(1)
+                .debounce(2_000L)
+                .collect { pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(this@RadioDriveApp) }
+        }
     }
 
     /** Loads the saved radio history once, then writes it back (debounced) whenever it changes. */

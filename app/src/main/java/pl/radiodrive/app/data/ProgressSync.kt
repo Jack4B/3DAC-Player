@@ -29,7 +29,9 @@ data class SyncSnapshot(
     val podcastProgress: Map<String, Long> = emptyMap(),
     val books: List<SyncBook> = emptyList(),
     val favoriteStations: Set<String> = emptySet(),
-    val podcasts: List<PodcastSubscription> = emptyList()
+    val podcasts: List<PodcastSubscription> = emptyList(),
+    /** Episodes skipped in the "Nowe" inbox ("Pomiń"), so they stay skipped on every phone. */
+    val dismissed: Set<String> = emptySet()
 )
 
 /** What this device has to take over from the other ones. */
@@ -38,9 +40,10 @@ data class SyncChanges(
     /** Remote state for local books, keyed by the local book id. */
     val books: Map<String, SyncBook> = emptyMap(),
     val newFavoriteStations: Set<String> = emptySet(),
-    val newPodcasts: List<PodcastSubscription> = emptyList()
+    val newPodcasts: List<PodcastSubscription> = emptyList(),
+    val newDismissed: Set<String> = emptySet()
 ) {
-    val isEmpty: Boolean get() = podcastProgress.isEmpty() && books.isEmpty() && newFavoriteStations.isEmpty() && newPodcasts.isEmpty()
+    val isEmpty: Boolean get() = podcastProgress.isEmpty() && books.isEmpty() && newFavoriteStations.isEmpty() && newPodcasts.isEmpty() && newDismissed.isEmpty()
 }
 
 data class SyncMerge(val merged: SyncSnapshot, val changes: SyncChanges)
@@ -95,6 +98,8 @@ object ProgressSync {
         val stations = local.favoriteStations + remote.favoriteStations
         val podcasts = (local.podcasts + remote.podcasts).distinctBy { it.feedUrl }
         val newPodcasts = remote.podcasts.filter { r -> local.podcasts.none { it.feedUrl == r.feedUrl } }.distinctBy { it.feedUrl }
+        // skipped episodes: the newest ones from both, capped like on the phone
+        val dismissed = (local.dismissed + remote.dismissed).toList().takeLast(PodcastInbox.MAX_DISMISSED).toSet()
 
         return SyncMerge(
             merged = SyncSnapshot(
@@ -103,13 +108,15 @@ object ProgressSync {
                 podcastProgress = progress,
                 books = mergedBooks.values.sortedByDescending { it.lastPlayedAtMs },
                 favoriteStations = stations,
-                podcasts = podcasts
+                podcasts = podcasts,
+                dismissed = dismissed
             ),
             changes = SyncChanges(
                 podcastProgress = progressChanges,
                 books = bookChanges,
                 newFavoriteStations = remote.favoriteStations - local.favoriteStations,
-                newPodcasts = newPodcasts
+                newPodcasts = newPodcasts,
+                newDismissed = remote.dismissed - local.dismissed
             )
         )
     }
@@ -131,6 +138,7 @@ object ProgressSync {
         })
         .put("favoriteStations", JSONArray(s.favoriteStations.sorted()))
         .put("podcasts", JSONArray(PodcastCodec.encodeSubs(s.podcasts)))
+        .put("dismissed", JSONArray(s.dismissed.toList()))
         .toString(1)
 
     /** An empty file (just created) decodes to an empty snapshot; anything else must be ours. */
@@ -162,7 +170,8 @@ object ProgressSync {
                 )
             },
             favoriteStations = (0 until stations.length()).mapNotNull { stations.optString(it).takeIf { s -> s.isNotBlank() } }.toSet(),
-            podcasts = PodcastCodec.decodeSubs(o.optJSONArray("podcasts")?.toString() ?: "[]")
+            podcasts = PodcastCodec.decodeSubs(o.optJSONArray("podcasts")?.toString() ?: "[]"),
+            dismissed = o.optJSONArray("dismissed")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { u -> u.isNotBlank() } } }.orEmpty().toSet()
         )
     }
 
@@ -173,6 +182,7 @@ object ProgressSync {
             if (changes.podcastProgress.isNotEmpty()) add("odcinki: ${changes.podcastProgress.size}")
             if (changes.newFavoriteStations.isNotEmpty()) add("ulubione stacje: ${changes.newFavoriteStations.size}")
             if (changes.newPodcasts.isNotEmpty()) add("podcasty: ${changes.newPodcasts.size}")
+            if (changes.newDismissed.isNotEmpty()) add("pominięte odcinki: ${changes.newDismissed.size}")
         }
         return "Pobrano z innych urządzeń — " + parts.joinToString(", ") + "."
     }
@@ -200,7 +210,8 @@ object ProgressSync {
                     SyncBook(it.id, it.title, it.author, it.currentChapterIndex, it.currentPositionMs, it.playbackSpeed, it.isCompleted, it.lastPlayedAtMs)
                 },
                 favoriteStations = settings.favoriteStationIds,
-                podcasts = prefs.podcastsFlow.first()
+                podcasts = prefs.podcastsFlow.first(),
+                dismissed = prefs.extrasFlow.first().podcastDismissed.toSet()
             )
             val device = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
             val result = merge(local, remote, System.currentTimeMillis(), device)
@@ -218,6 +229,7 @@ object ProgressSync {
             }
             if (c.newFavoriteStations.isNotEmpty()) prefs.addFavoriteStations(c.newFavoriteStations)
             if (c.newPodcasts.isNotEmpty()) prefs.updatePodcasts { list -> (list + c.newPodcasts).distinctBy { it.feedUrl } }
+            if (c.newDismissed.isNotEmpty()) prefs.updateExtras { it.copy(podcastDismissed = PodcastInbox.dismiss(it.podcastDismissed, c.newDismissed)) }
 
             val out = resolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("Nie można zapisać pliku synchronizacji.")
             out.use { it.write(encode(result.merged).toByteArray(Charsets.UTF_8)) }

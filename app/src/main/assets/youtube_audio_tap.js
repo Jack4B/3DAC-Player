@@ -29,6 +29,7 @@
   var tapped = [];          // video elements routed into the tap
   var video = null;
   var wantPlay = true;      // what the app asked for last
+  var wantRate = 1;         // playback speed asked by the app (pitch kept by the browser)
   var readySent = false;
   var heard = false;        // a non-silent sample came through the tap
   var playedWhileSilent = 0;
@@ -137,11 +138,25 @@
     if (typeof m !== 'string') return;
     if (m === 'play') { wantPlay = true; if (video) video.play().catch(function () {}); }
     else if (m === 'pause') { wantPlay = false; if (video) video.pause(); }
+    else if (m.indexOf('rate:') === 0) {
+      var r = parseFloat(m.substring(5));
+      if (isFinite(r) && r >= 0.5 && r <= 3) { wantRate = r; applyRate(); }
+    }
     else if (m.indexOf('seek:') === 0) {
       var t = parseFloat(m.substring(5));
       if (video && isFinite(t)) { video.currentTime = t; lastT = t; }
     }
   };
+
+  function applyRate() {
+    if (!video) return;
+    try {
+      video.preservesPitch = true;
+      // YouTube's player may set its own rate on new segments: keep ours (ads stay at 1x)
+      var r = isAd() ? 1 : wantRate;
+      if (Math.abs(video.playbackRate - r) > 0.01) video.playbackRate = r;
+    } catch (e) { /* ignore */ }
+  }
 
   function isAd() {
     var p = document.querySelector('.html5-video-player');
@@ -166,6 +181,7 @@
       return;
     }
     if (wantPlay && video.paused && !video.ended) video.play().catch(function () {});
+    applyRate();
     var ad = isAd();
     var d = video.duration;
     if (!readySent && !ad && video.readyState >= 1 && (d === Infinity || (isFinite(d) && d > 0))) {

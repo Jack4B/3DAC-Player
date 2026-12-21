@@ -90,6 +90,9 @@ object PodcastStore {
         if (f.isFile) PodcastCodec.decodeEpisodes(f.readText()) else null
     }.getOrNull()
 
+    /** The saved feed's change time (0 when none), so readers can skip unchanged files. */
+    fun feedStamp(context: Context, feedUrl: String): Long = runCatching { cacheFile(context, feedUrl).lastModified() }.getOrDefault(0L)
+
     fun deleteFeed(context: Context, feedUrl: String) {
         quietly { cacheFile(context, feedUrl).delete() }
     }

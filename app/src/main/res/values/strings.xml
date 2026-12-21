@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="pl">
     <string name="app_name">3DAC Player</string>
     <string name="widget_description">Sterowanie odtwarzaniem: radio, muzyka i audiobooki</string>
     <string name="widget_idle_subtitle">Dotknij, aby otworzyć</string>
@@ -10,6 +10,10 @@
     <string name="widget_large_description">Okładka, postęp i przeskok o 30 sekund</string>
     <string name="widget_back30">Cofnij 30 sekund</string>
     <string name="widget_fwd30">Do przodu 30 sekund</string>
+    <string name="widget_new_episodes_label">3DAC Player · nowe odcinki</string>
+    <string name="widget_new_episodes_title">Nowe odcinki</string>
+    <string name="widget_new_episodes_description">Trzy najnowsze odcinki z „Nowe” – dotknij, aby odtworzyć</string>
+    <string name="widget_new_episodes_empty">Wszystko przesłuchane</string>
     <string name="widget_large_label">3DAC Player · okładka</string>
     <string name="tile_subtitle_idle">Wznów odtwarzanie</string>
     <string name="shortcut_resume">Wznów</string>

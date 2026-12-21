@@ -925,7 +925,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             PlaybackSource.OFFLINE -> {
                 val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) ?: snap.currentTrack ?: return
-                val pos = localPlayer.currentPosition.coerceAtLeast(0L)
+                // the episode's own time (a sped-up YouTube stream runs shorter than the video)
+                val pos = (localPlayer.currentPosition.coerceAtLeast(0L) * mediaTimeFactor(track)).toLong()
                 LastSessionState(
                     source = PlaybackSource.OFFLINE,
                     queueTitle = currentQueueTitle.ifBlank { snap.currentQueueTitle },
@@ -979,7 +980,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             PlaybackSource.OFFLINE -> {
                 val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) ?: snap.currentTrack ?: return
-                val duration = localPlayer.duration.takeIf { it > 0L } ?: track.durationMs
+                val duration = localPlayer.duration.takeIf { it > 0L }?.let { (it * mediaTimeFactor(track)).toLong() } ?: track.durationMs
                 if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) {
                     val youTube = pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)
                     pl.radiodrive.app.data.RecentPlay(
@@ -1287,6 +1288,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     if (tickCount % 10 == 0 && localPlayer.isPlaying) {
                         persistLastSessionSnapshot(force = false)
                     }
+                    if (src == PlaybackSource.OFFLINE && tickCount % 2 == 0) skipSponsorSegmentIfNeeded()
                 }
                 tickCount++
                 delay(250L)
@@ -1359,19 +1361,82 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private fun applyPodcastSpeedIfNeeded() {
         if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
         val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
-        val speed = if (track != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)) {
-            // YouTube plays in real time; a faster player would run out of audio.
-            1.0f
-        } else if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) && track != null) {
+        val podcastSpeed = if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) && track != null) {
             currentExtras.prefsFor(track.folderUriString.removePrefix(pl.radiodrive.app.data.PodcastCodec.FOLDER_PREFIX)).speed
         } else 1.0f
-        if (localPlayer.playbackParameters.speed != speed) {
-            localPlayer.playbackParameters = PlaybackParameters(speed)
+        val youTube = isYouTubeTrack(track)
+        // YouTube's own player speeds up (keeping the voice's pitch); ExoPlayer stays at 1x then.
+        val playerSpeed = if (youTube) 1.0f else podcastSpeed
+        if (localPlayer.playbackParameters.speed != playerSpeed) {
+            localPlayer.playbackParameters = PlaybackParameters(playerSpeed)
         }
-        if (PlaybackEngineBridge.snapshot.value.playbackSpeed != speed) {
-            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = speed) }
+        if (youTube && kotlin.math.abs(pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.speed - podcastSpeed) > 0.01f) {
+            // The stream's timeline depends on the speed: open it again at the same moment of the video.
+            val mediaMs = (localPlayer.currentPosition * pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.speed).toLong()
+            pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.setSpeed(podcastSpeed)
+            if (localPlayer.mediaItemCount > 0 && localPlayer.playbackState != Player.STATE_IDLE) {
+                val items = (0 until localPlayer.mediaItemCount).map { localPlayer.getMediaItemAt(it) }
+                val index = localPlayer.currentMediaItemIndex
+                val playing = localPlayer.playWhenReady
+                localPlayer.setMediaItems(items, index, (mediaMs / podcastSpeed).toLong())
+                localPlayer.prepare()
+                localPlayer.playWhenReady = playing
+            }
+        }
+        if (PlaybackEngineBridge.snapshot.value.playbackSpeed != podcastSpeed) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = podcastSpeed) }
         }
     }
+
+    // ---------- SponsorBlock: skipping marked sponsor reads etc. in YouTube episodes ----------
+
+    private var sponsorVideoId: String? = null
+    private var sponsorSegments: List<pl.radiodrive.app.data.SponsorBlock.Segment> = emptyList()
+    private val sponsorSkipped = mutableSetOf<Long>()
+
+    private fun skipSponsorSegmentIfNeeded() {
+        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+        if (!isYouTubeTrack(track) || track == null || !currentExtras.sponsorBlock) return
+        val videoId = pl.radiodrive.app.data.YouTubeChannels.videoIdOf(track.uriString) ?: return
+        if (videoId != sponsorVideoId) {
+            sponsorVideoId = videoId
+            sponsorSegments = emptyList()
+            sponsorSkipped.clear()
+            val categories = currentExtras.sponsorBlockCategories.toSet()
+            serviceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val found = pl.radiodrive.app.data.SponsorBlock.fetch(videoId, categories)
+                pl.radiodrive.app.util.AppLog.i(
+                    "SponsorBlock",
+                    "$videoId: " + when {
+                        found == null -> "brak odpowiedzi"
+                        found.isEmpty() -> "brak zaznaczonych fragmentów"
+                        else -> found.joinToString { "${it.category} ${it.startMs / 1000}–${it.endMs / 1000} s" }
+                    }
+                )
+                mainHandler.post { if (sponsorVideoId == videoId) sponsorSegments = found.orEmpty() }
+            }
+            return
+        }
+        if (sponsorSegments.isEmpty() || !localPlayer.isPlaying) return
+        val f = mediaTimeFactor(track)
+        val mediaMs = (localPlayer.currentPosition * f).toLong()
+        val segment = pl.radiodrive.app.data.SponsorBlock.segmentAt(sponsorSegments, mediaMs) ?: return
+        // once per fragment: going back into it on purpose plays it
+        if (!sponsorSkipped.add(segment.startMs)) return
+        localPlayer.seekTo((segment.endMs / f).toLong())
+        val seconds = (segment.endMs - maxOf(segment.startMs, mediaMs)) / 1000
+        PlaybackEngineBridge.postUserMessage("Pominięto: ${pl.radiodrive.app.data.SponsorBlock.label(segment.category)} ($seconds s)")
+    }
+
+    private fun isYouTubeTrack(track: OfflineTrack?): Boolean =
+        track != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)
+
+    /**
+     * Player time to the episode's own time: a sped-up YouTube stream is shorter than the video
+     * (1 h at 1.5x plays for 40 min), so positions are scaled for saving, resuming and skipping.
+     */
+    private fun mediaTimeFactor(track: OfflineTrack? = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)): Float =
+        if (isYouTubeTrack(track)) pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.speed else 1f
 
     /** After an automatic move to the next episode, jumps over its intro. */
     private fun skipPodcastIntroIfNeeded() {
@@ -1380,7 +1445,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val skip = currentExtras.prefsFor(track.folderUriString.removePrefix(pl.radiodrive.app.data.PodcastCodec.FOLDER_PREFIX)).skipIntroSec
         val stored = cachedPodcastProgress[track.uriString]?.takeIf { it > 0L } ?: 0L
         val target = pl.radiodrive.app.data.PodcastAutomation.startPositionMs(stored, skip, track.durationMs)
-        if (target > localPlayer.currentPosition + 1_000L) localPlayer.seekTo(target)
+        val f = mediaTimeFactor(track)
+        if (target > localPlayer.currentPosition * f + 1_000L) localPlayer.seekTo((target / f).toLong())
     }
 
     private var currentSessionButtons: List<CommandButton> =
@@ -1503,10 +1569,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
         if (!pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track) || track == null) return
         if (!force && ++podcastProgressTick % 20 != 0) return
-        val pos = localPlayer.currentPosition.coerceAtLeast(0L)
         val youTube = pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)
+        val f = mediaTimeFactor(track)
+        val pos = (localPlayer.currentPosition.coerceAtLeast(0L) * f).toLong()
         // A YouTube stream declares 30 s more than the video, so the real end is never cut off.
-        val dur = (localPlayer.duration.takeIf { it > 0L }?.let { if (youTube) it - 30_000L else it } ?: track.durationMs)
+        val dur = (localPlayer.duration.takeIf { it > 0L }?.let { if (youTube) (it * f).toLong() - 30_000L else it } ?: track.durationMs)
         val value = if (dur > 0L && dur - pos < 30_000L) pl.radiodrive.app.data.PodcastCodec.FINISHED else pos
         if (value == pl.radiodrive.app.data.PodcastCodec.FINISHED) {
             if (cachedPodcastProgress[track.uriString] == value) return
@@ -1711,7 +1778,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
             val st = currentStation
             // Instant automatic failover to backup stream URL (e.g. RedCDN -> Revma)
-            android.util.Log.w(TAG, "Radio error on ${st?.name}: ${error.errorCodeName}", error)
+            pl.radiodrive.app.util.AppLog.w("Radio", "${st?.name}: ${error.errorCodeName}" + if (usingBackupUrl) " (zapasowy strumień)" else "", error)
             if (st != null && !usingBackupUrl && st.backupStreamUrl.isNotBlank()) {
                 usingBackupUrl = true
                 playStationUrl(st, st.backupStreamUrl)
@@ -1856,6 +1923,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         override fun onPlayerError(error: PlaybackException) {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
+            val failing = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+            pl.radiodrive.app.util.AppLog.e(
+                "Player",
+                "$src „${failing?.title.orEmpty()}” (${failing?.uriString?.substringBefore('?')?.take(120).orEmpty()}): ${error.errorCodeName}",
+                error.cause ?: error
+            )
 
             // Safe 1-shot recovery for audiobook AudioTrack/FX issues (e.g. skipSilence or unusual speed)
             val isAudioSinkError = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
@@ -2226,7 +2299,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         val items = tracks.map { track -> mediaItems.track(track) }
 
-        localPlayer.setMediaItems(items, safeIndex, startPositionMs.coerceAtLeast(0L))
+        // A YouTube episode's speed is set before its stream opens; start positions are in the video's time.
+        var startMs = startPositionMs.coerceAtLeast(0L)
+        if (isYouTubeTrack(selected)) {
+            val speed = currentExtras.prefsFor(selected.folderUriString.removePrefix(pl.radiodrive.app.data.PodcastCodec.FOLDER_PREFIX)).speed
+            pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.setSpeed(speed)
+            startMs = (startMs / speed).toLong()
+        }
+        localPlayer.setMediaItems(items, safeIndex, startMs)
         applyPodcastSpeedIfNeeded()
         localPlayer.prepare()
         localPlayer.play()

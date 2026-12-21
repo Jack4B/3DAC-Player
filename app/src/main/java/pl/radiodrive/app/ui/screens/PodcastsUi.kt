@@ -173,7 +173,10 @@ class PodcastActions(
     val queueMany: (List<FeedEpisode>) -> Unit = {},
     val download: (String) -> Unit = {},
     val setAutoHideDays: (Int) -> Unit = {},
-    val setDigest: (Boolean) -> Unit = {}
+    val setDigest: (Boolean) -> Unit = {},
+    val setSponsorBlock: (Boolean, List<String>) -> Unit = { _, _ -> },
+    /** Several episodes (e.g. a "Dojazd" set) as one queue. */
+    val playSet: (List<FeedEpisode>, String) -> Unit = { _, _ -> }
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -945,6 +948,27 @@ internal fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
                 checked = extras.podcastAutoDownload,
                 onChange = { actions.setAutoDownload(it, extras.podcastAutoDownloadCount) }
             )
+            SwitchRow(
+                title = "Pomijaj wstawki w filmach YouTube",
+                subtitle = "Fragmenty zaznaczone przez społeczność SponsorBlock, np. reklamy sponsorów. Nie każdy film je ma.",
+                checked = extras.sponsorBlock,
+                onChange = { actions.setSponsorBlock(it, extras.sponsorBlockCategories) }
+            )
+            if (extras.sponsorBlock) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pl.radiodrive.app.data.SponsorBlock.Category.entries.forEach { c ->
+                        val on = c.key in extras.sponsorBlockCategories
+                        FilterChip(
+                            selected = on,
+                            onClick = {
+                                val next = if (on) extras.sponsorBlockCategories - c.key else extras.sponsorBlockCategories + c.key
+                                actions.setSponsorBlock(next.isNotEmpty(), next)
+                            },
+                            label = { Text(c.label) }
+                        )
+                    }
+                }
+            }
             if (extras.podcastAutoDownload) {
                 Text("Ile najnowszych odcinków trzymać", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -978,7 +1002,7 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
     var open by rememberSaveable(feedUrl) { mutableStateOf(false) }
     val youTube = YouTubeChannels.isYouTubeFeed(feedUrl)
     val summary = buildString {
-        append(if (youTube) "YouTube" else "Prędkość ${formatSpeed(prefs.speed)}")
+        append(if (youTube) "YouTube · ${formatSpeed(prefs.speed)}" else "Prędkość ${formatSpeed(prefs.speed)}")
         if (prefs.skipIntroSec > 0) append(" · pomija ${prefs.skipIntroSec} s intro")
         if (YouTubeChannels.isChannelFeed(feedUrl)) append(" · " + youTubeKindsLabel(prefs))
         if (prefs.include.isNotBlank() || prefs.exclude.isNotBlank()) append(" · filtr tytułów")
@@ -992,23 +1016,22 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
                 Text(if (open) "Zwiń" else "Zmień", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             if (open) {
+                Text("Prędkość tego podcastu", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.75f, 2.0f).forEach { sp ->
+                        FilterChip(
+                            selected = kotlin.math.abs(prefs.speed - sp) < 0.01f,
+                            onClick = { actions.setPrefs(feedUrl, prefs.copy(speed = sp)) },
+                            label = { Text(formatSpeed(sp)) }
+                        )
+                    }
+                }
                 if (youTube) {
                     Text(
-                        "YouTube gra w czasie rzeczywistym, więc prędkość jest stała (1×).",
+                        "Przyspiesza odtwarzacz YouTube (głos zachowuje wysokość). Czas na pasku odtwarzania jest już przeliczony na tę prędkość.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
-                    Text("Prędkość tego podcastu", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.75f, 2.0f).forEach { sp ->
-                            FilterChip(
-                                selected = kotlin.math.abs(prefs.speed - sp) < 0.01f,
-                                onClick = { actions.setPrefs(feedUrl, prefs.copy(speed = sp)) },
-                                label = { Text(formatSpeed(sp)) }
-                            )
-                        }
-                    }
                 }
                 Text("Pomijaj intro na początku odcinka", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

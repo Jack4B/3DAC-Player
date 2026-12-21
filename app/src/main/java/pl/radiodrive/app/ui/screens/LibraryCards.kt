@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.BasicTextField
 import pl.radiodrive.app.data.CommutePlanResult
+import androidx.compose.material.icons.rounded.Podcasts
+import pl.radiodrive.app.data.coverFor
 import pl.radiodrive.app.data.RadioLibraryMatch
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.OfflineFolder
@@ -555,7 +557,9 @@ internal fun SmartCommuteCard(
     plan: CommutePlanResult?,
     onSelectMinutes: (Int) -> Unit,
     onPlayBook: (Audiobook) -> Unit,
-    onPlayAlbum: (OfflineGroup) -> Unit
+    onPlayAlbum: (OfflineGroup) -> Unit,
+    podcastPlan: pl.radiodrive.app.data.PodcastCommutePlan? = null,
+    onPlayPodcasts: (List<pl.radiodrive.app.data.FeedEpisode>, String) -> Unit = { _, _ -> }
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
@@ -611,7 +615,24 @@ internal fun SmartCommuteCard(
             AnimatedVisibility(visible = plan != null) {
                 if (plan != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (plan.books.isEmpty() && plan.albums.isEmpty()) {
+                        // Podcasts first: what is waiting to be heard is usually the best pick for a drive.
+                        podcastPlan?.single?.let { c ->
+                            CommutePodcastRow(
+                                cover = c.item.episode.coverFor(c.item.subscription),
+                                title = c.item.episode.title,
+                                subtitle = "${c.item.subscription.title} · ${c.minutes} min",
+                                onClick = { onPlayPodcasts(listOf(c.item), "Dojazd ${plan.targetMinutes} min") }
+                            )
+                        }
+                        if (podcastPlan != null && podcastPlan.set.isNotEmpty()) {
+                            CommutePodcastRow(
+                                cover = podcastPlan.set.first().item.episode.coverFor(podcastPlan.set.first().item.subscription),
+                                title = "Zestaw: ${podcastPlan.set.size} odcinki · ${podcastPlan.setMinutes} min",
+                                subtitle = podcastPlan.set.joinToString(", ") { it.item.subscription.title }.take(120),
+                                onClick = { onPlayPodcasts(podcastPlan.set.map { it.item }, "Dojazd ${plan.targetMinutes} min") }
+                            )
+                        }
+                        if (plan.books.isEmpty() && plan.albums.isEmpty() && (podcastPlan == null || podcastPlan.isEmpty)) {
                             Text(
                                 text = "Brak dopasowań dla ${plan.targetMinutes} min. Spróbuj wybrać inny czas trasy.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -703,6 +724,41 @@ internal fun SmartCommuteCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CommutePodcastRow(cover: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(15.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CoverArtworkBox(
+                artworkPathOrUrl = cover,
+                fallbackLabel = title,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 10.dp,
+                modifier = Modifier.size(40.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(Icons.Rounded.PlayArrow, contentDescription = "Odtwórz", tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

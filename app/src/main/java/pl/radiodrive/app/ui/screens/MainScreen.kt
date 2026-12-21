@@ -346,6 +346,21 @@ fun MainScreen(
             SmartLibraryEngine.matchForDriveMinutes(mins, state.audiobooks, albumGroups)
         }
     }
+    // Podcasts for the trip: "Do posłuchania" first, then started ones, then new ones.
+    val podcastCommutePlan = remember(selectedCommuteMin, podcastTab?.inbox, podcastTab?.progress, podcastTab?.extras) {
+        val pt = podcastTab
+        val mins = selectedCommuteMin
+        if (pt == null || mins == null) null else {
+            val queued = pt.extras.podcastQueue.map { q -> pl.radiodrive.app.data.FeedEpisode(pl.radiodrive.app.data.PodcastFeed(q.subscription, listOf(q.episode)), 0) }
+            pl.radiodrive.app.data.PodcastCommute.plan(
+                mins,
+                queued + pt.inProgress + pt.inbox,
+                pt.progress,
+                { url -> pt.extras.prefsFor(url).speed },
+                System.currentTimeMillis()
+            )
+        }
+    }
     val featuredAudiobook = remember(state.audiobooks, state.currentAudiobook) {
         state.currentAudiobook
             ?: state.audiobooks.filter { it.isStarted }.maxByOrNull { it.lastPlayedAtMs }
@@ -560,7 +575,7 @@ fun MainScreen(
                                 }
                             }
 
-                            if (state.audiobooks.isNotEmpty() || albumGroups.isNotEmpty()) {
+                            if (state.audiobooks.isNotEmpty() || albumGroups.isNotEmpty() || podcastTab?.subscriptions?.isNotEmpty() == true) {
                                 item(key = "ls_home_smart_commute") {
                                     SmartCommuteCard(
                                         selectedMinutes = selectedCommuteMin,
@@ -569,7 +584,9 @@ fun MainScreen(
                                             selectedCommuteMin = if (selectedCommuteMin == mins) null else mins
                                         },
                                         onPlayBook = onPlayAudiobookQuick,
-                                        onPlayAlbum = { group -> onPlayQueue(group.title, group.tracks, 0) }
+                                        onPlayAlbum = { group -> onPlayQueue(group.title, group.tracks, 0) },
+                                        podcastPlan = podcastCommutePlan,
+                                        onPlayPodcasts = { items, title -> podcastTab?.actions?.playSet?.invoke(items, title) }
                                     )
                                 }
                             }
@@ -773,7 +790,7 @@ fun MainScreen(
                     }
 
                     // 1B. Smart Commute "Dojazd" Matcher (pick drive time -> matching chapters & full albums)
-                    if (state.audiobooks.isNotEmpty() || albumGroups.isNotEmpty()) {
+                    if (state.audiobooks.isNotEmpty() || albumGroups.isNotEmpty() || podcastTab?.subscriptions?.isNotEmpty() == true) {
                         item(key = "home_smart_commute") {
                             SmartCommuteCard(
                                 selectedMinutes = selectedCommuteMin,
@@ -782,7 +799,9 @@ fun MainScreen(
                                     selectedCommuteMin = if (selectedCommuteMin == mins) null else mins
                                 },
                                 onPlayBook = onPlayAudiobookQuick,
-                                onPlayAlbum = { group -> onPlayQueue(group.title, group.tracks, 0) }
+                                onPlayAlbum = { group -> onPlayQueue(group.title, group.tracks, 0) },
+                                podcastPlan = podcastCommutePlan,
+                                onPlayPodcasts = { items, title -> podcastTab?.actions?.playSet?.invoke(items, title) }
                             )
                         }
                     }

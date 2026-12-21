@@ -192,6 +192,19 @@
                 android:resource="@xml/player_widget_large_info" />
         </receiver>
 
+        <!-- "Nowe odcinki": the three newest inbox episodes -->
+        <receiver
+            android:name=".widget.NewEpisodesWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_new_episodes_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/new_episodes_widget_info" />
+        </receiver>
+
         <!-- Foreground Media3 Service for uninterrupted playback, Bluetooth controls & Android Auto -->
         <service
             android:name=".audio.RadioMediaService"

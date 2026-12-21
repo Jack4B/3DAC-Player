@@ -79,6 +79,20 @@ object YouTubeAudioEngine {
     private val pipe = PcmPipe(PIPE_BYTES)
     private val teardown = Runnable { stopNow() }
 
+    /**
+     * Playback speed of YouTube episodes. YouTube's player speeds up itself (keeping the pitch), so
+     * the stream carries [speed] seconds of video per second; set it before the stream opens.
+     */
+    @Volatile var speed: Float = 1f
+        private set
+
+    fun setSpeed(value: Float) {
+        val s = value.coerceIn(0.5f, 3f)
+        if (s == speed) return
+        speed = s
+        main.post { send("rate:$s") }
+    }
+
     /** Sample rate of [id] when it is the video loaded now. */
     fun loadedSampleRate(id: String): Int? = info?.sampleRate?.takeIf { videoId == id && error == null }
 
@@ -149,6 +163,7 @@ object YouTubeAudioEngine {
             }
             error?.let { throw IOException("YouTube: $it") }
             if (!backpressurePaused && SystemClock.elapsedRealtime() - lastDataMs > STALL_MS) {
+                pl.radiodrive.app.util.AppLog.e(TAG, "$id: brak dźwięku od ${STALL_MS / 1000} s")
                 throw IOException("YouTube przestał odpowiadać. Sprawdź internet.")
             }
         }
@@ -221,6 +236,7 @@ object YouTubeAudioEngine {
     }
 
     private fun fail(message: String) {
+        pl.radiodrive.app.util.AppLog.e(TAG, "$videoId: $message")
         error = message
         readyLatch.countDown()
         pipe.end()
@@ -338,9 +354,13 @@ object YouTubeAudioEngine {
         }
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (o.optString("k")) {
-            "fmt" -> sampleRate = o.optInt("rate", sampleRate).takeIf { it in 8_000..192_000 } ?: sampleRate
+            "fmt" -> {
+                sampleRate = o.optInt("rate", sampleRate).takeIf { it in 8_000..192_000 } ?: sampleRate
+                if (speed != 1f) send("rate:$speed")
+            }
             "ready" -> {
                 if (info == null) {
+                    pl.radiodrive.app.util.AppLog.i(TAG, "$videoId: gotowy, ${o.optDouble("dur", -1.0).toInt()} s, ${o.optInt("rate")} Hz" + if (usedWatchPage) " (strona filmu)" else "")
                     val rate = o.optInt("rate", 0).takeIf { it in 8_000..192_000 } ?: sampleRate
                     sampleRate = rate
                     info = StreamInfo(rate, o.optDouble("dur", -1.0))
@@ -350,12 +370,13 @@ object YouTubeAudioEngine {
             "st" -> onState(o.optDouble("t", 0.0), o.optBoolean("p"), o.optBoolean("ad"), o.optBoolean("e"))
             "silent" -> {
                 // The tap hears nothing (protected media): let the page play it itself.
-                Log.w(TAG, "tap silent, falling back to direct playback")
+                pl.radiodrive.app.util.AppLog.w(TAG, "$videoId: przechwytywanie ciche, gra strona bezpośrednio (bez DSP)")
                 restartDirect(videoId ?: return, o.optDouble("t", mediaTimeSec))
             }
             "err" -> {
                 val msg = o.optString("m").ifBlank { "błąd odtwarzacza" }
                 val wv = webView
+                pl.radiodrive.app.util.AppLog.w(TAG, "$videoId: błąd odtwarzacza YouTube: $msg")
                 if (!usedWatchPage && wv != null && info == null) {
                     // Embedding switched off for this video: use the mobile watch page instead.
                     usedWatchPage = true
@@ -364,7 +385,7 @@ object YouTubeAudioEngine {
                     fail(msg)
                 }
             }
-            "log" -> Log.d(TAG, o.optString("m"))
+            "log" -> pl.radiodrive.app.util.AppLog.i(TAG, "$videoId: " + o.optString("m"))
         }
     }
 
@@ -377,7 +398,8 @@ object YouTubeAudioEngine {
             // Sound comes out of the page itself; feed ExoPlayer silence at the same pace.
             val prev = lastStateT
             if (prev >= 0 && t > prev && t - prev < 2) {
-                val frames = ((t - prev) * sampleRate).toInt()
+                // seconds of video at [speed] take less time to play
+                val frames = ((t - prev) / speed * sampleRate).toInt()
                 onPcm(ByteArray(frames * CHANNELS * 2))
             }
         }
@@ -388,7 +410,7 @@ object YouTubeAudioEngine {
     private fun onPcm(bytes: ByteArray) {
         if (bytes.isEmpty() || seekTargetSec >= 0) return
         lastDataMs = SystemClock.elapsedRealtime()
-        if (!pipe.writeWhole(bytes)) Log.w(TAG, "pipe full, dropped ${bytes.size} bytes")
+        if (!pipe.writeWhole(bytes)) pl.radiodrive.app.util.AppLog.w(TAG, "bufor pełny, odrzucono ${bytes.size} B")
         if (!backpressurePaused && pipe.available() > HIGH_WATER) {
             backpressurePaused = true
             send("pause")
