@@ -81,6 +81,8 @@ object YouTubeAudioEngine {
     private var needFadeIn = true
     @Volatile private var readyLatch = CountDownLatch(1)
     private val pipe = PcmPipe(PIPE_BYTES)
+    /** Player position -> video time (the page runs ahead of what is heard; ads add stream time). */
+    private val clock = StreamClock()
     private val teardown = Runnable { stopNow() }
 
     /**
@@ -110,11 +112,13 @@ object YouTubeAudioEngine {
     /** Position the YouTube player reported last (seconds), for saving progress. */
     val currentMediaTimeSec: Double get() = mediaTimeSec
 
-    /** Real video position of [id] in media ms (unaffected by YouTube ads). */
-    fun currentMediaTimeMsFor(id: String): Long? {
+    /**
+     * Video time (ms) of [id] at [playerPositionMs] of the stream ExoPlayer plays: what the listener
+     * hears, not where the page already is. Null when [id] is not the loaded video.
+     */
+    fun mediaTimeMsAt(id: String, playerPositionMs: Long): Long? {
         if (videoId != id || error != null || info == null) return null
-        val target = seekTargetSec
-        val sec = if (target >= 0.0) target else mediaTimeSec
+        val sec = clock.videoAt(playerPositionMs.coerceAtLeast(0L) / 1000.0, speed.toDouble()) ?: return null
         return (sec * 1000.0).toLong().coerceAtLeast(0L)
     }
 
@@ -159,6 +163,8 @@ object YouTubeAudioEngine {
                 pipe.clear()
                 lastDataMs = SystemClock.elapsedRealtime()
                 needFadeIn = true
+                // DataSource asked for startSec = stream seconds × speed
+                clock.reset(startSec / speed, startSec)
                 if (startSec > 0.0 || mediaTimeSec > 1.0) {
                     // Audio still on its way from before the seek would click; wait for the new spot.
                     seekTargetSec = startSec
@@ -166,6 +172,8 @@ object YouTubeAudioEngine {
                     send("seek:$startSec")
                 }
                 resumeIfBackpressured()
+                // release() paused a page that plays by itself; a seek re-opens: play on unless the user paused
+                if (directMode && !directUserPaused) send("play")
             } else {
                 startNow(id, startSec)
             }
@@ -229,7 +237,6 @@ object YouTubeAudioEngine {
         if (backpressurePaused) {
             backpressurePaused = false
             lastDataMs = SystemClock.elapsedRealtime()
-            needFadeIn = true
             if (!directMode || !directUserPaused) send("play")
         }
     }
@@ -265,6 +272,7 @@ object YouTubeAudioEngine {
         backpressurePaused = false
         lastStateT = -1.0
         mediaTimeSec = startSec
+        clock.reset(startSec / speed, startSec)
         seekTargetSec = -1.0
         needFadeIn = true
         lastDataMs = SystemClock.elapsedRealtime()
@@ -458,6 +466,8 @@ object YouTubeAudioEngine {
             }
         }
         lastStateT = t
+        // after the silence above, so the note matches the audio written for this moment
+        if (seekTargetSec < 0) clock.mark(t, ad)
         if (ended) pipe.end()
     }
 
@@ -469,17 +479,17 @@ object YouTubeAudioEngine {
             WavHeader.applyFadeIn16BitStereo(bytes, fadeFrames)
             needFadeIn = false
         }
-        val willPause = !backpressurePaused && pipe.available() + bytes.size > HIGH_WATER
-        if (willPause) {
-            WavHeader.applyFadeOut16BitStereo(bytes, fadeFrames)
-        }
-        if (!pipe.writeWhole(bytes)) {
+        if (pipe.writeWhole(bytes)) {
+            clock.written(bytes.size / (CHANNELS * 2), sampleRate)
+        } else {
+            // a gap in the sound: ramp the next chunk in
             needFadeIn = true
             pl.radiodrive.app.util.AppLog.w(TAG, "bufor pełny, odrzucono ${bytes.size} B")
         }
-        if (willPause) {
+        // The page pauses above HIGH_WATER and plays on from the same spot, so the stream stays
+        // continuous: fading here would put a dip into the middle of the sound.
+        if (!backpressurePaused && pipe.available() > HIGH_WATER) {
             backpressurePaused = true
-            needFadeIn = true
             send("pause")
         }
     }

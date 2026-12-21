@@ -80,7 +80,7 @@ class YouTubeAudioPipeTest {
     }
 
     @Test
-    fun fadeInAndFadeOutRamp16BitStereoWithoutOverflow() {
+    fun fadeInRamps16BitStereoWithoutOverflow() {
         val frames = 10
         val buf = ByteBuffer.allocate(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
         for (i in 0 until frames) {
@@ -97,14 +97,5 @@ class YouTubeAudioPipeTest {
         assertEquals(-16384, inView.getShort(10).toInt())
         assertEquals(32767, inView.getShort(16).toInt())
         assertEquals(-32768, inView.getShort(18).toInt())
-
-        val fadeOutBytes = buf.array().copyOf()
-        WavHeader.applyFadeOut16BitStereo(fadeOutBytes, 4)
-        val outView = ByteBuffer.wrap(fadeOutBytes).order(ByteOrder.LITTLE_ENDIAN)
-        // Early frames untouched; final frame ends at silence (0, 0)
-        assertEquals(32767, outView.getShort(0).toInt())
-        assertEquals(-32768, outView.getShort(2).toInt())
-        assertEquals(0, outView.getShort((frames - 1) * 4).toInt())
-        assertEquals(0, outView.getShort((frames - 1) * 4 + 2).toInt())
     }
 }

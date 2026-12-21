@@ -1455,7 +1455,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (track != null && isYouTubeTrack(track)) {
             val id = pl.radiodrive.app.data.YouTubeChannels.videoIdOf(track.uriString)
             if (id != null) {
-                pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.currentMediaTimeMsFor(id)?.let { return it }
+                // what is heard now, not where the page already is (it runs ahead by the buffer)
+                pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.mediaTimeMsAt(id, localPlayer.currentPosition)?.let { return it }
             }
         }
         return (localPlayer.currentPosition.coerceAtLeast(0L) * mediaTimeFactor(track)).toLong()
@@ -1837,6 +1838,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     private val localPlayerListener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // A page that plays the sound itself follows the user's play/pause, not buffering:
+            // pausing it while ExoPlayer waits for data would leave both waiting for good.
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
+            if (isYouTubeTrack(currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex))) {
+                pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.setPlayerPlaying(playWhenReady)
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
@@ -1844,9 +1854,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val isNetworkLocal = src == PlaybackSource.OFFLINE && activeTrack != null &&
                 (isYouTubeTrack(activeTrack) || activeTrack.uriString.startsWith("http://") || activeTrack.uriString.startsWith("https://"))
             updateWifiLock(isPlaying && isNetworkLocal)
-            if (src == PlaybackSource.OFFLINE && isYouTubeTrack(activeTrack)) {
-                pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.setPlayerPlaying(isPlaying)
-            }
             if (!isPlaying) {
                 if (src == PlaybackSource.OFFLINE) savePodcastProgressIfDue(force = true)
                 PlaybackEngineBridge.clearLiveSpectrum()
