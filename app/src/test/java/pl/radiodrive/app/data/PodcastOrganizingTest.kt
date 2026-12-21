@@ -127,10 +127,14 @@ class PodcastOrganizingTest {
 
     @Test
     fun searchHistoryIsShortAndUnique() {
-        var h = PodcastSearchHistory.add(emptyList(), " historia ", youTube = false)
-        h = PodcastSearchHistory.add(h, "kanał zero", youTube = true)
-        h = PodcastSearchHistory.add(h, "Historia", youTube = false)
-        assertEquals(listOf("Historia" to false, "kanał zero" to true), PodcastSearchHistory.entries(h).map { it.query to it.youTube })
-        assertEquals(h, PodcastSearchHistory.add(h, "x", youTube = true))
+        var h = PodcastSearchHistory.add(emptyList(), " historia ", PodcastSearchMode.PODCASTS)
+        h = PodcastSearchHistory.add(h, "kanał zero", PodcastSearchMode.YOUTUBE)
+        h = PodcastSearchHistory.add(h, "Historia", PodcastSearchMode.PODCASTS)
+        h = PodcastSearchHistory.add(h, "historia", PodcastSearchMode.MY_EPISODES)
+        assertEquals(
+            listOf("historia" to PodcastSearchMode.MY_EPISODES, "Historia" to PodcastSearchMode.PODCASTS, "kanał zero" to PodcastSearchMode.YOUTUBE),
+            PodcastSearchHistory.entries(h).map { it.query to it.mode }
+        )
+        assertEquals(h, PodcastSearchHistory.add(h, "x", PodcastSearchMode.YOUTUBE))
     }
 }

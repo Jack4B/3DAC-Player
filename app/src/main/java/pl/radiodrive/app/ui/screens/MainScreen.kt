@@ -591,6 +591,7 @@ fun MainScreen(
                                 }
                             }
 
+                            podcastTab?.let { pt -> listenNextItem(pt, state) }
                             item(key = "ls_home_podcasts") {
                                 HomePodcastsCard(
                                     podcastCount = podcastCount,
@@ -741,6 +742,7 @@ fun MainScreen(
                         pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(state.currentTrack) -> state.currentTrack?.uriString?.let { "podcast:$it" }
                         else -> "music:" + state.currentQueueTitle.ifBlank { state.currentTrack?.uriString.orEmpty() }
                     }
+                    podcastTab?.let { pt -> listenNextItem(pt, state) }
                     recentPlaysItems(
                         entries = recentPlays.filterNot { it.id == playingId },
                         onResume = onResumeRecent,

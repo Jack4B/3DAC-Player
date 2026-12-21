@@ -1,0 +1,404 @@
+package pl.radiodrive.app.audio
+
+import android.os.Handler
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.audio.youtube.YouTubeAudioDataSource
+import pl.radiodrive.app.audio.youtube.YouTubeAudioEngine
+import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.PodcastAutomation
+import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.PodcastResume
+import pl.radiodrive.app.data.PodcastStore
+import pl.radiodrive.app.data.SponsorBlock
+import pl.radiodrive.app.data.YouTubeChannels
+import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.util.AppLog
+import pl.radiodrive.app.util.TimeFormatters
+
+/**
+ * How podcast episodes play on the local player: the podcast's speed, skipping its intro, ending
+ * and sponsor reads, the episode's own time (a YouTube stream has another one) and the progress.
+ * Everything runs on the main thread.
+ */
+@OptIn(UnstableApi::class)
+internal class EpisodePlayback(private val host: Host) {
+
+    /** What it needs from the service; read each time, because the queue and settings change. */
+    interface Host {
+        val app: RadioDriveApp
+        val player: ExoPlayer
+        val queue: List<OfflineTrack>
+        val extras: ExtrasSettings
+        val progress: Map<String, Long>
+        /** When each episode was last played. */
+        val lastPlayed: Map<String, Long>
+        val handler: Handler
+        val scope: CoroutineScope
+        /** The sleep timer waits for the end of this episode. */
+        var sleepAtEnd: Boolean
+    }
+
+    private var outroTrackUri: String? = null
+    private var outroLastMs = 0L
+
+    /**
+     * "Pomijaj końcówkę": ends the episode the chosen time before its end and goes on to the next.
+     * Only when playing runs into that part; moving there on purpose plays it.
+     */
+    fun skipOutroIfNeeded() {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
+        val feedUrl = PodcastCodec.feedUrlOf(track)
+        if (track == null || feedUrl == null || !host.player.isPlaying) { outroTrackUri = null; return }
+        val outroMs = host.extras.prefsFor(feedUrl).skipOutroSec * 1000L
+        val pos = currentMediaPositionMs(track)
+        val before = if (outroTrackUri == track.uriString) outroLastMs else pos
+        outroTrackUri = track.uriString
+        outroLastMs = pos
+        if (!PodcastAutomation.entersOutro(before, pos, currentMediaDurationMs(track), outroMs)) return
+        AppLog.i("Podcasty", "końcówka pominięta (${outroMs / 1000} s): ${track.title}")
+        PlaybackEngineBridge.postUserMessage("Pominięto końcówkę odcinka")
+        finishedPodcastDownloads += track.uriString
+        host.app.applicationScope.launch { host.app.preferencesRepository.finishPodcastEpisode(track.uriString) }
+        if (host.sleepAtEnd || !host.player.hasNextMediaItem()) {
+            host.sleepAtEnd = false
+            host.player.pause()
+            PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+        } else {
+            host.player.seekToNextMediaItem()
+            applyPodcastSpeedIfNeeded()
+            skipPodcastIntroIfNeeded()
+        }
+    }
+
+    /** Per-podcast speed for the episode now playing (music keeps 1.0x). */
+    fun applyPodcastSpeedIfNeeded() {
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
+        val podcastSpeed = if (PodcastCodec.isPodcastTrack(track) && track != null) {
+            host.extras.prefsFor(track.folderUriString.removePrefix(PodcastCodec.FOLDER_PREFIX)).speed
+        } else 1.0f
+        val youTube = isYouTubeTrack(track)
+        // YouTube's own player speeds up (keeping the voice's pitch); ExoPlayer stays at 1x then.
+        val playerSpeed = if (youTube) 1.0f else podcastSpeed
+        if (host.player.playbackParameters.speed != playerSpeed) {
+            host.player.playbackParameters = PlaybackParameters(playerSpeed)
+        }
+        if (youTube && abs(YouTubeAudioEngine.speed - podcastSpeed) > 0.01f) {
+            // The stream's timeline depends on the speed: open it again at the same moment of the video.
+            val mediaMs = currentMediaPositionMs(track)
+            YouTubeAudioEngine.setSpeed(podcastSpeed)
+            if (host.player.mediaItemCount > 0 && host.player.playbackState != Player.STATE_IDLE) {
+                val items = (0 until host.player.mediaItemCount).map { host.player.getMediaItemAt(it) }
+                val index = host.player.currentMediaItemIndex
+                val playing = host.player.playWhenReady
+                val streamMs = (mediaMs / podcastSpeed).toLong()
+                // until the page has caught up, the clock still describes the stream at the old speed
+                YouTubeChannels.videoIdOf(track?.uriString.orEmpty())?.let { id ->
+                    pendingSeek = PendingSeek(id, streamMs, mediaMs, YouTubeAudioEngine.streamOpens, SystemClock.elapsedRealtime())
+                }
+                host.player.setMediaItems(items, index, streamMs)
+                host.player.prepare()
+                host.player.playWhenReady = playing
+            }
+        }
+        if (PlaybackEngineBridge.snapshot.value.playbackSpeed != podcastSpeed) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = podcastSpeed) }
+        }
+    }
+
+    // ---------- SponsorBlock: skipping marked sponsor reads etc. in YouTube episodes ----------
+
+    private var sponsorVideoId: String? = null
+    private var sponsorCategoriesKey: Set<String> = emptySet()
+    private var sponsorSegments: List<SponsorBlock.Segment> = emptyList()
+    private val sponsorSkipped = mutableSetOf<Pair<Long, Long>>()
+
+    fun skipSponsorSegmentIfNeeded() {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
+        if (!isYouTubeTrack(track) || track == null || !host.extras.sponsorBlock) return
+        val videoId = YouTubeChannels.videoIdOf(track.uriString) ?: return
+        val categories = host.extras.sponsorBlockCategories.toSet()
+        if (videoId != sponsorVideoId || categories != sponsorCategoriesKey) {
+            sponsorVideoId = videoId
+            sponsorCategoriesKey = categories
+            sponsorSegments = emptyList()
+            sponsorSkipped.clear()
+            host.scope.launch(Dispatchers.IO) {
+                val found = SponsorBlock.fetch(videoId, categories)
+                AppLog.i(
+                    "SponsorBlock",
+                    "$videoId: " + when {
+                        found == null -> "brak odpowiedzi"
+                        found.isEmpty() -> "brak zaznaczonych fragmentów"
+                        else -> found.joinToString { "${it.category} ${it.startMs / 1000}–${it.endMs / 1000} s" }
+                    }
+                )
+                host.handler.post {
+                    if (sponsorVideoId == videoId && sponsorCategoriesKey == categories) {
+                        sponsorSegments = found.orEmpty()
+                    }
+                }
+            }
+            return
+        }
+        if (sponsorSegments.isEmpty() || !host.player.isPlaying) return
+        val mediaMs = currentMediaPositionMs(track)
+        val segment = SponsorBlock.segmentAt(sponsorSegments, mediaMs) ?: return
+        // once per fragment: going back into it on purpose plays it
+        if (!sponsorSkipped.add(segment.startMs to segment.endMs)) return
+        softSeek { seekToMediaMs(track, segment.endMs) }
+        val seconds = (segment.endMs - maxOf(segment.startMs, mediaMs)) / 1000
+        val what = SponsorBlock.label(segment)
+        PlaybackEngineBridge.postUserMessage("Pominięto: $what ($seconds s)")
+        // with the time, so a click someone heard can be matched to a jump
+        AppLog.i("SponsorBlock", "$videoId: pominięto $what, ${mediaMs / 1000}→${segment.endMs / 1000} s")
+    }
+
+    /**
+     * A jump without a click: the sound is turned down over ~60 ms, then [seek] runs (the DSP
+     * fades the new spot in). Skipped when the user moved to another item meanwhile.
+     */
+    fun softSeek(seek: () -> Unit) {
+        val index = host.player.currentMediaItemIndex
+        val volume = host.player.volume
+        val steps = 4
+        for (i in 1..steps) {
+            host.handler.postDelayed({
+                if (host.player.currentMediaItemIndex == index) host.player.volume = volume * (1f - i.toFloat() / steps)
+            }, i * SOFT_SEEK_STEP_MS)
+        }
+        host.handler.postDelayed({
+            if (host.player.currentMediaItemIndex == index) seek()
+            host.player.volume = volume
+        }, steps * SOFT_SEEK_STEP_MS + 5L)
+    }
+
+    /** A YouTube seek the page has not caught up with yet: the clock still describes the old spot. */
+    private class PendingSeek(val videoId: String, val streamMs: Long, val mediaMs: Long, val opens: Int, val atMs: Long)
+
+    private var pendingSeek: PendingSeek? = null
+
+    /**
+     * Seeks to [mediaMs] of the episode's own time. A YouTube stream opened again at x starts at
+     * x × speed of the video, while audio already buffered may be shifted by adverts: the target is
+     * looked up in the buffer first, and otherwise the stream is opened at the right moment.
+     */
+    fun seekToMediaMs(track: OfflineTrack?, mediaMs: Long) {
+        val id = track?.takeIf { isYouTubeTrack(it) }?.let { YouTubeChannels.videoIdOf(it.uriString) }
+        if (id == null) {
+            host.player.seekTo(mediaMs.coerceAtLeast(0L))
+            return
+        }
+        val engine = YouTubeAudioEngine
+        val target = mediaMs.coerceAtLeast(0L)
+        val now = host.player.currentPosition
+        val buffered = host.player.bufferedPosition
+        val inBuffer = if (pendingSeek == null) engine.bufferedPositionFor(id, target, now, buffered - 500L) else null
+        if (inBuffer != null) {
+            host.player.seekTo(inBuffer)
+            return
+        }
+        val streamMs = (target / mediaTimeFactor(track)).toLong()
+        pendingSeek = PendingSeek(id, streamMs, target, engine.streamOpens, SystemClock.elapsedRealtime())
+        if (streamMs in now..buffered && host.player.mediaItemCount > 0) {
+            // That position is buffered but holds another moment of the video (adverts): drop the buffer.
+            val items = (0 until host.player.mediaItemCount).map { host.player.getMediaItemAt(it) }
+            val playing = host.player.playWhenReady
+            host.player.setMediaItems(items, host.player.currentMediaItemIndex, streamMs)
+            host.player.prepare()
+            host.player.playWhenReady = playing
+        } else {
+            host.player.seekTo(streamMs)
+        }
+    }
+
+    /** Read by the load control on the playback thread: the current item is a YouTube stream. */
+    @Volatile
+    var youTubeBuffering = false
+        private set
+
+    private var stallStartedMs = 0L
+    private var wasReady = false
+
+    /**
+     * "Zgłoś problem": when a YouTube episode stops to buffer while playing, notes where, what the
+     * page was doing and how long it took, so stalls can be told apart (advert, network, page).
+     */
+    fun noteYouTubeStall(state: Int) {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
+        youTubeBuffering = isYouTubeTrack(track)
+        if (!youTubeBuffering || track == null) { wasReady = false; return }
+        val id = YouTubeChannels.videoIdOf(track.uriString) ?: return
+        val now = SystemClock.elapsedRealtime()
+        when (state) {
+            Player.STATE_BUFFERING -> if (wasReady && host.player.playWhenReady) {
+                stallStartedMs = now
+                val at = TimeFormatters.formatTimestamp(currentMediaPositionMs(track))
+                AppLog.w("YouTubeAudio", "$id: buforowanie w $at (${YouTubeAudioEngine.describeState()})")
+            }
+            Player.STATE_READY -> {
+                if (stallStartedMs > 0L) {
+                    AppLog.i("YouTubeAudio", "$id: gra dalej po ${(now - stallStartedMs) / 100 / 10.0} s")
+                    stallStartedMs = 0L
+                }
+            }
+        }
+        wasReady = state == Player.STATE_READY
+    }
+
+    fun isYouTubeTrack(track: OfflineTrack?): Boolean =
+        track != null && YouTubeChannels.isYouTubeAudio(track.uriString)
+
+    /**
+     * Player time to the episode's own time: a sped-up YouTube stream is shorter than the video
+     * (1 h at 1.5x plays for 40 min), so positions are scaled for saving, resuming and skipping.
+     */
+    fun mediaTimeFactor(track: OfflineTrack? = host.queue.getOrNull(host.player.currentMediaItemIndex)): Float =
+        if (isYouTubeTrack(track)) YouTubeAudioEngine.speed else 1f
+
+    /** Real episode position in media ms (for YouTube uses the video's own clock, immune to ads). */
+    fun currentMediaPositionMs(track: OfflineTrack?): Long {
+        if (track != null && isYouTubeTrack(track)) {
+            val id = YouTubeChannels.videoIdOf(track.uriString)
+            if (id != null) {
+                pendingSeek?.let { p ->
+                    val waiting = p.videoId == id && p.opens == YouTubeAudioEngine.streamOpens &&
+                        SystemClock.elapsedRealtime() - p.atMs < 10_000L
+                    if (waiting) return p.mediaMs + ((host.player.currentPosition - p.streamMs).coerceAtLeast(0L) * mediaTimeFactor(track)).toLong()
+                    pendingSeek = null
+                }
+                // what is heard now, not where the page already is (it runs ahead by the buffer)
+                YouTubeAudioEngine.mediaTimeMsAt(id, host.player.currentPosition)?.let { return it }
+            }
+        }
+        return (host.player.currentPosition.coerceAtLeast(0L) * mediaTimeFactor(track)).toLong()
+    }
+
+    /**
+     * What the seek bars show for a YouTube episode (app, notification, Android Auto): the video's
+     * time at the speed it plays. Null for anything else, where the player's own time is right.
+     */
+    fun shownPositionMs(track: OfflineTrack?): Long? {
+        if (!isYouTubeTrack(track)) return null
+        val pos = (currentMediaPositionMs(track) / mediaTimeFactor(track)).toLong()
+        return shownDurationMs(track)?.let { pos.coerceAtMost(it) } ?: pos
+    }
+
+    fun shownDurationMs(track: OfflineTrack?): Long? =
+        if (!isYouTubeTrack(track)) null
+        else (currentMediaDurationMs(track) / mediaTimeFactor(track)).toLong().takeIf { it > 0L }
+
+    /** Real episode duration in media ms (for YouTube excludes the WAV container's ad headroom). */
+    fun currentMediaDurationMs(track: OfflineTrack?): Long {
+        if (track != null && isYouTubeTrack(track)) {
+            val id = YouTubeChannels.videoIdOf(track.uriString)
+            if (id != null) {
+                YouTubeAudioEngine.loadedDurationMs(id)?.let { return it }
+            }
+            val f = mediaTimeFactor(track).toDouble()
+            return host.player.duration.takeIf { it > 0L }
+                ?.let { (YouTubeAudioDataSource.videoSecondsFor(it / 1000.0, f) * 1000.0).toLong() }
+                ?.takeIf { it > 0L } ?: track.durationMs
+        }
+        return host.player.duration.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+    }
+
+    /** After moving to another episode of the queue: on from where it was left, or past its intro. */
+    fun skipPodcastIntroIfNeeded() {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex) ?: return
+        if (!PodcastCodec.isPodcastTrack(track)) return
+        val skip = host.extras.prefsFor(track.folderUriString.removePrefix(PodcastCodec.FOLDER_PREFIX)).skipIntroSec
+        val target = PodcastResume.startMs(
+            host.progress[track.uriString] ?: 0L, host.lastPlayed[track.uriString], System.currentTimeMillis(), skip, track.durationMs
+        )
+        val f = mediaTimeFactor(track)
+        if (target > host.player.currentPosition * f + 1_000L) host.player.seekTo((target / f).toLong())
+    }
+
+    private var pausedUri: String? = null
+    private var pausedAtMs = 0L
+
+    /**
+     * Playing again after a long pause goes back a little, however it was started (app, notification,
+     * headphones, car). Short pauses go on from the same word.
+     */
+    fun onPlayWhenReadyChanged(playWhenReady: Boolean) {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
+        if (track == null || !PodcastCodec.isPodcastTrack(track)) { pausedUri = null; return }
+        val now = SystemClock.elapsedRealtime()
+        if (!playWhenReady) {
+            pausedUri = track.uriString
+            pausedAtMs = now
+            return
+        }
+        val back = if (pausedUri == track.uriString) PodcastResume.rewindAfterPauseMs(now - pausedAtMs, isYouTubeTrack(track)) else 0L
+        pausedUri = null
+        if (back <= 0L) return
+        seekToMediaMs(track, (currentMediaPositionMs(track) - back).coerceAtLeast(0L))
+        if (back >= PodcastResume.TELL_FROM_MS) PlaybackEngineBridge.postUserMessage(PodcastResume.message(back))
+    }
+
+    /** The place to play from was just chosen: nothing to go back from. */
+    fun forgetPause() { pausedUri = null }
+
+    /** Speed button while an episode plays: the next step, kept for that podcast. */
+    fun cyclePodcastSpeed() {
+        val feedUrl = PodcastCodec.feedUrlOf(host.queue.getOrNull(host.player.currentMediaItemIndex)) ?: return
+        val next = SessionButtons.nextSpeed(host.extras.prefsFor(feedUrl).speed)
+        host.app.applicationScope.launch {
+            host.app.preferencesRepository.updateExtras { it.copy(podcastPrefs = it.podcastPrefs + (feedUrl to it.prefsFor(feedUrl).copy(speed = next))) }
+        }
+    }
+
+    private var podcastProgressTick = 0
+
+    /** Podcast episodes remember where you stopped (every ~5 s) and are marked finished near the end. */
+    fun savePodcastProgressIfDue(force: Boolean = false) {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
+        if (!PodcastCodec.isPodcastTrack(track) || track == null) return
+        if (!force && ++podcastProgressTick % 20 != 0) return
+        val pos = currentMediaPositionMs(track)
+        val dur = currentMediaDurationMs(track)
+        // within the last half a minute, or in the ending this podcast skips
+        val outroMs = host.extras.prefsFor(PodcastCodec.feedUrlOf(track).orEmpty()).skipOutroSec * 1000L
+        val ending = if (dur >= outroMs * 3) maxOf(30_000L, outroMs + 1_000L) else 30_000L
+        val value = if (dur > 0L && dur - pos < ending) PodcastCodec.FINISHED else pos
+        if (value == PodcastCodec.FINISHED) {
+            if (host.progress[track.uriString] == value) return
+            finishedPodcastDownloads += track.uriString
+            host.app.applicationScope.launch { host.app.preferencesRepository.finishPodcastEpisode(track.uriString) }
+        } else {
+            host.app.applicationScope.launch { host.app.preferencesRepository.setPodcastProgress(track.uriString, value) }
+        }
+    }
+
+    /** Downloaded copies of finished episodes, deleted once they stop playing. */
+    private val finishedPodcastDownloads = mutableSetOf<String>()
+
+    fun deleteFinishedPodcastDownloads(keepCurrent: Boolean = true) {
+        if (finishedPodcastDownloads.isEmpty()) return
+        val current = if (keepCurrent) host.queue.getOrNull(host.player.currentMediaItemIndex)?.uriString else null
+        val toDelete = finishedPodcastDownloads.filter { it != current }
+        if (toDelete.isEmpty()) return
+        finishedPodcastDownloads.removeAll(toDelete.toSet())
+        val ctx = host.app.applicationContext
+        host.app.applicationScope.launch(Dispatchers.IO) {
+            toDelete.forEach { url -> PodcastStore.deleteDownload(ctx, url) }
+        }
+    }
+
+    private companion object {
+        const val SOFT_SEEK_STEP_MS = 15L
+    }
+}

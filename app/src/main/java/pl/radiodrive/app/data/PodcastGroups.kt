@@ -118,24 +118,23 @@ object PodcastRecommendations {
     }
 }
 
-/** Last searches in the Podcasts tab: "p|historia" (podcasts) or "y|kanał zero" (YouTube), newest first. */
+/** What the search field of the Podcasts tab looks through. */
+enum class PodcastSearchMode(val prefix: String) { PODCASTS("p|"), YOUTUBE("y|"), MY_EPISODES("e|") }
+
+/** Last searches in the Podcasts tab: "p|historia", "y|kanał zero" or "e|dukaj" (own episodes), newest first. */
 object PodcastSearchHistory {
     const val MAX = 12
 
-    data class Entry(val query: String, val youTube: Boolean)
+    data class Entry(val query: String, val mode: PodcastSearchMode)
 
-    fun add(list: List<String>, query: String, youTube: Boolean): List<String> {
+    fun add(list: List<String>, query: String, mode: PodcastSearchMode): List<String> {
         val q = query.trim().take(100)
         if (q.length < 2) return list
-        val key = (if (youTube) "y|" else "p|") + q
+        val key = mode.prefix + q
         return (listOf(key) + list.filterNot { it.equals(key, ignoreCase = true) }).take(MAX)
     }
 
-    fun entries(list: List<String>): List<Entry> = list.mapNotNull {
-        when {
-            it.startsWith("y|") -> Entry(it.drop(2), true)
-            it.startsWith("p|") -> Entry(it.drop(2), false)
-            else -> null
-        }
+    fun entries(list: List<String>): List<Entry> = list.mapNotNull { s ->
+        PodcastSearchMode.entries.firstOrNull { s.startsWith(it.prefix) }?.let { Entry(s.drop(it.prefix.length), it) }
     }
 }

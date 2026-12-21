@@ -6,6 +6,7 @@ import pl.radiodrive.app.data.PodcastAutoQueue
 import pl.radiodrive.app.data.PodcastGroups
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AlertDialog
@@ -91,6 +92,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.FeedEpisode
+import pl.radiodrive.app.data.EpisodeFound
+import pl.radiodrive.app.data.EpisodeSearch
+import pl.radiodrive.app.data.ListenNext
+import pl.radiodrive.app.data.PodcastSearchMode
+import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastDirectory
@@ -143,6 +149,11 @@ data class PodcastBrowseState(
     /** YouTube search: videos and channels, or null before a search. */
     val ytResults: pl.radiodrive.app.data.YouTubeSearchResults? = null,
     val ytSearching: Boolean = false,
+    /** "Moje odcinki": found in the followed podcasts, or null before a search. */
+    val episodesFound: List<EpisodeFound>? = null,
+    val episodeSearching: Boolean = false,
+    /** Episodes of the open [feed] with the typed words, or null when all are shown. */
+    val feedFound: List<EpisodeFound>? = null,
     /** Only this group's podcasts in the tab and in "Nowe", or all. */
     val group: String? = null
 )
@@ -195,6 +206,9 @@ class PodcastActions(
     /** Settings → "Podcasty i YouTube" (notifications, downloads, SponsorBlock, inbox). */
     val openSettings: () -> Unit = {},
     val searchYouTube: (String) -> Unit = {},
+    val searchEpisodes: (String) -> Unit = {},
+    /** Search inside the open podcast. */
+    val filterFeed: (String) -> Unit = {},
     val setContinueQueue: (Boolean) -> Unit = {},
     val setYouTubeApiKey: (String) -> Unit = {},
     val setGroup: (String?) -> Unit = {},
@@ -204,7 +218,9 @@ class PodcastActions(
     val clearSearches: () -> Unit = {},
     val openBookmarks: () -> Unit = {},
     /** Several episodes (e.g. a "Dojazd" set) as one queue. */
-    val playSet: (List<FeedEpisode>, String) -> Unit = { _, _ -> }
+    val playSet: (List<FeedEpisode>, String) -> Unit = { _, _ -> },
+    /** "Słuchaj dalej". */
+    val playListenNext: (List<QueuedEpisode>) -> Unit = {}
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -224,7 +240,9 @@ class PodcastTabModel(
     /** Listening time per podcast, for "Dla Ciebie". */
     val listenedMs: Map<String, Long> = emptyMap(),
     /** Saved moments of episodes. */
-    val bookmarkCount: Int = 0
+    val bookmarkCount: Int = 0,
+    /** "Ostatnio odtwarzane", for what was left unfinished. */
+    val recentPlays: List<RecentPlay> = emptyList()
 ) {
     val nowMs: Long = System.currentTimeMillis()
     val groups: List<String> by lazy { PodcastGroups.names(subscriptions, extras) }
@@ -246,6 +264,8 @@ class PodcastTabModel(
     /** Announced premieres and live streams of followed YouTube channels. */
     val upcoming: List<FeedEpisode> by lazy { PodcastInbox.upcoming(subscriptions, library.feeds, nowMs) }
     val newTotal: Int get() = inbox.size
+    /** "Słuchaj dalej": unfinished, favourites' new, "Do posłuchania", other new ones. */
+    val listenNext: List<QueuedEpisode> by lazy { ListenNext.build(subscriptions, library.feeds, extras, progress, recentPlays, nowMs) }
     fun newCountOf(feedUrl: String): Int = inbox.count { it.subscription.feedUrl == feedUrl }
     /** The tab shows a sub-page (podcast, directory, new episodes) that system Back should close. */
     val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || browse.inboxOpen
@@ -307,6 +327,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     }
 
     browse.ytResults?.let { yt -> youTubeResultItems(model, yt) }
+    browse.episodesFound?.let { found -> episodesFoundItems(model, found) }
 
     val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
     if (queue.isNotEmpty()) {
@@ -675,7 +696,14 @@ private fun toggleSubscription(actions: PodcastActions, sub: PodcastSubscription
 private fun SearchCard(model: PodcastTabModel) {
     val actions = model.actions
     var query by rememberSaveable { mutableStateOf("") }
-    var onYouTube by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(PodcastSearchMode.PODCASTS) }
+    val run: (String, PodcastSearchMode) -> Unit = { q, m ->
+        when (m) {
+            PodcastSearchMode.PODCASTS -> actions.search(q)
+            PodcastSearchMode.YOUTUBE -> actions.searchYouTube(q)
+            PodcastSearchMode.MY_EPISODES -> actions.searchEpisodes(q)
+        }
+    }
     val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
     val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -683,7 +711,15 @@ private fun SearchCard(model: PodcastTabModel) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it.take(300) },
-                placeholder = { Text(if (onYouTube) "Szukaj filmów i kanałów na YouTube" else "Szukaj podcastu, wklej RSS lub link YouTube") },
+                placeholder = {
+                    Text(
+                        when (mode) {
+                            PodcastSearchMode.PODCASTS -> "Szukaj podcastu, wklej RSS lub link YouTube"
+                            PodcastSearchMode.YOUTUBE -> "Szukaj filmów i kanałów na YouTube"
+                            PodcastSearchMode.MY_EPISODES -> "Temat, gość, rozdział w Twoich podcastach"
+                        }
+                    )
+                },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -694,39 +730,49 @@ private fun SearchCard(model: PodcastTabModel) {
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            val recent = PodcastSearchHistory.entries(model.extras.podcastSearches).filter { it.youTube == onYouTube }.take(5)
+            val recent = PodcastSearchHistory.entries(model.extras.podcastSearches).filter { it.mode == mode }.take(5)
             if (query.isBlank() && recent.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     recent.forEach { e ->
                         SuggestionChip(
-                            onClick = { query = e.query; if (e.youTube) actions.searchYouTube(e.query) else actions.search(e.query) },
+                            onClick = { query = e.query; run(e.query, e.mode) },
                             label = { Text(e.query, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                     TextButton(onClick = actions.clearSearches) { Text("Wyczyść") }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !onYouTube, onClick = { onYouTube = false }, label = { Text("Podcasty") })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mode == PodcastSearchMode.PODCASTS, onClick = { mode = PodcastSearchMode.PODCASTS }, label = { Text("Podcasty") })
                 FilterChip(
-                    selected = onYouTube,
-                    onClick = { onYouTube = true },
+                    selected = mode == PodcastSearchMode.YOUTUBE,
+                    onClick = { mode = PodcastSearchMode.YOUTUBE },
                     leadingIcon = { Icon(Icons.Rounded.SmartDisplay, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     label = { Text("YouTube") }
                 )
+                if (model.subscriptions.isNotEmpty()) {
+                    FilterChip(selected = mode == PodcastSearchMode.MY_EPISODES, onClick = { mode = PodcastSearchMode.MY_EPISODES }, label = { Text("Moje odcinki") })
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     isYouTube -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Znajdź z YouTube") }
                     extractedUrl != null -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z RSS") }
-                    onYouTube -> Button(onClick = { actions.searchYouTube(query) }, enabled = query.trim().length >= 2) { Text("Szukaj na YouTube") }
-                    else -> Button(onClick = { actions.search(query) }, enabled = query.trim().length >= 2) { Text("Szukaj") }
+                    else -> Button(onClick = { run(query, mode) }, enabled = query.trim().length >= 2) {
+                        Text(
+                            when (mode) {
+                                PodcastSearchMode.PODCASTS -> "Szukaj"
+                                PodcastSearchMode.YOUTUBE -> "Szukaj na YouTube"
+                                PodcastSearchMode.MY_EPISODES -> "Szukaj w odcinkach"
+                            }
+                        )
+                    }
                 }
                 OutlinedButton(onClick = { actions.browseCategory(0) }) {
                     Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Katalog", modifier = Modifier.padding(start = 6.dp))
                 }
-                if (model.browse.searching || model.browse.ytSearching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                if (model.browse.searching || model.browse.ytSearching || model.browse.episodeSearching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
             }
             model.browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         }
@@ -1023,10 +1069,106 @@ private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podca
             }
         }
     }
+    if (feed.episodes.size >= FILTER_FROM) item(key = "det_filter") { FeedFilterField(feed.subscription.feedUrl, actions.filterFeed) }
+    val found = model.browse.feedFound
+    if (found != null) {
+        item(key = "det_eps_h") { SectionHeader(if (found.isEmpty()) "Nie ma takiego odcinka" else "Znalezione (${found.size})") }
+        items(found.size, key = { "f_${it}_" + found[it].episode.guid }) { i -> EpisodeFoundRow(found[i], model, showPodcast = false) }
+        return
+    }
     item(key = "det_eps_h") { SectionHeader("Odcinki (${feed.episodes.size})") }
     items(feed.episodes.size, key = { idx -> "ep_${idx}_" + feed.episodes[idx].guid }) { idx ->
         val ep = feed.episodes[idx]
         DetailEpisodeRow(model, feed, sub, idx, ep, ep.audioUrl in queuedUrls)
+    }
+}
+
+/** From this many episodes on, a podcast's page has its own search field. */
+private const val FILTER_FROM = 15
+
+@Composable
+private fun FeedFilterField(feedUrl: String, onFilter: (String) -> Unit) {
+    var query by rememberSaveable(feedUrl) { mutableStateOf("") }
+    // the field may come back with its text after scrolling or a rotation
+    LaunchedEffect(feedUrl) { if (query.isNotBlank()) onFilter(query) }
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it.take(100); onFilter(query) },
+        placeholder = { Text("Szukaj w odcinkach tego podcastu") },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { query = ""; onFilter("") }) { Icon(Icons.Rounded.Close, contentDescription = "Wyczyść") }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+private fun LazyListScope.episodesFoundItems(model: PodcastTabModel, found: List<EpisodeFound>) {
+    item(key = "ep_found_h") {
+        SectionHeader(
+            if (found.size >= EpisodeSearch.LIMIT) "W Twoich odcinkach (najlepsze ${found.size})" else "W Twoich odcinkach (${found.size})",
+            actionLabel = "Wyczyść",
+            onAction = model.actions.clearSearch
+        )
+    }
+    items(found.size, key = { "epf_${it}_" + found[it].episode.audioUrl }) { i -> EpisodeFoundRow(found[i], model, showPodcast = true) }
+}
+
+/** A found episode; found in a chapter, it can also be played from that chapter. */
+@Composable
+private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPodcast: Boolean) {
+    val actions = model.actions
+    val ep = found.episode
+    val sub = found.feed.subscription
+    val queued = PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)
+    Surface(
+        onClick = { actions.play(found.feed, found.index) },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverArtworkBox(
+                artworkPathOrUrl = ep.coverFor(sub),
+                fallbackLabel = sub.title,
+                fallbackIcon = Icons.Rounded.Podcasts,
+                cornerRadius = 12.dp,
+                modifier = Modifier.size(60.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val date = if (ep.pubDateMs > 0) SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("pl-PL")).format(Date(ep.pubDateMs)) else ""
+                Text(
+                    listOf(if (showPodcast) sub.title else "", date, if (model.progress[ep.audioUrl] == PodcastCodec.FINISHED) "wysłuchany" else "")
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                found.chapter?.let { ch ->
+                    AssistChip(
+                        onClick = { actions.playAt(found.feed, found.index, ch.startMs) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = "Graj od rozdziału", modifier = Modifier.size(18.dp)) },
+                        label = { Text("${TimeFormatters.formatTimestamp(ch.startMs)} ${ch.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
+                if (found.snippet.isNotBlank()) {
+                    Text(found.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            IconButton(onClick = { actions.toggleQueue(sub, ep) }) {
+                Icon(
+                    if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = if (queued) "Usuń z listy Do posłuchania" else "Dodaj do listy Do posłuchania",
+                    tint = if (queued) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
