@@ -98,6 +98,13 @@ object YouTubeChannels {
         )
     )
 
+    /**
+     * An announcement shows a handful of "views" in the feed (Rymanowski Live: 2), real videos of
+     * any size channel quickly more; below this a recent video's page is checked.
+     */
+    const val UPCOMING_MAX_VIEWS = 100L
+    private val LENGTH_SECONDS = Regex(""""lengthSeconds"\s*:\s*"(\d+)"""")
+    private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     private val UPCOMING = Regex(""""isUpcoming"\s*:\s*true""")
     private val SCHEDULED_START = Regex(""""scheduledStartTime"\s*:\s*"(\d{9,11})"""")
     private val START_TIMESTAMP = Regex(""""startTimestamp"\s*:\s*"([0-9T:+\-.Z]{19,32})"""")
@@ -115,10 +122,21 @@ object YouTubeChannels {
         return PodcastEpisode.UPCOMING_UNKNOWN
     }
 
-    /** [parseUpcomingStart] for one video, or null when YouTube did not answer. */
-    fun fetchUpcomingStart(videoId: String): Long? {
-        val html = fetchPage(watchUrl(videoId), stopWhen = SCHEDULED_START) ?: return null
-        return parseUpcomingStart(html)
+    /** What a video's page says: announced (start time, see [parseUpcomingStart]) and its length. */
+    data class VideoInfo(val upcomingStartMs: Long, val durationMs: Long)
+
+    fun parseVideoInfo(html: String): VideoInfo? {
+        // a page without the player data (consent, captcha…) says nothing
+        val length = LENGTH_SECONDS.find(html)?.groupValues?.get(1)?.toLongOrNull()
+        if (length == null && !UPCOMING.containsMatchIn(html)) return null
+        return VideoInfo(parseUpcomingStart(html), (length ?: 0L) * 1000L)
+    }
+
+    /** [parseVideoInfo] for one video, or null when YouTube did not answer usefully. */
+    fun fetchVideoInfo(videoId: String): VideoInfo? {
+        // The player data (with "lengthSeconds") comes early; the page is read only that far.
+        val html = fetchPage(watchUrl(videoId), stopWhen = LENGTH_SECONDS, userAgent = BROWSER_UA) ?: return null
+        return parseVideoInfo(html)
     }
 
     data class ChannelPage(val channelId: String, val title: String, val imageUrl: String)
@@ -195,14 +213,14 @@ object YouTubeChannels {
      * A YouTube page, read only as far as needed: a channel page until its RSS link and og: tags
      * (about 300 kB in), a video page until [stopWhen] matches. At most 1.5 MB either way.
      */
-    private fun fetchPage(url: String, stopWhen: Regex? = null): String? {
+    private fun fetchPage(url: String, stopWhen: Regex? = null, userAgent: String = AppHttp.USER_AGENT): String? {
         if (!url.startsWith("https://")) return null
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
         if (host != "youtube.com" && !host.endsWith(".youtube.com")) return null
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 12_000
-            setRequestProperty("User-Agent", AppHttp.USER_AGENT)
+            setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept-Language", "pl,en;q=0.8")
             // Decline YouTube's cookie consent so EU requests get the page, not the consent screen.
             setRequestProperty("Cookie", "SOCS=CAI")

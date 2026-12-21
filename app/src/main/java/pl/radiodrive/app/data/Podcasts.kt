@@ -282,8 +282,8 @@ object PodcastCodec {
                 pubDateMs = parseIso8601(dateRaw),
                 description = desc,
                 imageUrl = thumbnail,
-                // No views yet: possibly an announced premiere or live stream (checked on its page).
-                scheduledMs = if (ytViews == 0L) PodcastEpisode.UPCOMING_UNKNOWN else 0L
+                // Hardly any views: possibly an announced premiere or live stream (checked on its page).
+                scheduledMs = if (ytViews in 0 until YouTubeChannels.UPCOMING_MAX_VIEWS) PodcastEpisode.UPCOMING_UNKNOWN else 0L
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
         if (episodes.isEmpty()) return null

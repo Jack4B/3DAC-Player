@@ -26,9 +26,9 @@ class YouTubeUpcomingTest {
  </entry>"""
 
     @Test
-    fun noViewsMarksAPossibleAnnouncement() {
+    fun fewViewsMarkAPossibleAnnouncement() {
         val xml = """<?xml version="1.0"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
- <title>Rymanowski Live</title>${entry("Dukaj000001", 0, "2026-12-19T10:00:00+00:00")}${entry("Paraf000001", 51234, "2026-12-18T10:00:00+00:00")}
+ <title>Rymanowski Live</title>${entry("Dukaj000001", 2, "2026-12-20T22:39:00+00:00")}${entry("Paraf000001", 51234, "2026-12-18T10:00:00+00:00")}
 </feed>"""
         val feed = PodcastCodec.parseRss(xml.toByteArray(), channel)!!
         val byId = feed.episodes.associateBy { it.guid.substringAfterLast(':') }
@@ -38,12 +38,16 @@ class YouTubeUpcomingTest {
 
     @Test
     fun startTimeFromTheVideoPage() {
-        val slate = """{"playabilityStatus":{"status":"LIVE_STREAM_OFFLINE","liveStreamability":{"liveStreamabilityRenderer":{"offlineSlate":{"liveStreamOfflineSlateRenderer":{"scheduledStartTime":"1797879600"}}}}},"videoDetails":{"isUpcoming":true}}"""
+        val slate = """{"playabilityStatus":{"status":"LIVE_STREAM_OFFLINE","liveStreamability":{"liveStreamabilityRenderer":{"offlineSlate":{"liveStreamOfflineSlateRenderer":{"scheduledStartTime":"1797879600"}}}}},"videoDetails":{"lengthSeconds":"0","isUpcoming":true}}"""
         assertEquals(1_797_879_600_000L, YouTubeChannels.parseUpcomingStart(slate))
+        assertEquals(YouTubeChannels.VideoInfo(1_797_879_600_000L, 0L), YouTubeChannels.parseVideoInfo(slate))
         val micro = """"isUpcoming":true ... "liveBroadcastDetails":{"isLiveNow":false,"startTimestamp":"2026-12-21T19:00:00+01:00"}"""
         assertEquals(java.time.OffsetDateTime.parse("2026-12-21T19:00:00+01:00").toInstant().toEpochMilli(), YouTubeChannels.parseUpcomingStart(micro))
         assertEquals(PodcastEpisode.UPCOMING_UNKNOWN, YouTubeChannels.parseUpcomingStart(""""isUpcoming":true"""))
-        assertEquals(0L, YouTubeChannels.parseUpcomingStart(""""isLiveContent":true,"isLiveNow":true"""))
+        // an ordinary video: not upcoming, and its length
+        assertEquals(YouTubeChannels.VideoInfo(0L, 5_452_000L), YouTubeChannels.parseVideoInfo(""""videoDetails":{"videoId":"x","lengthSeconds":"5452","isLiveContent":false}"""))
+        // a captcha or consent page tells nothing
+        assertEquals(null, YouTubeChannels.parseVideoInfo("<html>302 Moved google.com/sorry</html>"))
     }
 
     private fun ep(id: String, pub: Long, sched: Long = 0L) =
@@ -52,26 +56,32 @@ class YouTubeUpcomingTest {
     @Test
     fun startTimesAreLookedUpRememberedAndBecomeTheAirDate() {
         val start = now + 10 * hour
-        val announced = PodcastFeed(PodcastSubscription(channel, "R"), listOf(ep("Dukaj000001", now - 2 * day, PodcastEpisode.UPCOMING_UNKNOWN)))
+        val announced = PodcastFeed(PodcastSubscription(channel, "R"), listOf(ep("Dukaj000001", now - 10 * hour, PodcastEpisode.UPCOMING_UNKNOWN)))
         val lookups = mutableListOf<String>()
-        val first = PodcastFeeds.resolveUpcoming(announced, null, now) { lookups += it; start }
+        val first = PodcastFeeds.resolveUpcoming(announced, null, now) { lookups += it; YouTubeChannels.VideoInfo(start, 0L) }
         assertEquals(start, first.episodes.single().scheduledMs)
         assertTrue(first.episodes.single().isUpcoming(now))
         // far ahead: reused without asking YouTube again
-        PodcastFeeds.resolveUpcoming(announced, first, now) { lookups += it; start }
+        PodcastFeeds.resolveUpcoming(announced, first, now) { lookups += it; YouTubeChannels.VideoInfo(start, 0L) }
         assertEquals(1, lookups.size)
         // after the stream (views now counted): the air time becomes its date, so it is new then
-        val aired = PodcastFeed(announced.subscription, listOf(ep("Dukaj000001", now - 2 * day)))
+        val aired = PodcastFeed(announced.subscription, listOf(ep("Dukaj000001", now - 10 * hour)))
         val later = start + 3 * hour
         val after = PodcastFeeds.resolveUpcoming(aired, first, later) { error("no lookup needed") }
         assertEquals(start, after.episodes.single().pubDateMs)
         assertFalse(after.episodes.single().isUpcoming(later))
-        // YouTube not answering keeps "Wkrótce" without a time
+        // YouTube not answering: an ordinary episode, never a guessed "Wkrótce"
         val unknown = PodcastFeeds.resolveUpcoming(announced, null, now) { null }
-        assertEquals(PodcastEpisode.UPCOMING_UNKNOWN, unknown.episodes.single().scheduledMs)
-        // an ordinary new video with no views yet
-        val ordinary = PodcastFeeds.resolveUpcoming(announced, null, now) { 0L }
+        assertEquals(0L, unknown.episodes.single().scheduledMs)
+        // an ordinary new video with few views yet: checked once, gets its length, not checked again
+        val ordinary = PodcastFeeds.resolveUpcoming(announced, null, now) { YouTubeChannels.VideoInfo(0L, 3_600_000L) }
         assertEquals(0L, ordinary.episodes.single().scheduledMs)
+        assertEquals(3_600_000L, ordinary.episodes.single().durationMs)
+        val again = PodcastFeeds.resolveUpcoming(announced, ordinary, now) { error("checked already") }
+        assertEquals(3_600_000L, again.episodes.single().durationMs)
+        // old low-view videos are not checked at all
+        val old = PodcastFeed(announced.subscription, listOf(ep("Old00000001", now - 30 * day, PodcastEpisode.UPCOMING_UNKNOWN)))
+        assertEquals(0L, PodcastFeeds.resolveUpcoming(old, null, now) { error("too old to check") }.episodes.single().scheduledMs)
     }
 
     @Test

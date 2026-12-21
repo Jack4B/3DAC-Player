@@ -28,35 +28,48 @@ object PodcastFeeds {
     private const val MAX_UPCOMING_CHECKS = 6
     private const val HOUR_MS = 60L * 60 * 1000
 
+    /** Recent low-view videos only: an announcement is made a few days before at most. */
+    private const val UPCOMING_WINDOW_MS = 14L * 24 * HOUR_MS
+
     /**
-     * YouTube lists announced premieres and live streams like videos, with no views and no start
-     * time. Those are checked on their page (a few per refresh); a known start time is carried
-     * over from [previous] and, once it has passed, becomes the episode's date, so a stream counts
-     * as new when it actually happened.
+     * YouTube lists announced premieres and live streams like videos, with a handful of views and no
+     * start time. Recent low-view videos are checked once on their page (a few per refresh), which
+     * also gives their length; "Wkrótce" needs the page to confirm it. A known start time is carried
+     * over from [previous] and, once it has passed, becomes the episode's date, so a stream counts as
+     * new when it actually happened.
      */
     fun resolveUpcoming(
         feed: PodcastFeed,
         previous: PodcastFeed?,
         nowMs: Long,
-        lookup: (String) -> Long? = { YouTubeChannels.fetchUpcomingStart(it) }
+        lookup: (String) -> YouTubeChannels.VideoInfo? = { YouTubeChannels.fetchVideoInfo(it) }
     ): PodcastFeed {
-        val known = previous?.episodes?.associate { it.audioUrl to it.scheduledMs }.orEmpty()
+        val known = previous?.episodes?.associateBy { it.audioUrl }.orEmpty()
         var checks = 0
-        val episodes = feed.episodes.map { ep ->
-            val before = known[ep.audioUrl] ?: 0L
+        val episodes = feed.episodes.map { fresh ->
+            val prev = known[fresh.audioUrl]
+            val before = prev?.scheduledMs ?: 0L
+            // a length found earlier stays (YouTube's feed has none)
+            val ep = if (fresh.durationMs == 0L && prev != null && prev.durationMs > 0L) fresh.copy(durationMs = prev.durationMs) else fresh
+            val candidate = ep.scheduledMs == PodcastEpisode.UPCOMING_UNKNOWN
             when {
-                ep.scheduledMs == PodcastEpisode.UPCOMING_UNKNOWN -> {
+                candidate && before == 0L && ep.durationMs > 0L -> ep.copy(scheduledMs = 0L) // checked earlier: an ordinary video
+                candidate && nowMs - ep.pubDateMs > UPCOMING_WINDOW_MS -> ep.copy(scheduledMs = 0L)
+                candidate -> {
                     val videoId = YouTubeChannels.videoIdOf(ep.audioUrl)
                     // a start time far ahead is reused; near or past it, look again
-                    val start = when {
-                        before > nowMs + HOUR_MS -> before
+                    val info = when {
+                        before > nowMs + HOUR_MS -> YouTubeChannels.VideoInfo(before, 0L)
                         videoId != null && checks < MAX_UPCOMING_CHECKS -> { checks++; lookup(videoId) }
                         else -> null
                     }
                     when {
-                        start == null -> ep.copy(scheduledMs = if (before != 0L) before else PodcastEpisode.UPCOMING_UNKNOWN)
-                        start == 0L && before > 0L -> ep.copy(scheduledMs = before, pubDateMs = maxOf(ep.pubDateMs, before))
-                        else -> ep.copy(scheduledMs = start)
+                        // no answer: as before, else an ordinary video (never a guessed "Wkrótce")
+                        info == null -> ep.copy(scheduledMs = before)
+                        info.upcomingStartMs != 0L -> ep.copy(scheduledMs = info.upcomingStartMs)
+                        // it started: live now or over; its start becomes its date
+                        before > 0L -> ep.copy(scheduledMs = before, pubDateMs = maxOf(ep.pubDateMs, before), durationMs = info.durationMs)
+                        else -> ep.copy(scheduledMs = 0L, durationMs = info.durationMs)
                     }
                 }
                 before > 0L -> ep.copy(scheduledMs = before, pubDateMs = maxOf(ep.pubDateMs, minOf(before, nowMs)))
