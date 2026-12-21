@@ -29,7 +29,8 @@
   var tapped = [];          // video elements routed into the tap
   var video = null;
   var wantPlay = true;      // what the app asked for last
-  var wantRate = 1;         // playback speed asked by the app (pitch kept by the browser)
+  var wantRate = __RATE__;  // playback speed asked by the app (pitch kept by the browser)
+  var workletPort = null;
   var readySent = false;
   var heard = false;        // a non-silent sample came through the tap
   var playedWhileSilent = 0;
@@ -47,11 +48,15 @@
   function forward(buffer, peak) {
     var v = video;
     var playing = v && !v.paused && v.readyState >= 3;
-    if (!playing && peak < 1e-5) return;
-    if (peak > 1e-5) heard = true;
-    try {
-      if (BIN) bridge.postMessage(buffer); else bridge.postMessage('B:' + b64(new Uint8Array(buffer)));
-    } catch (err) { /* ignore */ }
+    if (playing || peak >= 1e-5) {
+      if (peak > 1e-5) heard = true;
+      try {
+        if (BIN) bridge.postMessage(buffer); else bridge.postMessage('B:' + b64(new Uint8Array(buffer)));
+      } catch (err) { /* ignore */ }
+    }
+    if (workletPort && buffer && buffer.byteLength > 0) {
+      try { workletPort.postMessage(buffer, [buffer]); } catch (e) { /* detached or closed */ }
+    }
   }
 
   // Fallback sink when AudioWorklet is unavailable: runs on the page's main thread, so a busy
@@ -101,18 +106,25 @@
     try {
       if (c.audioWorklet && window.AudioWorkletNode) {
         var url = location.origin + '/__3dac/tap-worklet.js';
-        if (window.trustedTypes && trustedTypes.createPolicy) {
-          try { url = trustedTypes.createPolicy('dac3-tap', { createScriptURL: function (u) { return u; } }).createScriptURL(url); } catch (e) { /* use the plain url */ }
+        if (window.trustedTypes) {
+          if (trustedTypes.createPolicy) {
+            try { url = trustedTypes.createPolicy('dac3-tap', { createScriptURL: function (u) { return u; } }).createScriptURL(url); } catch (e) { /* blocked by allowlist */ }
+          }
+          if (typeof url === 'string' && trustedTypes.defaultPolicy && trustedTypes.defaultPolicy.createScriptURL) {
+            try { url = trustedTypes.defaultPolicy.createScriptURL(url); } catch (e) { /* ignore */ }
+          }
         }
         c.audioWorklet.addModule(url).then(function () {
           var node = new AudioWorkletNode(c, 'dac3-tap', {
             numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
             channelCount: 2, channelCountMode: 'explicit'
           });
+          workletPort = node.port;
           node.port.onmessage = function (e) { forward(e.data.b, e.data.p); };
           node.connect(c.destination);
           useSink(c, node, 'worklet');
         }).catch(function (err) {
+          workletPort = null;
           send({ k: 'log', m: 'worklet failed: ' + err });
           useSink(c, scriptProcessorSink(c), 'script-processor');
         });
@@ -151,7 +163,7 @@
   function applyRate() {
     if (!video) return;
     try {
-      video.preservesPitch = true;
+      if (video.preservesPitch !== true) video.preservesPitch = true;
       // YouTube's player may set its own rate on new segments: keep ours (ads stay at 1x)
       var r = isAd() ? 1 : wantRate;
       if (Math.abs(video.playbackRate - r) > 0.01) video.playbackRate = r;

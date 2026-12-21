@@ -22,22 +22,35 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
     private var headerPos = 0
     private var remaining = C.LENGTH_UNSET.toLong()
     private var opened = false
+    /** True when a header-only probe reused loaded [YouTubeAudioEngine.StreamInfo] without seeking yet. */
+    private var deferredStartSec: Double? = null
 
     override fun open(dataSpec: DataSpec): Long {
         val id = YouTubeChannels.videoIdOf(dataSpec.uri.toString()) ?: throw IOException("Nieprawidłowy adres YouTube")
         transferInitializing(dataSpec)
         uri = dataSpec.uri
         videoId = id
+        deferredStartSec = null
         // The tap asks the page for 48 kHz; the rate of an already loaded video is known exactly.
         val knownRate = YouTubeAudioEngine.loadedSampleRate(id) ?: 48_000
         // At a faster speed each second of stream carries [speed] seconds of video.
         val speed = YouTubeAudioEngine.speed.toDouble()
         val startSec = WavHeader.secondsAt(dataSpec.position, knownRate, YouTubeAudioEngine.CHANNELS) * speed
-        val info = YouTubeAudioEngine.open(id, startSec)
+        val cachedInfo = if (dataSpec.position < WavHeader.SIZE) YouTubeAudioEngine.loadedInfo(id) else null
+        val info = if (cachedInfo != null) {
+            // Delay seek-to-0 until PCM past the 44-byte WAV header is actually read, so re-probing
+            // the header after a speed change never double-seeks YouTube to 0:00 and back.
+            deferredStartSec = startSec
+            cachedInfo
+        } else {
+            YouTubeAudioEngine.open(id, startSec)
+        }
         val bps = WavHeader.bytesPerSecond(info.sampleRate, YouTubeAudioEngine.CHANNELS).toLong()
-        // A little slack past the reported duration: the stream really ends when the video does.
-        val dataBytes = if (info.isLive) WavHeader.MAX_DATA_BYTES
-        else ((info.durationSec + 30.0) / speed * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
+        val frame = (YouTubeAudioEngine.CHANNELS * 2).toLong()
+        // Wall-clock slack past the scaled duration so YouTube ads (which play at 1x) never cut off the ending.
+        val rawDataBytes = if (info.isLive) WavHeader.MAX_DATA_BYTES
+        else ((info.durationSec / speed + STREAM_SLACK_WALL_SEC) * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
+        val dataBytes = rawDataBytes / frame * frame
         val total = WavHeader.SIZE + dataBytes
         header = if (dataSpec.position < WavHeader.SIZE) {
             WavHeader.build(info.sampleRate, YouTubeAudioEngine.CHANNELS, dataBytes).copyOfRange(dataSpec.position.toInt(), WavHeader.SIZE)
@@ -60,7 +73,12 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
             headerPos += c
             c
         } else {
-            YouTubeAudioEngine.read(videoId ?: return C.RESULT_END_OF_INPUT, buffer, offset, want)
+            val id = videoId ?: return C.RESULT_END_OF_INPUT
+            deferredStartSec?.let { startSec ->
+                deferredStartSec = null
+                YouTubeAudioEngine.open(id, startSec)
+            }
+            YouTubeAudioEngine.read(id, buffer, offset, want)
         }
         if (n < 0) return C.RESULT_END_OF_INPUT
         if (remaining > 0) remaining -= n
@@ -73,11 +91,20 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
     override fun close() {
         uri = null
         header = null
+        val wasHeaderOnlyProbe = deferredStartSec != null
+        deferredStartSec = null
         if (opened) {
             opened = false
-            videoId?.let { YouTubeAudioEngine.release(it) }
+            if (!wasHeaderOnlyProbe) {
+                videoId?.let { YouTubeAudioEngine.release(it) }
+            }
             transferEnded()
         }
+    }
+
+    companion object {
+        /** Wall-clock headroom (seconds) added to WAV container so 1x YouTube ads never truncate the episode. */
+        const val STREAM_SLACK_WALL_SEC = 60.0
     }
 
     class Factory : DataSource.Factory {

@@ -6,9 +6,20 @@ class Dac3Tap extends AudioWorkletProcessor {
   constructor() {
     super();
     this.frames = 4096;
+    // Small recycled buffer pool so the real-time audio thread avoids per-block allocations/GC.
+    this.pool = [
+      new Int16Array(this.frames * 2),
+      new Int16Array(this.frames * 2),
+      new Int16Array(this.frames * 2)
+    ];
     this.buf = new Int16Array(this.frames * 2);
     this.n = 0;
     this.peak = 0;
+    this.port.onmessage = (e) => {
+      if (e.data instanceof ArrayBuffer && e.data.byteLength === this.frames * 4 && this.pool.length < 8) {
+        this.pool.push(new Int16Array(e.data));
+      }
+    };
   }
 
   process(inputs) {
@@ -29,7 +40,7 @@ class Dac3Tap extends AudioWorkletProcessor {
       this.buf[2 * this.n + 1] = r < 0 ? r * 32768 : r * 32767;
       if (++this.n === this.frames) {
         this.port.postMessage({ b: this.buf.buffer, p: this.peak }, [this.buf.buffer]);
-        this.buf = new Int16Array(this.frames * 2);
+        this.buf = this.pool.length ? this.pool.pop() : new Int16Array(this.frames * 2);
         this.n = 0;
         this.peak = 0;
       }

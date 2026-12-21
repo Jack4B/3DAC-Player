@@ -116,4 +116,39 @@ object WavHeader {
         val aligned = (position - SIZE) / frame * frame
         return aligned.toDouble() / bytesPerSecond(sampleRate, channels)
     }
+
+    /** Short linear fade-in on 16-bit little-endian stereo PCM to prevent clicks after seek/resume. */
+    fun applyFadeIn16BitStereo(bytes: ByteArray, fadeFrames: Int) {
+        val totalFrames = bytes.size / 4
+        val count = minOf(totalFrames, fadeFrames)
+        if (count <= 0) return
+        for (i in 0 until count) {
+            val gain = i.toFloat() / count.toFloat()
+            scaleSampleLe16(bytes, i * 4, gain)
+            scaleSampleLe16(bytes, i * 4 + 2, gain)
+        }
+    }
+
+    /** Short linear fade-out on the tail of 16-bit little-endian stereo PCM before backpressure pause. */
+    fun applyFadeOut16BitStereo(bytes: ByteArray, fadeFrames: Int) {
+        val totalFrames = bytes.size / 4
+        val count = minOf(totalFrames, fadeFrames)
+        if (count <= 0) return
+        val start = totalFrames - count
+        for (i in 0 until count) {
+            val gain = (count - 1 - i).toFloat() / count.toFloat()
+            val pos = (start + i) * 4
+            scaleSampleLe16(bytes, pos, gain)
+            scaleSampleLe16(bytes, pos + 2, gain)
+        }
+    }
+
+    private fun scaleSampleLe16(bytes: ByteArray, offset: Int, gain: Float) {
+        val lo = bytes[offset].toInt() and 0xFF
+        val hi = bytes[offset + 1].toInt()
+        val sample = (hi shl 8) or lo
+        val scaled = (sample * gain).toInt().coerceIn(-32768, 32767)
+        bytes[offset] = (scaled and 0xFF).toByte()
+        bytes[offset + 1] = ((scaled ushr 8) and 0xFF).toByte()
+    }
 }

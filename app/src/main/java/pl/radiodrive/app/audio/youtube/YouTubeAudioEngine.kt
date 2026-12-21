@@ -23,6 +23,7 @@ import pl.radiodrive.app.util.quietly
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Plays a YouTube video's sound through the 3DAC engine without touching YouTube's streams.
@@ -71,11 +72,14 @@ object YouTubeAudioEngine {
     private var sampleRate = 48_000
     private var usedWatchPage = false
     private var directMode = false
+    private var directUserPaused = false
     private var lastStateT = -1.0
     /** Set after a seek until the player reports the new position; PCM meanwhile is old and dropped. */
-    private var seekTargetSec = -1.0
+    @Volatile private var seekTargetSec = -1.0
     private var seekSentAt = 0L
-    private var readyLatch = CountDownLatch(1)
+    /** Applies a short 8 ms fade-in on the next PCM chunk after seek/resume/drop to avoid clicks. */
+    private var needFadeIn = true
+    @Volatile private var readyLatch = CountDownLatch(1)
     private val pipe = PcmPipe(PIPE_BYTES)
     private val teardown = Runnable { stopNow() }
 
@@ -96,8 +100,37 @@ object YouTubeAudioEngine {
     /** Sample rate of [id] when it is the video loaded now. */
     fun loadedSampleRate(id: String): Int? = info?.sampleRate?.takeIf { videoId == id && error == null }
 
+    /** Stream info of [id] when already loaded and healthy, without disturbing playback. */
+    fun loadedInfo(id: String): StreamInfo? = info?.takeIf { videoId == id && error == null }
+
+    /** Real duration of [id] in media ms when loaded (null for live streams or unloaded videos). */
+    fun loadedDurationMs(id: String): Long? =
+        info?.takeIf { videoId == id && error == null && !it.isLive }?.let { (it.durationSec * 1000.0).toLong() }
+
     /** Position the YouTube player reported last (seconds), for saving progress. */
     val currentMediaTimeSec: Double get() = mediaTimeSec
+
+    /** Real video position of [id] in media ms (unaffected by YouTube ads). */
+    fun currentMediaTimeMsFor(id: String): Long? {
+        if (videoId != id || error != null || info == null) return null
+        val target = seekTargetSec
+        val sec = if (target >= 0.0) target else mediaTimeSec
+        return (sec * 1000.0).toLong().coerceAtLeast(0L)
+    }
+
+    /** Syncs user pause/resume to the page in direct fallback mode so audio never keeps playing while paused. */
+    fun setPlayerPlaying(playing: Boolean) {
+        main.post {
+            if (!directMode || webView == null) return@post
+            directUserPaused = !playing
+            if (playing) {
+                lastDataMs = SystemClock.elapsedRealtime()
+                if (!backpressurePaused) send("play")
+            } else {
+                send("pause")
+            }
+        }
+    }
 
     fun init(context: Context) {
         if (this::appContext.isInitialized) return
@@ -118,12 +151,14 @@ object YouTubeAudioEngine {
      */
     fun open(id: String, startSec: Double, timeoutMs: Long = 30_000): StreamInfo {
         check(this::appContext.isInitialized) { "YouTubeAudioEngine.init not called" }
-        val latch: CountDownLatch
+        val latchRef = AtomicReference<CountDownLatch>()
         val setup = CountDownLatch(1)
         main.post {
             main.removeCallbacks(teardown)
             if (videoId == id && webView != null && error == null) {
                 pipe.clear()
+                lastDataMs = SystemClock.elapsedRealtime()
+                needFadeIn = true
                 if (startSec > 0.0 || mediaTimeSec > 1.0) {
                     // Audio still on its way from before the seek would click; wait for the new spot.
                     seekTargetSec = startSec
@@ -134,11 +169,12 @@ object YouTubeAudioEngine {
             } else {
                 startNow(id, startSec)
             }
+            latchRef.set(readyLatch)
             setup.countDown()
         }
         try {
             if (!setup.await(5, TimeUnit.SECONDS)) throw IOException("YouTube: brak odpowiedzi aplikacji")
-            latch = readyLatch
+            val latch = latchRef.get() ?: throw IOException("YouTube: brak synchronizacji")
             if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 throw IOException(error ?: "YouTube nie odpowiada. Sprawdź internet.")
             }
@@ -174,7 +210,13 @@ object YouTubeAudioEngine {
         main.post {
             if (videoId == id) {
                 main.removeCallbacks(teardown)
-                main.postDelayed(teardown, IDLE_TEARDOWN_MS)
+                if (directMode) {
+                    // Direct mode outputs sound straight from the WebView; pause immediately so it never bleeds over Radio/Audiobook.
+                    send("pause")
+                    main.postDelayed(teardown, 2_000L)
+                } else {
+                    main.postDelayed(teardown, IDLE_TEARDOWN_MS)
+                }
             }
         }
     }
@@ -186,7 +228,9 @@ object YouTubeAudioEngine {
     private fun resumeIfBackpressured() {
         if (backpressurePaused) {
             backpressurePaused = false
-            send("play")
+            lastDataMs = SystemClock.elapsedRealtime()
+            needFadeIn = true
+            if (!directMode || !directUserPaused) send("play")
         }
     }
 
@@ -217,10 +261,12 @@ object YouTubeAudioEngine {
         error = null
         usedWatchPage = false
         directMode = false
+        directUserPaused = false
         backpressurePaused = false
         lastStateT = -1.0
         mediaTimeSec = startSec
         seekTargetSec = -1.0
+        needFadeIn = true
         lastDataMs = SystemClock.elapsedRealtime()
         readyLatch = CountDownLatch(1)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -317,6 +363,7 @@ object YouTubeAudioEngine {
         return tapScriptTemplate
             .replace("__BIN__", binary.toString())
             .replace("__TAP__", tap.toString())
+            .replace("__RATE__", speed.toString())
     }
 
     private fun loadPage(wv: WebView, id: String, startSec: Double) {
@@ -331,9 +378,15 @@ object YouTubeAudioEngine {
 
     /** The tap hears nothing (protected media): a fresh page plays the sound itself, ExoPlayer gets silence. */
     private fun restartDirect(id: String, atSec: Double) {
-        webView?.let { quietly { it.destroy() } }
+        webView?.let { wv ->
+            quietly { wv.loadUrl("about:blank") }
+            quietly { wv.destroy() }
+        }
+        proxy = null
         directMode = true
+        directUserPaused = false
         lastStateT = -1.0
+        lastDataMs = SystemClock.elapsedRealtime()
         val wv = runCatching { createWebView(tap = false) }.getOrElse {
             fail("brak WebView na tym telefonie")
             return
@@ -349,7 +402,7 @@ object YouTubeAudioEngine {
         }
         val text = message.data ?: return
         if (text.startsWith("B:")) {
-            onPcm(Base64.decode(text.substring(2), Base64.DEFAULT))
+            runCatching { Base64.decode(text.substring(2), Base64.DEFAULT) }.getOrNull()?.let(::onPcm)
             return
         }
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
@@ -366,6 +419,7 @@ object YouTubeAudioEngine {
                     info = StreamInfo(rate, o.optDouble("dur", -1.0))
                     readyLatch.countDown()
                 }
+                if (speed != 1f) send("rate:$speed")
             }
             "st" -> onState(o.optDouble("t", 0.0), o.optBoolean("p"), o.optBoolean("ad"), o.optBoolean("e"))
             "silent" -> {
@@ -410,9 +464,22 @@ object YouTubeAudioEngine {
     private fun onPcm(bytes: ByteArray) {
         if (bytes.isEmpty() || seekTargetSec >= 0) return
         lastDataMs = SystemClock.elapsedRealtime()
-        if (!pipe.writeWhole(bytes)) pl.radiodrive.app.util.AppLog.w(TAG, "bufor pełny, odrzucono ${bytes.size} B")
-        if (!backpressurePaused && pipe.available() > HIGH_WATER) {
+        val fadeFrames = (sampleRate / 125).coerceAtLeast(64) // ~8 ms anti-click ramp
+        if (needFadeIn) {
+            WavHeader.applyFadeIn16BitStereo(bytes, fadeFrames)
+            needFadeIn = false
+        }
+        val willPause = !backpressurePaused && pipe.available() + bytes.size > HIGH_WATER
+        if (willPause) {
+            WavHeader.applyFadeOut16BitStereo(bytes, fadeFrames)
+        }
+        if (!pipe.writeWhole(bytes)) {
+            needFadeIn = true
+            pl.radiodrive.app.util.AppLog.w(TAG, "bufor pełny, odrzucono ${bytes.size} B")
+        }
+        if (willPause) {
             backpressurePaused = true
+            needFadeIn = true
             send("pause")
         }
     }
