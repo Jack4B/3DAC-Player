@@ -1187,6 +1187,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setAudiobookPlaybackSpeed(speed: Float) = ensureServiceCommand { it.setAudiobookPlaybackSpeed(speed) }
     fun setSleepTimerMinutes(minutes: Int) = ensureServiceCommand { it.setSleepTimerMinutes(minutes) }
+    fun setSleepAtEpisodeChapterEnd(trackUri: String, chapterStartsMs: List<Long>) =
+        ensureServiceCommand { it.setSleepAtEpisodeChapterEnd(trackUri, chapterStartsMs) }
+    fun playListenNext() = ensureServiceCommand { it.playListenNext() }
     fun seekByDelta(deltaMs: Long) = ensureServiceCommand { it.seekByDelta(deltaMs) }
 
     fun radioGoLive() = ensureServiceCommand { it.radioGoLive() }

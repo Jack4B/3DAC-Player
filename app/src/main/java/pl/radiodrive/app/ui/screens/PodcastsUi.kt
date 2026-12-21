@@ -239,6 +239,8 @@ class PodcastTabModel(
     val ytNewChannels: List<YouTubeChannelRow> = emptyList(),
     /** Listening time per podcast, for "Dla Ciebie". */
     val listenedMs: Map<String, Long> = emptyMap(),
+    /** Time saved by skipping silence, per podcast. */
+    val silenceSavedMs: Map<String, Long> = emptyMap(),
     /** Saved moments of episodes. */
     val bookmarkCount: Int = 0,
     /** "Ostatnio odtwarzane", for what was left unfinished. */
@@ -1036,7 +1038,7 @@ private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podca
             actions = actions
         )
     }
-    if (subscribed) item(key = "det_prefs") { PodcastPrefsRow(sub.feedUrl, model.extras.prefsFor(sub.feedUrl), actions, model.groups) }
+    if (subscribed) item(key = "det_prefs") { PodcastPrefsRow(sub.feedUrl, model.extras.prefsFor(sub.feedUrl), actions, model.groups, model.silenceSavedMs[sub.feedUrl] ?: 0L) }
     if (feed.episodes.isEmpty()) {
         item(key = "det_empty") { Text("Brak odcinków audio w tym kanale.", style = MaterialTheme.typography.bodyMedium) }
         return
@@ -1482,6 +1484,18 @@ private fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
     }
 }
 
+/** "Skraca długie pauzy w mowie. Zaoszczędzone: 12 min" */
+internal fun silenceSubtitle(savedMs: Long): String {
+    val min = savedMs / 60_000L
+    val saved = when {
+        savedMs < 1_000L -> return "Skraca długie pauzy w mowie."
+        min < 1L -> "${savedMs / 1000} s"
+        min < 60L -> "$min min"
+        else -> "${min / 60} h ${min % 60} min"
+    }
+    return "Skraca długie pauzy w mowie. Zaoszczędzone: $saved"
+}
+
 @Composable
 private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1495,7 +1509,13 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: PodcastActions, groups: List<String> = emptyList()) {
+internal fun PodcastPrefsRow(
+    feedUrl: String,
+    prefs: PodcastPrefs,
+    actions: PodcastActions,
+    groups: List<String> = emptyList(),
+    silenceSavedMs: Long = 0L
+) {
     var open by rememberSaveable(feedUrl) { mutableStateOf(false) }
     var newGroup by rememberSaveable(feedUrl) { mutableStateOf(false) }
     val youTube = YouTubeChannels.isYouTubeFeed(feedUrl)
@@ -1505,6 +1525,7 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
         if (prefs.autoQueue != PodcastAutoQueue.OFF) append(" · ulubiony")
         if (prefs.skipIntroSec > 0) append(" · pomija ${prefs.skipIntroSec} s intro")
         if (prefs.skipOutroSec > 0) append(" · kończy ${prefs.skipOutroSec} s wcześniej")
+        if (prefs.skipSilence && !youTube) append(" · pomija ciszę")
         if (YouTubeChannels.isChannelFeed(feedUrl)) append(" · " + youTubeKindsLabel(prefs))
         if (prefs.include.isNotBlank() || prefs.exclude.isNotBlank()) append(" · filtr tytułów")
         if (!prefs.notify) append(" · bez powiadomień")
@@ -1533,6 +1554,11 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (!youTube) {
+                    SwitchRow("Pomijaj ciszę", silenceSubtitle(silenceSavedMs), prefs.skipSilence) {
+                        actions.setPrefs(feedUrl, prefs.copy(skipSilence = it))
+                    }
                 }
                 Text("Pomijaj intro na początku odcinka", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

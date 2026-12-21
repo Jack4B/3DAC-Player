@@ -461,6 +461,11 @@ class PodcastController(
         PodcastRecommendations.listened(measured, recent)
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** Time saved by skipping silence, per podcast. */
+    val silenceSaved: StateFlow<Map<String, Long>> = prefs.listeningTopsFlow
+        .map { tops -> ListeningStats.podcastTimes(tops).filter { it.silenceSavedMs > 0L }.associate { it.feedUrl to it.silenceSavedMs } }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     // ---------- bookmarks in episodes ----------
 
     val episodeBookmarks: StateFlow<List<EpisodeBookmark>> = prefs.episodeBookmarksFlow

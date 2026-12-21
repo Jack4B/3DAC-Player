@@ -146,6 +146,7 @@ import pl.radiodrive.app.ui.components.PlayerGestureMath
 import pl.radiodrive.app.ui.components.PrecisionSeekBar
 import pl.radiodrive.app.ui.components.rememberDynamicArtworkColors
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.audio.SleepTimer
 import java.io.File
 import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
@@ -154,7 +155,8 @@ import pl.radiodrive.app.ui.components.ValueSlider
 private val UnifiedGainOptions = listOf(0 to "0 dB", 3 to "+3 dB", 6 to "+6 dB", 9 to "+9 dB")
 private val UnifiedSleepPresets = listOf(
     0 to "Wyłącz",
-    -1 to "Koniec rozdziału",
+    SleepTimer.END_OF_EPISODE_CHAPTER to "Koniec rozdziału",
+    SleepTimer.END_OF_ITEM to "Koniec rozdziału",
     15 to "15 min",
     30 to "30 min",
     45 to "45 min",
@@ -178,6 +180,7 @@ data class PlayerPodcastInfo(
     val isYouTube: Boolean = false,
     /** The speed set for this podcast. */
     val speed: Float = 1f,
+    val skipSilence: Boolean = false,
     /** In the episode's own time. */
     val chapters: List<pl.radiodrive.app.data.PodcastChapter> = emptyList()
 ) {
@@ -194,6 +197,9 @@ fun UnifiedPlayerScreen(
     podcastInfo: PlayerPodcastInfo? = null,
     onOpenPodcast: (() -> Unit)? = null,
     onSetPodcastSpeed: (Float) -> Unit = {},
+    onSetPodcastSkipSilence: (Boolean) -> Unit = {},
+    /** Sleep timer: stop at the end of the current chapter; gets the chapter starts. */
+    onSleepAtEpisodeChapterEnd: (List<Long>) -> Unit = {},
     /** Saved moments of the episode playing now. */
     episodeBookmarks: List<pl.radiodrive.app.data.EpisodeBookmark> = emptyList(),
     onAddEpisodeBookmark: (String) -> Unit = {},
@@ -523,7 +529,7 @@ fun UnifiedPlayerScreen(
                         Text(
                             text = when {
                                 state.sleepTimerRemainingSec < 0 -> when {
-                                    isBook -> "Timer snu: koniec rozdziału"
+                                    state.sleepTimerRemainingSec == SleepTimer.END_OF_EPISODE_CHAPTER || isBook -> "Timer snu: koniec rozdziału"
                                     isEpisode -> "Timer snu: koniec odcinka"
                                     else -> "Timer snu: koniec utworu"
                                 }
@@ -1407,8 +1413,11 @@ fun UnifiedPlayerScreen(
             activeRemainingSec = state.sleepTimerRemainingSec,
             includeEndOfChapter = !isRadio,
             endLabel = if (isBook) "Koniec rozdziału" else if (isEpisode) "Koniec odcinka" else "Koniec utworu",
+            // in the last chapter it would be the same as the end of the episode
+            includeEpisodeChapter = episodeChapterIdx < episodeChapters.lastIndex,
             onSelectMinutes = { mins ->
-                onSetSleepTimerMinutes(mins)
+                if (mins == SleepTimer.END_OF_EPISODE_CHAPTER) onSleepAtEpisodeChapterEnd(episodeChapters.map { it.startMs })
+                else onSetSleepTimerMinutes(mins)
                 showSleepSheet = false
             },
             onDismiss = { showSleepSheet = false }
@@ -1425,7 +1434,12 @@ fun UnifiedPlayerScreen(
     }
 
     if (showEpisodeSpeed && isEpisode) {
-        EpisodeSpeedSheet(podcastInfo.podcastTitle, podcastInfo.speed, onSetPodcastSpeed, voiceLeveling, onSetVoiceLeveling) { showEpisodeSpeed = false }
+        EpisodeSpeedSheet(
+            podcastInfo.podcastTitle, podcastInfo.speed, onSetPodcastSpeed, voiceLeveling, onSetVoiceLeveling,
+            // YouTube's own player sets the pace
+            skipSilence = podcastInfo.skipSilence.takeUnless { podcastInfo.isYouTube },
+            onSkipSilence = onSetPodcastSkipSilence
+        ) { showEpisodeSpeed = false }
     }
     if (showEpisodeBookmarks && isEpisode) {
         EpisodeBookmarksSheet(
@@ -1820,6 +1834,7 @@ private fun UnifiedSleepTimerSheet(
     activeRemainingSec: Int,
     includeEndOfChapter: Boolean,
     endLabel: String = "Koniec rozdziału",
+    includeEpisodeChapter: Boolean = false,
     onSelectMinutes: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1835,15 +1850,17 @@ private fun UnifiedSleepTimerSheet(
             Text("Wyłącznik czasowy (Sleep Timer)", style = MaterialTheme.typography.titleLarge)
             if (activeRemainingSec != 0) {
                 Text(
-                    text = if (activeRemainingSec < 0) "Aktywny: ${endLabel.lowercase()}"
+                    text = if (activeRemainingSec == SleepTimer.END_OF_EPISODE_CHAPTER) "Aktywny: koniec rozdziału"
+                    else if (activeRemainingSec < 0) "Aktywny: ${endLabel.lowercase()}"
                     else "Pozostało: ${TimeFormatters.formatSeconds(activeRemainingSec)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
             UnifiedSleepPresets
-                .filter { includeEndOfChapter || it.first != -1 }
-                .map { (mins, label) -> mins to if (mins == -1) endLabel else label }
+                .filter { includeEndOfChapter || it.first != SleepTimer.END_OF_ITEM }
+                .filter { includeEpisodeChapter || it.first != SleepTimer.END_OF_EPISODE_CHAPTER }
+                .map { (mins, label) -> mins to if (mins == SleepTimer.END_OF_ITEM) endLabel else label }
                 .forEach { (mins, label) ->
                     Surface(
                         onClick = { onSelectMinutes(mins) },
@@ -1950,6 +1967,9 @@ private fun EpisodeSpeedSheet(
     onSelect: (Float) -> Unit,
     leveling: Boolean,
     onLeveling: (Boolean) -> Unit,
+    /** Null: not possible for this podcast. */
+    skipSilence: Boolean?,
+    onSkipSilence: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -1970,6 +1990,19 @@ private fun EpisodeSpeedSheet(
                         onClick = { onSelect(sp) },
                         label = { Text(formatSpeed(sp)) }
                     )
+                }
+            }
+            if (skipSilence != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Pomijaj ciszę", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Skraca długie pauzy w mowie. Tylko w tym podcaście.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = skipSilence, onCheckedChange = onSkipSilence)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

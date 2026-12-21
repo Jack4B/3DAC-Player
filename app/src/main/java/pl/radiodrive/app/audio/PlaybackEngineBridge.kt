@@ -55,6 +55,14 @@ data class ServicePlaybackSnapshot(
     val adGuard: AdGuardStatus = AdGuardStatus()
 )
 
+/** Values of [ServicePlaybackSnapshot.sleepTimerRemainingSec] that are not a time. */
+object SleepTimer {
+    /** The end of the audiobook chapter, episode or song playing now. */
+    const val END_OF_ITEM = -1
+    /** The end of the episode's current chapter. */
+    const val END_OF_EPISODE_CHAPTER = -2
+}
+
 interface ServiceCommandReceiver {
     fun playStation(station: RadioStation)
     fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int = 0)
@@ -72,6 +80,8 @@ interface ServiceCommandReceiver {
     fun setAudiobookAudioFx(skipSilence: Boolean, loudnessGainDb: Int)
     fun setRepeatMode(mode: RepeatModeOption)
     fun setSleepTimerMinutes(minutes: Int)
+    /** Stops when the current chapter of the episode [trackUri] ends; chapter starts in its own time. */
+    fun setSleepAtEpisodeChapterEnd(trackUri: String, chapterStartsMs: List<Long>) {}
     fun seekByDelta(deltaMs: Long)
     /** Radio timeshift: jump back to the live edge. */
     fun radioGoLive() {}
@@ -84,6 +94,10 @@ interface ServiceCommandReceiver {
     fun playFromSearch(query: String)
     /** Resumes the last session (restored state, or the persisted one if nothing is loaded yet). */
     fun resumePlayback()
+    /** "Słuchaj dalej": starts the podcasts, or pauses / resumes an episode already in the player. */
+    fun toggleListenNext() {}
+    /** The same, but an episode that already plays goes on. */
+    fun playListenNext() {}
     /** Plays the current / last / default radio station. */
     fun playLastStation()
     /** Resumes the current or most recently played unfinished audiobook. */

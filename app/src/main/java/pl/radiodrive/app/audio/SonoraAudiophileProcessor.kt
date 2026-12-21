@@ -1124,7 +1124,9 @@ class SonoraAudiophileDspCore {
 class AudiophileAudioProcessorChain(
     private val audiophileProcessor: SonoraAudiophileProcessor,
     /** 16-bit analysers that must see the decoder output first (e.g. the radio ad detector). */
-    leadingProcessors: List<AudioProcessor> = emptyList()
+    leadingProcessors: List<AudioProcessor> = emptyList(),
+    /** Adds up the silence left out, for "Zaoszczędzono". */
+    private val silenceMeter: SkippedSilenceMeter? = null
 ) : AudioProcessorChain {
 
     private val silenceSkipping = SilenceSkippingAudioProcessor()
@@ -1149,8 +1151,9 @@ class AudiophileAudioProcessorChain(
     override fun getMediaDuration(playoutDuration: Long): Long =
         sonic.getMediaDuration(playoutDuration)
 
+    /** Asked for on the playback thread with every position, so the meter keeps up. */
     override fun getSkippedOutputFrameCount(): Long =
-        silenceSkipping.skippedFrames
+        silenceSkipping.skippedFrames.also { silenceMeter?.update(it, audiophileProcessor.inputSampleRateHz) }
 }
 
 /**
@@ -1164,11 +1167,17 @@ class SonoraAudiophileProcessor : BaseAudioProcessor() {
     val dspCore = SonoraAudiophileDspCore()
     private var workArray = DoubleArray(4096)
 
+    /** Same as at the silence skipping before it: speed changes keep the rate. */
+    @Volatile
+    var inputSampleRateHz = 0
+        private set
+
     fun updateConfig(config: AudiophileDspConfig) {
         dspCore.updateConfig(config)
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        inputSampleRateHz = inputAudioFormat.sampleRate
         val supported = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_24BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_32BIT ||

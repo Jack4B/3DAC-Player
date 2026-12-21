@@ -12,8 +12,12 @@
     <string name="widget_fwd30">Do przodu 30 sekund</string>
     <string name="widget_new_episodes_label">3DAC Player · nowe odcinki</string>
     <string name="widget_new_episodes_title">Nowe odcinki</string>
-    <string name="widget_new_episodes_description">Trzy najnowsze odcinki z „Nowe” – dotknij, aby odtworzyć</string>
+    <string name="widget_new_episodes_description">Trzy najnowsze odcinki i przycisk „Słuchaj dalej”</string>
     <string name="widget_new_episodes_empty">Wszystko przesłuchane</string>
+    <string name="listen_next_title">Słuchaj dalej</string>
+    <string name="listen_next_starting">Włączam podcasty…</string>
+    <string name="listen_next_empty">Brak odcinków do słuchania</string>
+    <string name="listen_next_tile_idle">Podcasty</string>
     <string name="widget_large_label">3DAC Player · okładka</string>
     <string name="tile_subtitle_idle">Wznów odtwarzanie</string>
     <string name="shortcut_resume">Wznów</string>

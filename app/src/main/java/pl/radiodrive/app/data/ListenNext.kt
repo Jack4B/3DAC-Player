@@ -56,6 +56,18 @@ object ListenNext {
             .take(MAX)
     }
 
+    /**
+     * What waits in the player after the app was closed: the episode played last ([lastUrl]), then
+     * [next]. A finished one gives way to the rest; one missing from [next] comes from the history.
+     */
+    fun afterRestart(lastUrl: String, next: List<QueuedEpisode>, recent: List<RecentPlay>, progress: Map<String, Long>): List<QueuedEpisode> {
+        if (progress[lastUrl] == PodcastCodec.FINISHED) return next
+        val last = next.firstOrNull { it.audioUrl == lastUrl }
+            ?: recent.firstOrNull { it.kind == RecentKind.PODCAST && it.trackUri == lastUrl }?.toQueued()
+            ?: return next
+        return (listOf(last) + next.filter { it.audioUrl != lastUrl }).take(MAX)
+    }
+
     /** What is left to hear, as far as the lengths are known. */
     fun remainingMs(items: List<QueuedEpisode>, progress: Map<String, Long>): Long = items.sumOf { q ->
         (q.episode.durationMs - (progress[q.audioUrl] ?: 0L).coerceAtLeast(0L)).coerceAtLeast(0L)

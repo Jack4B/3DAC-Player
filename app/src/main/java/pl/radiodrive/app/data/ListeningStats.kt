@@ -169,13 +169,23 @@ object ListeningStats {
         return root.toString()
     }
 
-    data class PodcastTime(val feedUrl: String, val title: String, val ms: Long)
+    /** Adds time saved by skipping silence in a podcast ("q", in ms, next to its listening time). */
+    fun recordSilenceSaved(json: String, feedUrl: String, ms: Long): String {
+        if (feedUrl.isBlank() || ms <= 0L) return json
+        val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
+        val map = root.optJSONObject(PODCASTS_KEY) ?: JSONObject().also { root.put(PODCASTS_KEY, it) }
+        val entry = map.optJSONObject(feedUrl) ?: JSONObject().also { map.put(feedUrl, it) }
+        entry.put("q", entry.optLong("q") + ms)
+        return root.toString()
+    }
+
+    data class PodcastTime(val feedUrl: String, val title: String, val ms: Long, val silenceSavedMs: Long = 0L)
 
     /** Podcasts by listening time, the most first. */
     fun podcastTimes(json: String): List<PodcastTime> {
         val map = runCatching { JSONObject(json).optJSONObject(PODCASTS_KEY) }.getOrNull() ?: return emptyList()
         return map.keys().asSequence().mapNotNull { k ->
-            map.optJSONObject(k)?.let { PodcastTime(k, it.optString("t").ifBlank { k }, it.optLong("s") * 1000) }
+            map.optJSONObject(k)?.let { PodcastTime(k, it.optString("t").ifBlank { k }, it.optLong("s") * 1000, it.optLong("q")) }
         }.sortedByDescending { it.ms }.toList()
     }
 

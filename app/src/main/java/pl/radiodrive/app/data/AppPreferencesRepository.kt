@@ -916,9 +916,10 @@ class AppPreferencesRepository(private val context: Context) {
     }
 
     /** Listening time of one podcast (for the statistics and "Dla Ciebie"). */
-    suspend fun addPodcastTime(feedUrl: String, title: String, ms: Long) {
+    suspend fun addPodcastTime(feedUrl: String, title: String, ms: Long, silenceSavedMs: Long = 0L) {
         context.radioDriveDataStore.edit { prefs ->
-            prefs[listeningTopsKey] = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
+            val withTime = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
+            prefs[listeningTopsKey] = ListeningStats.recordSilenceSaved(withTime, feedUrl, silenceSavedMs)
         }
     }
 

@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
             android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ->
                 viewModel.playFromSearch(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
             LaunchActions.RESUME -> viewModel.resumePlayback()
+            LaunchActions.LISTEN_NEXT -> viewModel.playListenNext()
             LaunchActions.PLAY_RADIO -> viewModel.playLastStation()
             LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
             LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
@@ -760,6 +761,7 @@ class MainActivity : ComponentActivity() {
                     val podcastBrowse by viewModel.podcastCenter.podcastBrowse.collectAsStateWithLifecycle()
                     val podcastLibrary by viewModel.podcastCenter.podcastLibrary.collectAsStateWithLifecycle()
                     val podcastListened by viewModel.podcastCenter.podcastListened.collectAsStateWithLifecycle()
+                    val silenceSaved by viewModel.podcastCenter.silenceSaved.collectAsStateWithLifecycle()
                     val podcastActions = remember(viewModel) {
                         pl.radiodrive.app.ui.screens.PodcastActions(
                             search = viewModel.podcastCenter::searchPodcasts,
@@ -826,6 +828,7 @@ class MainActivity : ComponentActivity() {
                         catalog = youTubeCatalog,
                         ytNewChannels = ytNewChannels,
                         listenedMs = podcastListened,
+                        silenceSavedMs = silenceSaved,
                         bookmarkCount = episodeBookmarks.size,
                         recentPlays = recentPlays
                     )
@@ -1096,6 +1099,7 @@ class MainActivity : ComponentActivity() {
                                     isSingleVideo = pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack),
                                     isYouTube = playingTrack != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(playingTrack.uriString),
                                     speed = extrasState.prefsFor(sub.feedUrl).speed,
+                                    skipSilence = extrasState.prefsFor(sub.feedUrl).skipSilence,
                                     chapters = ep?.chapters?.takeIf { it.isNotEmpty() } ?: playingDetails?.chapters.orEmpty()
                                 )
                             },
@@ -1106,6 +1110,9 @@ class MainActivity : ComponentActivity() {
                             onSetVoiceLeveling = viewModel.podcastCenter::setPodcastLeveling,
                             onSetPodcastSpeed = { sp ->
                                 playingEpisode?.first?.feedUrl?.let { url -> viewModel.podcastCenter.setPodcastPrefs(url, extrasState.prefsFor(url).copy(speed = sp)) }
+                            },
+                            onSetPodcastSkipSilence = { on ->
+                                playingEpisode?.first?.feedUrl?.let { url -> viewModel.podcastCenter.setPodcastPrefs(url, extrasState.prefsFor(url).copy(skipSilence = on)) }
                             },
                             // a single shared video has no podcast page to open
                             onOpenPodcast = playingEpisode?.takeUnless { pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack) }?.let { (sub, _) ->
@@ -1143,6 +1150,7 @@ class MainActivity : ComponentActivity() {
                             onSetAudiobookSpeed = viewModel::setAudiobookPlaybackSpeed,
                             onSetAudiobookAudioFx = viewModel::setAudiobookAudioFx,
                             onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes,
+                            onSleepAtEpisodeChapterEnd = { starts -> playingTrack?.let { viewModel.setSleepAtEpisodeChapterEnd(it.uriString, starts) } },
                             onAddBookmark = viewModel::addBookmarkAtCurrentPosition,
                             onDeleteBookmark = viewModel::deleteAudiobookBookmark,
                             onOpenBookOptions = { book -> optionsAudiobookId = book.id },

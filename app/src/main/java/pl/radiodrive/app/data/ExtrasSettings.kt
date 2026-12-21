@@ -27,6 +27,8 @@ data class PodcastPrefs(
     val autoHideDays: Int = AUTO_HIDE_GENERAL,
     /** Ends an episode this much before its end (credits, adverts); 0 = plays to the end. */
     val skipOutroSec: Int = 0,
+    /** Shortens long pauses in the speech (not for YouTube, whose own player sets the pace). */
+    val skipSilence: Boolean = false,
     /** When the user last changed any of these (for the sync between phones); 0 = before 3.8.2. */
     val changedAtMs: Long = 0L
 ) {
@@ -34,7 +36,7 @@ data class PodcastPrefs(
         .put("n", notify).put("yv", ytVideos).put("yl", ytLive).put("ys", ytShorts)
         .put("in", include).put("ex", exclude)
         .put("gr", group).put("aq", autoQueue).put("aqs", autoQueueSinceMs)
-        .put("ah", autoHideDays).put("o", skipOutroSec).put("at", changedAtMs)
+        .put("ah", autoHideDays).put("o", skipOutroSec).put("sil", skipSilence).put("at", changedAtMs)
 
     companion object {
         const val AUTO_HIDE_GENERAL = -1
@@ -56,6 +58,7 @@ data class PodcastPrefs(
                 autoQueueSinceMs = v.optLong("aqs"),
                 autoHideDays = v.optInt("ah", AUTO_HIDE_GENERAL).coerceIn(AUTO_HIDE_GENERAL, 365),
                 skipOutroSec = v.optInt("o").coerceIn(0, 600),
+                skipSilence = v.optBoolean("sil"),
                 changedAtMs = v.optLong("at")
             )
         }

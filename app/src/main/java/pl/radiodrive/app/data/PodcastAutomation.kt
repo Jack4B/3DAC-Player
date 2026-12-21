@@ -65,6 +65,13 @@ object PodcastAutomation {
         return beforeMs < from && nowMs >= from && nowMs - beforeMs in 0..6_000L
     }
 
+    /**
+     * Playing has just run from [beforeMs] past the start of a chapter: the one before it is over.
+     * A jump there is the listener's choice and does not count.
+     */
+    fun endsChapter(chapterStartsMs: List<Long>, beforeMs: Long, nowMs: Long): Boolean =
+        nowMs - beforeMs in 1..10_000L && chapterStartsMs.any { it > 0L && it in (beforeMs + 1)..nowMs }
+
     fun fileKey(audioUrl: String): String =
         MessageDigest.getInstance("SHA-1").digest(audioUrl.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 

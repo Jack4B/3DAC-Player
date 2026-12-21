@@ -113,7 +113,7 @@ class PodcastOrganizingTest {
 
     @Test
     fun settingsAndQueueSurviveEncoding() {
-        val p = PodcastPrefs(group = "Historia", autoQueue = 2, autoQueueSinceMs = 5L, autoHideDays = 0, skipOutroSec = 60)
+        val p = PodcastPrefs(group = "Historia", autoQueue = 2, autoQueueSinceMs = 5L, autoHideDays = 0, skipOutroSec = 60, skipSilence = true)
         val e = ExtrasSettings(podcastLeveling = true, podcastForYou = false, podcastAutoQueued = listOf("u"), podcastSearches = listOf("y|x")).withPrefs(a.feedUrl, p)
         val back = ExtrasSettings.decode(e.encode())
         assertEquals(e, back)
@@ -136,5 +136,27 @@ class PodcastOrganizingTest {
             PodcastSearchHistory.entries(h).map { it.query to it.mode }
         )
         assertEquals(h, PodcastSearchHistory.add(h, "x", PodcastSearchMode.YOUTUBE))
+    }
+
+    @Test
+    fun chapterEndsOnlyWhenPlayedThrough() {
+        val starts = listOf(0L, 60_000L, 120_000L)
+        assertTrue(PodcastAutomation.endsChapter(starts, 59_800, 60_000))
+        assertTrue(PodcastAutomation.endsChapter(starts, 119_000, 120_500))
+        assertFalse(PodcastAutomation.endsChapter(starts, 60_000, 60_500)) // the new chapter has begun
+        assertFalse(PodcastAutomation.endsChapter(starts, 10_000, 60_500)) // jumped to it
+        assertFalse(PodcastAutomation.endsChapter(starts, 61_000, 59_000)) // went back
+        assertFalse(PodcastAutomation.endsChapter(starts, -500, 500)) // the start of the episode
+        assertFalse(PodcastAutomation.endsChapter(emptyList(), 59_800, 60_000))
+    }
+
+    @Test
+    fun savedSilenceIsKeptPerPodcast() {
+        var json = ListeningStats.recordPodcastTime("", "f", "Podcast", 90_000)
+        json = ListeningStats.recordSilenceSaved(json, "f", 700)
+        json = ListeningStats.recordSilenceSaved(json, "f", 800)
+        json = ListeningStats.recordSilenceSaved(json, "f", 0)
+        json = ListeningStats.recordPodcastTime(json, "f", "Podcast", 10_000)
+        assertEquals(ListeningStats.PodcastTime("f", "Podcast", 100_000, 1_500), ListeningStats.podcastTimes(json).single())
     }
 }

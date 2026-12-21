@@ -49,6 +49,43 @@ internal class EpisodePlayback(private val host: Host) {
         var sleepAtEnd: Boolean
     }
 
+    private var sleepChapterUri: String? = null
+    private var sleepChapterStarts: List<Long> = emptyList()
+    private var sleepChapterLastMs = 0L
+
+    /** The sleep timer waits for the end of the chapter of the episode playing now. */
+    fun sleepAtChapterEnd(trackUri: String, chapterStartsMs: List<Long>) {
+        sleepChapterUri = trackUri
+        sleepChapterStarts = chapterStartsMs
+        sleepChapterLastMs = currentMediaPositionMs(host.queue.getOrNull(host.player.currentMediaItemIndex))
+    }
+
+    fun cancelSleepAtChapterEnd() { sleepChapterUri = null }
+
+    fun sleepAtChapterEndIfNeeded() {
+        val uri = sleepChapterUri ?: return
+        val episodeNow = PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex).takeIf { episodeNow }
+        if (track?.uriString != uri) {
+            // Something else plays now, whose chapters are not known: stop at its end.
+            cancelSleepAtChapterEnd()
+            host.sleepAtEnd = true
+            PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = SleepTimer.END_OF_ITEM) }
+            return
+        }
+        val pos = currentMediaPositionMs(track)
+        val before = sleepChapterLastMs
+        sleepChapterLastMs = pos
+        if (host.player.isPlaying && PodcastAutomation.endsChapter(sleepChapterStarts, before, pos)) sleepNow()
+    }
+
+    private fun sleepNow() {
+        cancelSleepAtChapterEnd()
+        host.sleepAtEnd = false
+        host.player.pause()
+        PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+    }
+
     private var outroTrackUri: String? = null
     private var outroLastMs = 0L
 
@@ -70,10 +107,8 @@ internal class EpisodePlayback(private val host: Host) {
         PlaybackEngineBridge.postUserMessage("Pominięto końcówkę odcinka")
         finishedPodcastDownloads += track.uriString
         host.app.applicationScope.launch { host.app.preferencesRepository.finishPodcastEpisode(track.uriString) }
-        if (host.sleepAtEnd || !host.player.hasNextMediaItem()) {
-            host.sleepAtEnd = false
-            host.player.pause()
-            PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+        if (host.sleepAtEnd || sleepChapterUri != null || !host.player.hasNextMediaItem()) {
+            sleepNow()
         } else {
             host.player.seekToNextMediaItem()
             applyPodcastSpeedIfNeeded()
@@ -81,14 +116,16 @@ internal class EpisodePlayback(private val host: Host) {
         }
     }
 
-    /** Per-podcast speed for the episode now playing (music keeps 1.0x). */
+    /** Per-podcast speed and silence skipping for the episode now playing (music keeps 1.0x). */
     fun applyPodcastSpeedIfNeeded() {
         if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
         val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
-        val podcastSpeed = if (PodcastCodec.isPodcastTrack(track) && track != null) {
-            host.extras.prefsFor(track.folderUriString.removePrefix(PodcastCodec.FOLDER_PREFIX)).speed
-        } else 1.0f
+        val prefs = PodcastCodec.feedUrlOf(track)?.let { host.extras.prefsFor(it) }
+        val podcastSpeed = prefs?.speed ?: 1.0f
         val youTube = isYouTubeTrack(track)
+        // A YouTube stream has to stay in step with its page, so nothing may be cut out of it.
+        val skipSilence = prefs?.skipSilence == true && !youTube && PodcastCodec.isEpisode(track)
+        if (host.player.skipSilenceEnabled != skipSilence) host.player.skipSilenceEnabled = skipSilence
         // YouTube's own player speeds up (keeping the voice's pitch); ExoPlayer stays at 1x then.
         val playerSpeed = if (youTube) 1.0f else podcastSpeed
         if (host.player.playbackParameters.speed != playerSpeed) {
@@ -110,10 +147,14 @@ internal class EpisodePlayback(private val host: Host) {
                 host.player.setMediaItems(items, index, streamMs)
                 host.player.prepare()
                 host.player.playWhenReady = playing
+            } else if (host.player.mediaItemCount > 0) {
+                // waiting, not opened yet: only the place to start from moves
+                host.player.seekTo((mediaMs / podcastSpeed).toLong())
             }
         }
-        if (PlaybackEngineBridge.snapshot.value.playbackSpeed != podcastSpeed) {
-            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = podcastSpeed) }
+        val snap = PlaybackEngineBridge.snapshot.value
+        if (snap.playbackSpeed != podcastSpeed || snap.skipSilence != skipSilence) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(playbackSpeed = podcastSpeed, skipSilence = skipSilence) }
         }
     }
 
@@ -126,7 +167,7 @@ internal class EpisodePlayback(private val host: Host) {
 
     fun skipSponsorSegmentIfNeeded() {
         val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
-        if (!isYouTubeTrack(track) || track == null || !host.extras.sponsorBlock) return
+        if (!isYouTubeTrack(track) || track == null || !host.extras.sponsorBlock || !host.player.playWhenReady) return
         val videoId = YouTubeChannels.videoIdOf(track.uriString) ?: return
         val categories = host.extras.sponsorBlockCategories.toSet()
         if (videoId != sponsorVideoId || categories != sponsorCategoriesKey) {
@@ -155,6 +196,11 @@ internal class EpisodePlayback(private val host: Host) {
         if (sponsorSegments.isEmpty() || !host.player.isPlaying) return
         val mediaMs = currentMediaPositionMs(track)
         val segment = SponsorBlock.segmentAt(sponsorSegments, mediaMs) ?: return
+        if (sleepChapterUri == track.uriString && sleepChapterStarts.any { it in (mediaMs + 1)..segment.endMs }) {
+            // only the advert was left of the chapter the sleep timer waits for
+            sleepNow()
+            return
+        }
         // once per fragment: going back into it on purpose plays it
         if (!sponsorSkipped.add(segment.startMs to segment.endMs)) return
         softSeek { seekToMediaMs(track, segment.endMs) }

@@ -136,6 +136,21 @@
                 android:value="false" />
         </service>
 
+        <!-- Quick Settings tile: "Słuchaj dalej" (podcasts) -->
+        <service
+            android:name=".widget.ListenNextTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_podcast_tile"
+            android:label="@string/listen_next_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+        </service>
+
         <!-- Quick Settings tile: Salon mode correction on / off -->
         <service
             android:name=".widget.SalonTileService"

@@ -34,6 +34,7 @@ class PodcastPlayerTest {
     private val seeks = mutableListOf<Long>()
     private val speeds = mutableListOf<Float>()
     private val notes = mutableListOf<String>()
+    private val sleepChapters = mutableListOf<List<Long>>()
     private var skips = 0
 
     @Test
@@ -58,6 +59,7 @@ class PodcastPlayerTest {
                         ),
                         onOpenPodcast = {},
                         onSetPodcastSpeed = { speeds += it },
+                        onSleepAtEpisodeChapterEnd = { sleepChapters += it },
                         episodeBookmarks = listOf(
                             EpisodeBookmark("ytaudio://LfKEECWV0-A", "f", "Historia Realna", "Bankructwo", positionMs = 1_500_000L, note = "ważne", createdAtMs = 1L)
                         ),
@@ -88,6 +90,14 @@ class PodcastPlayerTest {
         compose.onNodeWithText("2/3 · Gospodarka").assertIsDisplayed()
         compose.onNodeWithContentDescription("Następny rozdział", useUnmergedTree = true).performClick()
         assertEquals(listOf(1_200_000L), seeks)
+
+        // the sleep timer can wait for the end of this chapter
+        compose.onNodeWithContentDescription("Wyłącznik czasowy", useUnmergedTree = true).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Koniec rozdziału")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Koniec odcinka").assertIsDisplayed()
+        compose.onNodeWithText("Koniec rozdziału").performClick()
+        assertEquals(listOf(listOf(0L, 840_000L, 1_800_000L)), sleepChapters)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Koniec odcinka")).fetchSemanticsNodes().isEmpty() }
 
         // bookmarks: save this moment, go to a saved one (25 min of video = 16:40 of playing)
         compose.onNodeWithText("Zakł. (1)").assertIsDisplayed().performClick()

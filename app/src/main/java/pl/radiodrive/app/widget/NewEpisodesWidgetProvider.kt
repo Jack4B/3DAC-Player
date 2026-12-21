@@ -17,6 +17,7 @@ import pl.radiodrive.app.LaunchActions
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.audio.RadioMediaService
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastInbox
@@ -26,7 +27,8 @@ import pl.radiodrive.app.util.quietly
 /**
  * "Nowe odcinki" home-screen widget: the three newest episodes of the inbox with their covers.
  * Tapping one opens the app and plays it (a widget may start an activity, not a media service);
- * the header opens the inbox. It reads the same saved feeds and settings as the Podcasts tab.
+ * the header opens the inbox. "Słuchaj dalej" starts, pauses and resumes the podcasts without the
+ * app: a tap on a widget is one of the few moments Android lets a closed player start. It reads the same saved feeds and settings as the Podcasts tab.
  */
 class NewEpisodesWidgetProvider : AppWidgetProvider() {
 
@@ -138,6 +140,7 @@ class NewEpisodesWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.new_ep_empty, if (rows.isEmpty()) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.new_ep_header, launch(context, LaunchActions.OPEN_NEW_EPISODES, 100, null))
             views.setOnClickPendingIntent(R.id.new_ep_empty, launch(context, LaunchActions.OPEN_NEW_EPISODES, 100, null))
+            views.setOnClickPendingIntent(R.id.new_ep_listen_next, listenNext(context))
             for (i in 0 until ROWS) {
                 val row = rows.getOrNull(i)
                 if (row == null) {
@@ -155,6 +158,13 @@ class NewEpisodesWidgetProvider : AppWidgetProvider() {
             }
             quietly { manager.updateAppWidget(ids, views) }
         }
+
+        private fun listenNext(context: Context): PendingIntent = PendingIntent.getForegroundService(
+            context,
+            110,
+            Intent(context, RadioMediaService::class.java).setAction(RadioMediaService.ACTION_LISTEN_NEXT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         private fun launch(context: Context, action: String, requestCode: Int, row: Row?): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)

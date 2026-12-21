@@ -49,6 +49,21 @@ class ListenNextTest {
     }
 
     @Test
+    fun afterRestartTheLastEpisodeWaits() {
+        fun q(id: String) = QueuedEpisode(a, ep(id, 1.0))
+        val next = listOf(q("a1"), q("a2"), q("a3"))
+        val old = played(a, "old", 40 * day)
+        fun after(id: String, progress: Map<String, Long> = emptyMap()) = ids(ListenNext.afterRestart(url(id), next, listOf(old), progress))
+        assertEquals(listOf("a2", "a1", "a3"), after("a2"))
+        // finished: on with the rest
+        assertEquals(listOf("a1", "a2", "a3"), after("a2", mapOf(url("a2") to PodcastCodec.FINISHED)))
+        // too old for "Słuchaj dalej", but it was the last thing played
+        val fromHistory = ListenNext.afterRestart(url("old"), next, listOf(old), emptyMap())
+        assertEquals(listOf(url("old"), url("a1"), url("a2"), url("a3")), fromHistory.map { it.audioUrl })
+        assertEquals(listOf("a1", "a2", "a3"), after("unknown"))
+    }
+
+    @Test
     fun givenUpEpisodesDoNotComeBack() {
         val recent = listOf(played(a, "a1", 15 * day)) + (1..5).map { played(sub("z"), "z$it", it * hour) }
         val progress = recent.associate { it.trackUri to it.positionMs }
