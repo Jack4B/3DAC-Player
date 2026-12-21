@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Air
@@ -117,6 +118,7 @@ enum class SettingsSection(val titlePl: String) {
     RADIO("Radio i blokada reklam"),
     SALON("Tryb Salon (praca przy suszarce)"),
     HEARING("Test słuchu i korekcja"),
+    PODCASTS("Podcasty i YouTube"),
     LIBRARY("Biblioteka, okładki i pamięć"),
     CAR_BATTERY("Samochód, OEM i Shizuku"),
     UPDATES("Aktualizacja aplikacji (GitHub)")
@@ -213,6 +215,7 @@ fun SettingsScreen(
     onInspectShizukuAudio: () -> Unit = {},
     salonActions: SalonActions? = null,
     hearingActions: HearingActions? = null,
+    podcastActions: PodcastActions? = null,
     initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
@@ -350,6 +353,16 @@ fun SettingsScreen(
                                     subtitle = hearingHubSubtitle(state, extras.hearing),
                                     accentColor = Color(0xFFEC4899),
                                     onClick = { activeSection = SettingsSection.HEARING }
+                                )
+                            }
+
+                            if (podcastActions != null) {
+                                SettingsHubCategoryCard(
+                                    icon = Icons.Rounded.Podcasts,
+                                    title = SettingsSection.PODCASTS.titlePl,
+                                    subtitle = podcastHubSubtitle(extras),
+                                    accentColor = Color(0xFFF97316),
+                                    onClick = { activeSection = SettingsSection.PODCASTS }
                                 )
                             }
 
@@ -1273,6 +1286,10 @@ fun SettingsScreen(
 
                         SettingsSection.HEARING -> {
                             if (hearingActions != null) HearingSettingsSection(state, extras.hearing, hearingActions)
+                        }
+
+                        SettingsSection.PODCASTS -> {
+                            if (podcastActions != null) PodcastSettingsSection(extras, podcastActions)
                         }
 
                         SettingsSection.UPDATES -> {

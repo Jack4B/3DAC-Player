@@ -395,6 +395,27 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         localPlayer.addListener(localPlayerListener)
+        localPlayer.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            private var lastLogMs = 0L
+            private var count = 0
+
+            override fun onAudioUnderrun(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                bufferSize: Int,
+                bufferSizeMs: Long,
+                elapsedSinceLastFeedMs: Long
+            ) {
+                // The sound card ran dry (heard as a crackle): note it for "Zgłoś problem".
+                count++
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastLogMs < 10_000L) return
+                lastLogMs = now
+                val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+                val what = if (isYouTubeTrack(track)) "YouTube" else "lokalne"
+                pl.radiodrive.app.util.AppLog.w("Player", "przerwa w wyjściu audio ($what): $count×, bufor $bufferSizeMs ms, ${elapsedSinceLastFeedMs} ms bez danych")
+                count = 0
+            }
+        })
 
         adFallbackPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, false)
@@ -462,7 +483,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         audiophileProcessor.dspCore.onSpectrumFrame = { bands ->
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
-                PlaybackEngineBridge.updateLiveSpectrum(bands)
+                spectrumPacer.offer(bands)
             }
         }
         audiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
@@ -472,7 +493,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         radioAudiophileProcessor.dspCore.onSpectrumFrame = { bands ->
             if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
-                PlaybackEngineBridge.updateLiveSpectrum(bands)
+                spectrumPacer.offer(bands)
             }
         }
         radioAudiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
@@ -715,7 +736,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             localPlayer.stop()
             localPlayer.clearMediaItems()
             clearAbLoop()
-            PlaybackEngineBridge.clearLiveSpectrum()
+            clearSpectrum()
             PlaybackEngineBridge.clearMasteringTelemetry()
             if (activeTrackDeleted) {
                 currentOfflineQueue = emptyList()
@@ -1394,6 +1415,16 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    /** Cover bars: frames measured in bursts are shown at the pace of the sound. */
+    private val spectrumPacer by lazy {
+        SpectrumPacer({ r, delay -> mainHandler.postDelayed(r, delay) }, { PlaybackEngineBridge.updateLiveSpectrum(it) })
+    }
+
+    private fun clearSpectrum() {
+        spectrumPacer.clear()
+        PlaybackEngineBridge.clearLiveSpectrum()
+    }
+
     // ---------- SponsorBlock: skipping marked sponsor reads etc. in YouTube episodes ----------
 
     private var sponsorVideoId: String? = null
@@ -1856,7 +1887,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             updateWifiLock(isPlaying && isNetworkLocal)
             if (!isPlaying) {
                 if (src == PlaybackSource.OFFLINE) savePodcastProgressIfDue(force = true)
-                PlaybackEngineBridge.clearLiveSpectrum()
+                clearSpectrum()
                 if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
                 persistLastSessionSnapshot(force = true)
             }
@@ -2079,7 +2110,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         hasUserInitiatedPlayback = true
         trueCrossfade.cancel()
         clearAbLoop()
-        PlaybackEngineBridge.clearLiveSpectrum()
+        clearSpectrum()
         usingBackupUrl = false
         playStationUrl(station, station.streamUrl)
         applyEffectiveDspForActiveSource()
@@ -3557,7 +3588,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         audiophileProcessor.dspCore.onMasteringTelemetry = null
         radioAudiophileProcessor.dspCore.onSpectrumFrame = null
         radioAudiophileProcessor.dspCore.onMasteringTelemetry = null
-        PlaybackEngineBridge.clearLiveSpectrum()
+        clearSpectrum()
         PlaybackEngineBridge.clearMasteringTelemetry()
         if (isGpsListening) {
             quietly { locationManager?.removeUpdates(gpsSpeedListener) }

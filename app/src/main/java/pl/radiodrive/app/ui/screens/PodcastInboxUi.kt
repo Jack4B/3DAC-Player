@@ -189,7 +189,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     }
 
     if (!browse.inboxInProgress) {
-        item(key = "inbox_settings") { AutoHideSettings(model.extras.podcastAutoHideDays, actions.setAutoHideDays) }
+        item(key = "inbox_settings") { InboxHint(model.extras.podcastAutoHideDays, actions.openSettings) }
     }
 }
 
@@ -401,19 +401,17 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
     }
 }
 
+/** Gesture tip; how long episodes stay is set in Settings → Podcasty i YouTube. */
 @Composable
-private fun AutoHideSettings(days: Int, onChange: (Int) -> Unit) {
-    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Chowaj nowe odcinki starsze niż", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PodcastInbox.AUTO_HIDE_CHOICES.forEach { d ->
-                FilterChip(selected = days == d, onClick = { onChange(d) }, label = { Text(if (d == 0) "Nigdy" else "$d dni") })
-            }
-        }
+private fun InboxHint(days: Int, onOpenSettings: () -> Unit) {
+    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             "Przesuń odcinek w prawo – wysłuchany, w lewo – do „Do posłuchania”. Przytrzymaj, by pominąć lub pobrać.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        TextButton(onClick = onOpenSettings, contentPadding = PaddingValues(0.dp)) {
+            Text(if (days > 0) "Starsze niż $days dni chowają się same · Zmień" else "Odcinki nie chowają się same · Zmień")
+        }
     }
 }

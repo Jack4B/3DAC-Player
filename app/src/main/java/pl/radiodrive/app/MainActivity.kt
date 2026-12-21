@@ -214,6 +214,21 @@ class MainActivity : ComponentActivity() {
                 settingsInitialSection = null
                 showSettingsScreen = true
             }
+            val openPodcastSettings: () -> Unit = {
+                settingsInitialSection = pl.radiodrive.app.ui.screens.SettingsSection.PODCASTS
+                showSettingsScreen = true
+            }
+            val settingsPodcastActions = remember(viewModel) {
+                pl.radiodrive.app.ui.screens.PodcastActions(
+                    search = {}, addByUrl = {}, open = {}, closeFeed = {}, subscribe = {}, unsubscribe = {},
+                    play = { _, _ -> }, markPlayed = { _, _ -> },
+                    setNotify = viewModel::setPodcastNotify,
+                    setAutoDownload = viewModel::setPodcastAutoDownload,
+                    setAutoHideDays = viewModel::setPodcastAutoHideDays,
+                    setDigest = viewModel::setPodcastDigest,
+                    setSponsorBlock = viewModel::setSponsorBlock
+                )
+            }
             val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
                 selectedAudiobookDetailId = null
                 albumDetailStack = listOf(group)
@@ -773,7 +788,8 @@ class MainActivity : ComponentActivity() {
                             setAutoHideDays = viewModel::setPodcastAutoHideDays,
                             setDigest = viewModel::setPodcastDigest,
                             setSponsorBlock = viewModel::setSponsorBlock,
-                            playSet = viewModel::playPodcastSet
+                            playSet = viewModel::playPodcastSet,
+                            openSettings = openPodcastSettings
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
@@ -1202,6 +1218,7 @@ class MainActivity : ComponentActivity() {
                             onInspectShizukuAudio = viewModel::inspectAudioOutputWithShizuku,
                             salonActions = salonActions,
                             hearingActions = hearingActions,
+                            podcastActions = settingsPodcastActions,
                             initialSection = settingsInitialSection
                         )
                     }

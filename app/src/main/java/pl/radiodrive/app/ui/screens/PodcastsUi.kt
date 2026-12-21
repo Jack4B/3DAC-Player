@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -175,6 +176,8 @@ class PodcastActions(
     val setAutoHideDays: (Int) -> Unit = {},
     val setDigest: (Boolean) -> Unit = {},
     val setSponsorBlock: (Boolean, List<String>) -> Unit = { _, _ -> },
+    /** Settings → "Podcasty i YouTube" (notifications, downloads, SponsorBlock, inbox). */
+    val openSettings: () -> Unit = {},
     /** Several episodes (e.g. a "Dojazd" set) as one queue. */
     val playSet: (List<FeedEpisode>, String) -> Unit = { _, _ -> }
 )
@@ -363,7 +366,14 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         }
     }
     catalogItems(model)
-    item(key = "pod_auto") { AutomationCard(model.extras, actions) }
+    // Notifications, downloads, SponsorBlock and the inbox live in Settings → Podcasty i YouTube.
+    item(key = "pod_settings") {
+        TextButton(onClick = actions.openSettings, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Ustawienia podcastów")
+        }
+    }
 }
 
 @Composable
@@ -922,10 +932,85 @@ internal fun QueueRow(
     }
 }
 
+/** One line for the Settings hub card. */
+internal fun podcastHubSubtitle(extras: ExtrasSettings): String = buildList {
+    add(if (!extras.podcastNotify) "Bez powiadomień" else if (extras.podcastDigest) "Podsumowanie dzienne" else "Powiadomienia")
+    if (extras.podcastAutoDownload) add("Wi‑Fi: ${extras.podcastAutoDownloadCount} najnowsze")
+    add(if (extras.sponsorBlock) "SponsorBlock" else "SponsorBlock wył.")
+}.joinToString(" · ")
+
+/** Settings → "Podcasty i YouTube". Per-podcast speed and intro skipping stay on the podcast's page. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AutomationCard(extras, actions)
+        SponsorBlockCard(extras, actions)
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Nowe odcinki", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Odcinek zostaje w „Nowe”, dopóki go nie wysłuchasz, nie pominiesz albo nie dodasz do kolejki. Starsze mogą znikać same.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("Chowaj nowe odcinki starsze niż", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pl.radiodrive.app.data.PodcastInbox.AUTO_HIDE_CHOICES.forEach { d ->
+                        FilterChip(
+                            selected = extras.podcastAutoHideDays == d,
+                            onClick = { actions.setAutoHideDays(d) },
+                            label = { Text(if (d == 0) "Nigdy" else "$d dni") }
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            "Prędkość i pomijanie intro ustawiasz osobno dla każdego podcastu, na jego stronie.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SponsorBlockCard(extras: ExtrasSettings, actions: PodcastActions) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("YouTube: SponsorBlock", style = MaterialTheme.typography.titleMedium)
+            SwitchRow(
+                title = "Pomijaj wstawki w filmach YouTube",
+                subtitle = "Fragmenty zaznaczone przez społeczność SponsorBlock, np. reklamy sponsorów. Nie każdy film je ma. Do serwisu trafia tylko 4-znakowy skrót identyfikatora filmu.",
+                checked = extras.sponsorBlock,
+                onChange = { actions.setSponsorBlock(it, extras.sponsorBlockCategories) }
+            )
+            if (extras.sponsorBlock) {
+                Text("Co pomijać", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pl.radiodrive.app.data.SponsorBlock.Category.entries.forEach { c ->
+                        val on = c.key in extras.sponsorBlockCategories
+                        FilterChip(
+                            selected = on,
+                            onClick = {
+                                val next = if (on) extras.sponsorBlockCategories - c.key else extras.sponsorBlockCategories + c.key
+                                actions.setSponsorBlock(next.isNotEmpty(), next)
+                            },
+                            label = { Text(c.label) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Automatycznie", style = MaterialTheme.typography.titleMedium)
             SwitchRow(
@@ -948,27 +1033,6 @@ internal fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
                 checked = extras.podcastAutoDownload,
                 onChange = { actions.setAutoDownload(it, extras.podcastAutoDownloadCount) }
             )
-            SwitchRow(
-                title = "Pomijaj wstawki w filmach YouTube",
-                subtitle = "Fragmenty zaznaczone przez społeczność SponsorBlock, np. reklamy sponsorów. Nie każdy film je ma.",
-                checked = extras.sponsorBlock,
-                onChange = { actions.setSponsorBlock(it, extras.sponsorBlockCategories) }
-            )
-            if (extras.sponsorBlock) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pl.radiodrive.app.data.SponsorBlock.Category.entries.forEach { c ->
-                        val on = c.key in extras.sponsorBlockCategories
-                        FilterChip(
-                            selected = on,
-                            onClick = {
-                                val next = if (on) extras.sponsorBlockCategories - c.key else extras.sponsorBlockCategories + c.key
-                                actions.setSponsorBlock(next.isNotEmpty(), next)
-                            },
-                            label = { Text(c.label) }
-                        )
-                    }
-                }
-            }
             if (extras.podcastAutoDownload) {
                 Text("Ile najnowszych odcinków trzymać", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

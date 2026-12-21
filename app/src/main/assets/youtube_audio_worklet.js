@@ -15,6 +15,10 @@ class Dac3Tap extends AudioWorkletProcessor {
     this.buf = new Int16Array(this.frames * 2);
     this.n = 0;
     this.peak = 0;
+    // Diagnostics: short runs of exact silence inside sound are gaps (the decoder fell behind).
+    this.zeroRun = 0;
+    this.prevAmp = 0;
+    this.gaps = 0;
     this.port.onmessage = (e) => {
       if (e.data instanceof ArrayBuffer && e.data.byteLength === this.frames * 4 && this.pool.length < 8) {
         this.pool.push(new Int16Array(e.data));
@@ -34,12 +38,20 @@ class Dac3Tap extends AudioWorkletProcessor {
       const ar = r < 0 ? -r : r;
       if (al > this.peak) this.peak = al;
       if (ar > this.peak) this.peak = ar;
+      if (l === 0 && r === 0) {
+        this.zeroRun++;
+      } else {
+        if (this.zeroRun >= 48 && this.zeroRun <= 2400 && this.prevAmp > 0.003) this.gaps++;
+        this.zeroRun = 0;
+        this.prevAmp = al > ar ? al : ar;
+      }
       l = l > 1 ? 1 : (l < -1 ? -1 : l);
       r = r > 1 ? 1 : (r < -1 ? -1 : r);
       this.buf[2 * this.n] = l < 0 ? l * 32768 : l * 32767;
       this.buf[2 * this.n + 1] = r < 0 ? r * 32768 : r * 32767;
       if (++this.n === this.frames) {
-        this.port.postMessage({ b: this.buf.buffer, p: this.peak }, [this.buf.buffer]);
+        this.port.postMessage({ b: this.buf.buffer, p: this.peak, g: this.gaps }, [this.buf.buffer]);
+        this.gaps = 0;
         this.buf = this.pool.length ? this.pool.pop() : new Int16Array(this.frames * 2);
         this.n = 0;
         this.peak = 0;

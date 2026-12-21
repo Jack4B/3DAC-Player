@@ -45,9 +45,12 @@
 
   // Chunks to the app. Silence while the player is paused or stalled is dropped, so ExoPlayer
   // only receives the programme itself.
-  function forward(buffer, peak) {
+  var gapCount = 0;         // diagnostics: gaps in the sound since the last report
+  var gapTicks = 0;
+  function forward(buffer, peak, gaps) {
     var v = video;
     var playing = v && !v.paused && v.readyState >= 3;
+    if (playing && gaps) gapCount += gaps;
     if (playing || peak >= 1e-5) {
       if (peak > 1e-5) heard = true;
       try {
@@ -79,7 +82,7 @@
         out[2 * i] = l < 0 ? l * 32768 : l * 32767;
         out[2 * i + 1] = r < 0 ? r * 32768 : r * 32767;
       }
-      forward(out.buffer, peak);
+      forward(out.buffer, peak, 0);
     };
     proc.connect(c.destination);
     return proc;
@@ -120,7 +123,7 @@
             channelCount: 2, channelCountMode: 'explicit'
           });
           workletPort = node.port;
-          node.port.onmessage = function (e) { forward(e.data.b, e.data.p); };
+          node.port.onmessage = function (e) { forward(e.data.b, e.data.p, e.data.g); };
           node.connect(c.destination);
           useSink(c, node, 'worklet');
         }).catch(function (err) {
@@ -208,6 +211,11 @@
       if (playedWhileSilent > 6) { playedWhileSilent = -1e9; send({ k: 'silent', t: t }); }
     }
     lastT = t;
+    if (++gapTicks >= 40) { // every 10 s: how often the page's own sound broke up
+      gapTicks = 0;
+      if (gapCount > 0) send({ k: 'log', m: 'przerwy w dźwięku strony: ' + gapCount + ' w 10 s' });
+      gapCount = 0;
+    }
     var err = errorText();
     if (err && !errSent) { errSent = true; send({ k: 'err', m: err }); }
   }, 250);

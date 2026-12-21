@@ -302,6 +302,9 @@ object YouTubeAudioEngine {
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.mediaPlaybackRequiresUserGesture = false
+        // The view is never on screen: keep its renderer at full priority anyway, or with the
+        // screen off the system slows the decoder and the sound gets gaps (heard as crackles).
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         // An off-screen view still needs a size for the player to lay itself out. YouTube picks the
         // picture quality from the player size: the smallest one keeps the unseen video at 144p,
         // so mobile data goes on the sound (which keeps its full quality).
