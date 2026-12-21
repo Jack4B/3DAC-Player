@@ -81,6 +81,27 @@ object YouTubeAudioEngine {
     private var needFadeIn = true
     @Volatile private var readyLatch = CountDownLatch(1)
     private val pipe = PcmPipe(PIPE_BYTES)
+    // what the page reported last, for the "buforowanie" note in the diagnostics log
+    @Volatile private var pagePaused = false
+    @Volatile private var pageAd = false
+    @Volatile private var pageWaiting = false
+
+    /** One line for the log: how much sound is waiting in the pipe and what the page is doing. */
+    fun describeState(): String {
+        val bps = WavHeader.bytesPerSecond(sampleRate, CHANNELS).toDouble()
+        val pipeSec = if (bps > 0) pipe.available() / bps else 0.0
+        val page = when {
+            error != null -> "błąd: $error"
+            directMode -> "tryb bez przechwytywania"
+            pageAd -> "reklama YouTube"
+            pageWaiting -> "YouTube czeka na dane z sieci"
+            backpressurePaused -> "wstrzymana, bufor pełny"
+            pagePaused -> "pauza"
+            else -> "gra"
+        }
+        return "w kolejce %.1f s, strona: %s".format(java.util.Locale.ROOT, pipeSec, page)
+    }
+
     /** Player position -> video time (the page runs ahead of what is heard; ads add stream time). */
     private val clock = StreamClock()
     private val teardown = Runnable { stopNow() }
@@ -432,7 +453,10 @@ object YouTubeAudioEngine {
                 }
                 if (speed != 1f) send("rate:$speed")
             }
-            "st" -> onState(o.optDouble("t", 0.0), o.optBoolean("p"), o.optBoolean("ad"), o.optBoolean("e"))
+            "st" -> {
+                pageWaiting = o.optBoolean("w")
+                onState(o.optDouble("t", 0.0), o.optBoolean("p"), o.optBoolean("ad"), o.optBoolean("e"))
+            }
             "silent" -> {
                 // The tap hears nothing (protected media): let the page play it itself.
                 pl.radiodrive.app.util.AppLog.w(TAG, "$videoId: przechwytywanie ciche, gra strona bezpośrednio (bez DSP)")
@@ -455,6 +479,8 @@ object YouTubeAudioEngine {
     }
 
     private fun onState(t: Double, paused: Boolean, ad: Boolean, ended: Boolean) {
+        pagePaused = paused
+        pageAd = ad
         if (!ad) mediaTimeSec = t
         if (seekTargetSec >= 0 && (kotlin.math.abs(t - seekTargetSec) < 1.5 || SystemClock.elapsedRealtime() - seekSentAt > 3_000)) {
             seekTargetSec = -1.0

@@ -49,7 +49,7 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
         val frame = (YouTubeAudioEngine.CHANNELS * 2).toLong()
         // Wall-clock slack past the scaled duration so YouTube ads (which play at 1x) never cut off the ending.
         val rawDataBytes = if (info.isLive) WavHeader.MAX_DATA_BYTES
-        else ((info.durationSec / speed + STREAM_SLACK_WALL_SEC) * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
+        else (streamSecondsFor(info.durationSec, speed) * bps).toLong().coerceAtMost(WavHeader.MAX_DATA_BYTES)
         val dataBytes = rawDataBytes / frame * frame
         val total = WavHeader.SIZE + dataBytes
         header = if (dataSpec.position < WavHeader.SIZE) {
@@ -103,8 +103,22 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
     }
 
     companion object {
-        /** Wall-clock headroom (seconds) added to WAV container so 1x YouTube ads never truncate the episode. */
-        const val STREAM_SLACK_WALL_SEC = 60.0
+        /**
+         * Adverts play inside the stream (at 1x), so it must be longer than the video: a long
+         * episode can carry several breaks. The stream really ends when the video does.
+         */
+        private const val SLACK_FIXED_SEC = 120.0
+        private const val SLACK_SHARE = 0.15
+
+        /** Declared stream length (s) for a video of [videoSec] played at [speed]. */
+        fun streamSecondsFor(videoSec: Double, speed: Double): Double {
+            val played = videoSec / speed.coerceAtLeast(0.1)
+            return played * (1 + SLACK_SHARE) + SLACK_FIXED_SEC
+        }
+
+        /** The video length (s) behind a declared stream of [streamSec]: the inverse of [streamSecondsFor]. */
+        fun videoSecondsFor(streamSec: Double, speed: Double): Double =
+            ((streamSec - SLACK_FIXED_SEC) / (1 + SLACK_SHARE)).coerceAtLeast(0.0) * speed
     }
 
     class Factory : DataSource.Factory {

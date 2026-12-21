@@ -45,6 +45,7 @@
 
   // Chunks to the app. Silence while the player is paused or stalled is dropped, so ExoPlayer
   // only receives the programme itself.
+  var lastAd = false;
   var gapCount = 0;         // diagnostics: gaps in the sound since the last report
   var gapTicks = 0;
   function forward(buffer, peak, gaps) {
@@ -204,7 +205,8 @@
       send({ k: 'ready', dur: isFinite(d) ? d : -1, rate: ctx ? ctx.sampleRate : 0, title: document.title });
     }
     var t = video.currentTime;
-    send({ k: 'st', t: t, p: video.paused, ad: ad, e: video.ended && !ad });
+    send({ k: 'st', t: t, p: video.paused, ad: ad, e: video.ended && !ad, w: !video.paused && video.readyState < 3 });
+    if (ad !== lastAd) { lastAd = ad; send({ k: 'log', m: ad ? 'reklama YouTube: start' : 'reklama YouTube: koniec' }); }
     // Fallback: the tap stays silent while the video clearly plays (e.g. protected media).
     if (TAP && !heard && !video.paused && !ad && lastT >= 0 && t > lastT && t - lastT < 2) {
       playedWhileSilent += t - lastT;

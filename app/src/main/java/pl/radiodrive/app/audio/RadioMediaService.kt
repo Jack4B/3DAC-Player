@@ -365,10 +365,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
-        val hiResLocalLoadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(20_000, 60_000, 2_000, 3_000)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
+        // Files start at once; YouTube episodes get their own start / after-stall thresholds.
+        val hiResLocalLoadControl = pl.radiodrive.app.audio.youtube.YouTubeAwareLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(20_000, 60_000, 1_000, 2_500)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build(),
+            youTubeActive = { youTubeBuffering }
+        )
 
         val radioLoadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 45_000, 1_500, 3_500)
@@ -1493,6 +1497,39 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }, steps * SOFT_SEEK_STEP_MS + 5L)
     }
 
+    /** Read by the load control on the playback thread: the current item is a YouTube stream. */
+    @Volatile
+    private var youTubeBuffering = false
+
+    private var stallStartedMs = 0L
+    private var wasReady = false
+
+    /**
+     * "Zgłoś problem": when a YouTube episode stops to buffer while playing, notes where, what the
+     * page was doing and how long it took, so stalls can be told apart (advert, network, page).
+     */
+    private fun noteYouTubeStall(state: Int) {
+        val track = currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+        youTubeBuffering = isYouTubeTrack(track)
+        if (!youTubeBuffering || track == null) { wasReady = false; return }
+        val id = pl.radiodrive.app.data.YouTubeChannels.videoIdOf(track.uriString) ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        when (state) {
+            Player.STATE_BUFFERING -> if (wasReady && localPlayer.playWhenReady) {
+                stallStartedMs = now
+                val at = pl.radiodrive.app.util.TimeFormatters.formatTimestamp(currentMediaPositionMs(track))
+                pl.radiodrive.app.util.AppLog.w("YouTubeAudio", "$id: buforowanie w $at (${pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.describeState()})")
+            }
+            Player.STATE_READY -> {
+                if (stallStartedMs > 0L) {
+                    pl.radiodrive.app.util.AppLog.i("YouTubeAudio", "$id: gra dalej po ${(now - stallStartedMs) / 100 / 10.0} s")
+                    stallStartedMs = 0L
+                }
+            }
+        }
+        wasReady = state == Player.STATE_READY
+    }
+
     private fun isYouTubeTrack(track: OfflineTrack?): Boolean =
         track != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(track.uriString)
 
@@ -1522,9 +1559,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (id != null) {
                 pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.loadedDurationMs(id)?.let { return it }
             }
-            val slackMs = (pl.radiodrive.app.audio.youtube.YouTubeAudioDataSource.STREAM_SLACK_WALL_SEC * 1000.0).toLong()
-            val f = mediaTimeFactor(track)
-            return localPlayer.duration.takeIf { it > slackMs }?.let { ((it - slackMs) * f).toLong() } ?: track.durationMs
+            val f = mediaTimeFactor(track).toDouble()
+            return localPlayer.duration.takeIf { it > 0L }
+                ?.let { (pl.radiodrive.app.audio.youtube.YouTubeAudioDataSource.videoSecondsFor(it / 1000.0, f) * 1000.0).toLong() }
+                ?.takeIf { it > 0L } ?: track.durationMs
         }
         return localPlayer.duration.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
     }
@@ -1922,6 +1960,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
             PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            noteYouTubeStall(playbackState)
             if (playbackState == Player.STATE_READY) {
                 localDsp.attachToSession(localPlayer.audioSessionId)
                 if (src == PlaybackSource.AUDIOBOOK) {
