@@ -59,6 +59,10 @@ data class ExtrasSettings(
     /** Skip community-marked parts (sponsor reads…) of YouTube episodes. */
     val sponsorBlock: Boolean = true,
     val sponsorBlockCategories: List<String> = SponsorBlock.DEFAULT_CATEGORIES.toList(),
+    /** After an episode started anywhere, play on with "Do posłuchania" (not the podcast's older episodes). */
+    val podcastContinueQueue: Boolean = true,
+    /** YouTube Data API key for search (optional; without one the public results page is read). */
+    val youtubeApiKey: String = "",
     /** Signed in to YouTube (Google) for the subscriptions list; the token itself is not stored. */
     val ytConnected: Boolean = false,
     /** Channel ids seen in the last subscriptions check, to point out new ones. */
@@ -113,6 +117,8 @@ data class ExtrasSettings(
         .put("podDigestAt", podcastLastDigestMs)
         .put("sbOn", sponsorBlock)
         .put("sbCats", org.json.JSONArray(sponsorBlockCategories))
+        .put("podContQ", podcastContinueQueue)
+        .put("ytApiKey", youtubeApiKey)
         .put("ytConn", ytConnected)
         .put("ytKnown", org.json.JSONArray(ytKnownChannels))
         .put("ytCheck", ytLastCheckMs)
@@ -175,6 +181,8 @@ data class ExtrasSettings(
                     sponsorBlockCategories = o.optJSONArray("sbCats")
                         ?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { k -> SponsorBlock.Category.entries.any { it.key == k } } }
                         ?: SponsorBlock.DEFAULT_CATEGORIES.toList(),
+                    podcastContinueQueue = o.optBoolean("podContQ", true),
+                    youtubeApiKey = o.optString("ytApiKey"),
                     ytConnected = o.optBoolean("ytConn"),
                     ytKnownChannels = o.optJSONArray("ytKnown")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     ytLastCheckMs = o.optLong("ytCheck"),

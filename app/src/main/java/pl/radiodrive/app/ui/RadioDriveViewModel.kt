@@ -1875,7 +1875,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun clearPodcastSearch() = _podcastBrowse.update { it.copy(searchResults = emptyList(), message = null, youtubeMeta = null, searching = false) }
+    fun clearPodcastSearch() {
+        youTubeSearchJob?.cancel()
+        _podcastBrowse.update { it.copy(searchResults = emptyList(), message = null, youtubeMeta = null, searching = false, ytResults = null, ytSearching = false) }
+    }
 
     fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, loadingFeed = false, youtubeMatchedEpisodeIndex = null) }
 
@@ -2510,6 +2513,48 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { prefs.updateExtras { it.copy(podcastAutoHideDays = days) } }
     }
 
+    fun setPodcastContinueQueue(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastContinueQueue = enabled) } }
+    }
+
+    fun setYouTubeApiKey(key: String) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(youtubeApiKey = key.trim()) } }
+    }
+
+    // ---------- YouTube search (videos and channels) ----------
+
+    private var youTubeSearchJob: kotlinx.coroutines.Job? = null
+
+    fun searchYouTube(query: String) {
+        val q = query.trim()
+        if (q.length < 2) return
+        youTubeSearchJob?.cancel()
+        _podcastBrowse.update { it.copy(ytSearching = true, message = null) }
+        youTubeSearchJob = viewModelScope.launch {
+            val key = extras.value.youtubeApiKey.ifBlank { pl.radiodrive.app.BuildConfig.YOUTUBE_API_KEY }
+            val found = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    pl.radiodrive.app.data.YouTubeSearch.search(q, key) { pl.radiodrive.app.util.AppLog.w("YouTubeSearch", it) }
+                }.getOrNull()
+            }
+            pl.radiodrive.app.util.AppLog.i(
+                "YouTubeSearch",
+                "„$q”: " + if (found == null) "błąd" else "${found.channels.size} kanałów, ${found.videos.size} filmów (${found.source})"
+            )
+            _podcastBrowse.update {
+                it.copy(
+                    ytSearching = false,
+                    ytResults = found?.takeUnless { r -> r.isEmpty },
+                    message = when {
+                        found == null -> "Nie udało się połączyć z YouTube."
+                        found.isEmpty -> "YouTube nic nie znalazł (albo poprosił o potwierdzenie, że nie jesteś robotem – spróbuj za chwilę)."
+                        else -> null
+                    }
+                )
+            }
+        }
+    }
+
     fun setSponsorBlock(enabled: Boolean, categories: List<String>) {
         viewModelScope.launch { prefs.updateExtras { it.copy(sponsorBlock = enabled, sponsorBlockCategories = categories) } }
     }
@@ -2604,7 +2649,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun playPodcastEpisode(feed: pl.radiodrive.app.data.PodcastFeed, index: Int) {
         val ep = feed.episodes.getOrNull(index) ?: return
         if (refuseUpcoming(ep)) return
-        val (tracks, start) = podcastQueueWindow(feed, index)
+        val (tracks, start) = podcastPlayOrder(feed, index)
         playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, null))
     }
 
@@ -2612,8 +2657,25 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun playPodcastEpisodeAt(feed: pl.radiodrive.app.data.PodcastFeed, index: Int, positionMs: Long) {
         val ep = feed.episodes.getOrNull(index) ?: return
         if (refuseUpcoming(ep)) return
-        val (tracks, start) = podcastQueueWindow(feed, index)
+        val (tracks, start) = podcastPlayOrder(feed, index)
         playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, positionMs))
+    }
+
+    /**
+     * What plays after the chosen episode: "Do posłuchania" when that setting is on and the list
+     * has something else in it, otherwise the podcast's own episodes around it.
+     */
+    private fun podcastPlayOrder(feed: pl.radiodrive.app.data.PodcastFeed, index: Int): Pair<List<OfflineTrack>, Int> {
+        val ep = feed.episodes[index]
+        if (extras.value.podcastContinueQueue) {
+            val rest = pl.radiodrive.app.data.PodcastQueue.withoutFinished(extras.value.podcastQueue, podcastProgress.value)
+                .filterNot { it.audioUrl == ep.audioUrl }
+            if (rest.isNotEmpty()) {
+                val first = pl.radiodrive.app.data.PodcastCodec.toTrack(feed.subscription, ep)
+                return (listOf(first) + rest.map { pl.radiodrive.app.data.PodcastCodec.toTrack(it.subscription, it.episode) }) to 0
+            }
+        }
+        return podcastQueueWindow(feed, index)
     }
 
     /** A tap on the "Nowe odcinki" widget: plays that episode from the saved feed. */

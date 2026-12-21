@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -128,7 +130,10 @@ data class PodcastBrowseState(
     /** Grouped by podcast instead of by date. */
     val inboxByPodcast: Boolean = false,
     /** Only this podcast's episodes (feed url), or all. */
-    val inboxFilter: String? = null
+    val inboxFilter: String? = null,
+    /** YouTube search: videos and channels, or null before a search. */
+    val ytResults: pl.radiodrive.app.data.YouTubeSearchResults? = null,
+    val ytSearching: Boolean = false
 )
 
 class PodcastActions(
@@ -178,6 +183,9 @@ class PodcastActions(
     val setSponsorBlock: (Boolean, List<String>) -> Unit = { _, _ -> },
     /** Settings → "Podcasty i YouTube" (notifications, downloads, SponsorBlock, inbox). */
     val openSettings: () -> Unit = {},
+    val searchYouTube: (String) -> Unit = {},
+    val setContinueQueue: (Boolean) -> Unit = {},
+    val setYouTubeApiKey: (String) -> Unit = {},
     /** Several episodes (e.g. a "Dojazd" set) as one queue. */
     val playSet: (List<FeedEpisode>, String) -> Unit = { _, _ -> }
 )
@@ -263,6 +271,8 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             PodcastRow(sub, subscribed, onOpen = { actions.open(sub) }, onToggle = { toggleSubscription(actions, sub, subscribed) })
         }
     }
+
+    browse.ytResults?.let { yt -> youTubeResultItems(model, yt) }
 
     val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
     if (queue.isNotEmpty()) {
@@ -397,6 +407,74 @@ private fun NewYouTubeChannelsBanner(channels: List<YouTubeChannelRow>, onReview
     }
 }
 
+/** YouTube search results: channels (open, then follow like a podcast) and videos (play or queue). */
+private fun LazyListScope.youTubeResultItems(model: PodcastTabModel, yt: pl.radiodrive.app.data.YouTubeSearchResults) {
+    val actions = model.actions
+    val followed = model.subscriptions.map { it.feedUrl }.toSet()
+    val queued = model.extras.podcastQueue.map { it.audioUrl }.toSet()
+    item(key = "yt_res_h") {
+        SectionHeader("Na YouTube", actionLabel = "Wyczyść", onAction = actions.clearSearch)
+    }
+    val channels = yt.channels.take(6)
+    items(channels.size, key = { "ytc_${it}_" + channels[it].channelId }) { i ->
+        val ch = channels[i]
+        val sub = ch.toSubscription()
+        PodcastRow(
+            sub.copy(author = ch.detail.ifBlank { "Kanał YouTube" }),
+            subscribed = sub.feedUrl in followed,
+            onOpen = { actions.open(sub) },
+            onToggle = { if (sub.feedUrl in followed) actions.open(sub) else actions.subscribe(sub) }
+        )
+    }
+    items(yt.videos.size, key = { "ytv_${it}_" + yt.videos[it].videoId }) { i ->
+        val v = yt.videos[i]
+        YouTubeVideoRow(
+            v,
+            queued = pl.radiodrive.app.data.YouTubeChannels.audioUrlFor(v.videoId) in queued,
+            onPlay = { actions.play(v.toFeed(), 0) },
+            onQueue = { v.toFeed().let { f -> actions.toggleQueue(f.subscription, f.episodes[0]) } }
+        )
+    }
+}
+
+@Composable
+private fun YouTubeVideoRow(v: pl.radiodrive.app.data.YouTubeVideoHit, queued: Boolean, onPlay: () -> Unit, onQueue: () -> Unit) {
+    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverArtworkBox(
+                artworkPathOrUrl = v.thumbnailUrl,
+                fallbackLabel = v.title,
+                fallbackIcon = Icons.Rounded.SmartDisplay,
+                cornerRadius = 10.dp,
+                modifier = Modifier.width(96.dp).height(54.dp)
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val detail = buildList {
+                    if (v.channelTitle.isNotBlank()) add(v.channelTitle)
+                    when {
+                        v.live -> add("na żywo")
+                        v.upcoming -> add("wkrótce")
+                        v.durationSec > 0 -> add(pl.radiodrive.app.util.TimeFormatters.formatSeconds(v.durationSec.toInt()))
+                    }
+                    when {
+                        v.published.isNotBlank() -> add(v.published)
+                        v.publishedMs > 0 -> add(SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("pl")).format(Date(v.publishedMs)))
+                    }
+                }.joinToString(" · ")
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onQueue) {
+                Icon(
+                    if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = if (queued) "Usuń z „Do posłuchania”" else "Dodaj do „Do posłuchania”",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
 /** "Popularne kanały YouTube": suggested channels not followed yet, one tap opens the channel. */
 private fun LazyListScope.catalogItems(model: PodcastTabModel) {
     val followed = model.subscriptions.map { it.feedUrl }.toSet()
@@ -462,6 +540,7 @@ private fun toggleSubscription(actions: PodcastActions, sub: PodcastSubscription
 private fun SearchCard(model: PodcastTabModel) {
     val actions = model.actions
     var query by rememberSaveable { mutableStateOf("") }
+    var onYouTube by rememberSaveable { mutableStateOf(false) }
     val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
     val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -469,7 +548,7 @@ private fun SearchCard(model: PodcastTabModel) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it.take(300) },
-                placeholder = { Text("Szukaj podcastu, wklej RSS lub link YouTube") },
+                placeholder = { Text(if (onYouTube) "Szukaj filmów i kanałów na YouTube" else "Szukaj podcastu, wklej RSS lub link YouTube") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -480,17 +559,27 @@ private fun SearchCard(model: PodcastTabModel) {
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !onYouTube, onClick = { onYouTube = false }, label = { Text("Podcasty") })
+                FilterChip(
+                    selected = onYouTube,
+                    onClick = { onYouTube = true },
+                    leadingIcon = { Icon(Icons.Rounded.SmartDisplay, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    label = { Text("YouTube") }
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     isYouTube -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Znajdź z YouTube") }
                     extractedUrl != null -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z RSS") }
+                    onYouTube -> Button(onClick = { actions.searchYouTube(query) }, enabled = query.trim().length >= 2) { Text("Szukaj na YouTube") }
                     else -> Button(onClick = { actions.search(query) }, enabled = query.trim().length >= 2) { Text("Szukaj") }
                 }
                 OutlinedButton(onClick = { actions.browseCategory(0) }) {
                     Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Katalog", modifier = Modifier.padding(start = 6.dp))
                 }
-                if (model.browse.searching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                if (model.browse.searching || model.browse.ytSearching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
             }
             model.browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         }
@@ -966,12 +1055,55 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
                 }
             }
         }
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Odtwarzanie", style = MaterialTheme.typography.titleMedium)
+                SwitchRow(
+                    title = "Po odcinku graj dalej z „Do posłuchania”",
+                    subtitle = "Odcinek włączony z dowolnego miejsca przechodzi potem na Twoją listę. Wyłączone: grają starsze odcinki tego samego podcastu.",
+                    checked = extras.podcastContinueQueue,
+                    onChange = actions.setContinueQueue
+                )
+            }
+        }
+        YouTubeSearchKeyCard(extras.youtubeApiKey, actions.setYouTubeApiKey)
         Text(
             "Prędkość i pomijanie intro ustawiasz osobno dla każdego podcastu, na jego stronie.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
+    }
+}
+
+@Composable
+private fun YouTubeSearchKeyCard(saved: String, onSave: (String) -> Unit) {
+    var key by rememberSaveable(saved) { mutableStateOf(saved) }
+    val builtIn = pl.radiodrive.app.BuildConfig.YOUTUBE_API_KEY.isNotBlank()
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("YouTube: wyszukiwanie", style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    saved.isNotBlank() -> "Szuka przez oficjalne API YouTube (Twój klucz). Gdy dzienny limit się wyczerpie, czyta stronę wyników."
+                    builtIn -> "Szuka przez oficjalne API YouTube (klucz wbudowany). Gdy dzienny limit się wyczerpie, czyta stronę wyników."
+                    else -> "Bez klucza czyta publiczną stronę wyników YouTube. Z kluczem API (Google Cloud → YouTube Data API v3) wyniki są pewniejsze."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it.take(80) },
+                label = { Text("Klucz API YouTube (opcjonalnie)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onSave(key) }, enabled = key.trim() != saved) { Text("Zapisz") }
+                if (saved.isNotBlank()) OutlinedButton(onClick = { key = ""; onSave("") }) { Text("Usuń klucz") }
+            }
+        }
     }
 }
 

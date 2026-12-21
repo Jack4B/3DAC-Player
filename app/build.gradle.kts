@@ -13,10 +13,13 @@ android {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 36
-        versionName = "3.6.3"
+        versionCode = 37
+        versionName = "3.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Optional YouTube Data API key for search (-PyoutubeApiKey=… or gradle.properties); the
+        // app also takes one in Settings, and reads YouTube's results page without any.
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"" + (project.findProperty("youtubeApiKey") as String? ?: "") + "\"")
     }
 
     buildTypes {

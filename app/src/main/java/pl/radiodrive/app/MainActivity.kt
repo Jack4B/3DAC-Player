@@ -226,7 +226,9 @@ class MainActivity : ComponentActivity() {
                     setAutoDownload = viewModel::setPodcastAutoDownload,
                     setAutoHideDays = viewModel::setPodcastAutoHideDays,
                     setDigest = viewModel::setPodcastDigest,
-                    setSponsorBlock = viewModel::setSponsorBlock
+                    setSponsorBlock = viewModel::setSponsorBlock,
+                    setContinueQueue = viewModel::setPodcastContinueQueue,
+                    setYouTubeApiKey = viewModel::setYouTubeApiKey
                 )
             }
             val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
@@ -789,7 +791,8 @@ class MainActivity : ComponentActivity() {
                             setDigest = viewModel::setPodcastDigest,
                             setSponsorBlock = viewModel::setSponsorBlock,
                             playSet = viewModel::playPodcastSet,
-                            openSettings = openPodcastSettings
+                            openSettings = openPodcastSettings,
+                            searchYouTube = viewModel::searchYouTube
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
