@@ -25,7 +25,8 @@ object SponsorBlock {
 
     val DEFAULT_CATEGORIES: Set<String> = setOf(Category.SPONSOR.key, Category.SELF_PROMO.key, Category.INTERACTION.key)
 
-    data class Segment(val startMs: Long, val endMs: Long, val category: String)
+    /** [category] is the first part's; [categories] lists every part of a merged run. */
+    data class Segment(val startMs: Long, val endMs: Long, val category: String, val categories: List<String> = listOf(category))
 
     fun hashPrefix(videoId: String): String =
         MessageDigest.getInstance("SHA-256").digest(videoId.toByteArray()).joinToString("") { "%02x".format(it) }.take(4)
@@ -50,7 +51,31 @@ object SponsorBlock {
             }
             .sortedBy { it.startMs }
             .toList()
+            .let(::merge)
     }.getOrDefault(emptyList())
+
+    /**
+     * Parts that touch or overlap (less than [toleranceMs] apart), e.g. a sponsor read followed by
+     * self-promotion, become one jump: two jumps in a row cut the sound twice.
+     */
+    fun merge(segments: List<Segment>, toleranceMs: Long = 1_000L): List<Segment> {
+        val out = mutableListOf<Segment>()
+        for (s in segments.sortedBy { it.startMs }) {
+            val last = out.lastOrNull()
+            if (last != null && s.startMs <= last.endMs + toleranceMs) {
+                out[out.size - 1] = last.copy(
+                    endMs = maxOf(last.endMs, s.endMs),
+                    categories = (last.categories + s.categories).distinct()
+                )
+            } else {
+                out += s
+            }
+        }
+        return out
+    }
+
+    /** "Sponsor, Autopromocja" */
+    fun label(segment: Segment): String = segment.categories.joinToString(", ") { label(it) }
 
     /** The segment [positionMs] is in (not within its last second), if any. */
     fun segmentAt(segments: List<Segment>, positionMs: Long): Segment? =

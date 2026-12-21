@@ -1466,9 +1466,31 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val segment = pl.radiodrive.app.data.SponsorBlock.segmentAt(sponsorSegments, mediaMs) ?: return
         // once per fragment: going back into it on purpose plays it
         if (!sponsorSkipped.add(segment.startMs to segment.endMs)) return
-        localPlayer.seekTo((segment.endMs / f).toLong())
+        softSeekTo((segment.endMs / f).toLong())
         val seconds = (segment.endMs - maxOf(segment.startMs, mediaMs)) / 1000
-        PlaybackEngineBridge.postUserMessage("Pominięto: ${pl.radiodrive.app.data.SponsorBlock.label(segment.category)} ($seconds s)")
+        val what = pl.radiodrive.app.data.SponsorBlock.label(segment)
+        PlaybackEngineBridge.postUserMessage("Pominięto: $what ($seconds s)")
+        // with the time, so a click someone heard can be matched to a jump
+        pl.radiodrive.app.util.AppLog.i("SponsorBlock", "$videoId: pominięto $what, ${mediaMs / 1000}→${segment.endMs / 1000} s")
+    }
+
+    /**
+     * A jump without a click: the sound is turned down over ~60 ms, then the player seeks (the DSP
+     * fades the new spot in). Skipped when the user moved to another item meanwhile.
+     */
+    private fun softSeekTo(positionMs: Long) {
+        val index = localPlayer.currentMediaItemIndex
+        val volume = localPlayer.volume
+        val steps = 4
+        for (i in 1..steps) {
+            mainHandler.postDelayed({
+                if (localPlayer.currentMediaItemIndex == index) localPlayer.volume = volume * (1f - i.toFloat() / steps)
+            }, i * SOFT_SEEK_STEP_MS)
+        }
+        mainHandler.postDelayed({
+            if (localPlayer.currentMediaItemIndex == index) localPlayer.seekTo(positionMs)
+            localPlayer.volume = volume
+        }, steps * SOFT_SEEK_STEP_MS + 5L)
     }
 
     private fun isYouTubeTrack(track: OfflineTrack?): Boolean =
@@ -2636,7 +2658,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             val dur = localPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
             val target = (localPlayer.currentPosition + deltaMs).coerceIn(0L, dur)
-            localPlayer.seekTo(target)
+            // an audiobook's position is saved right below, so it seeks at once
+            if (src == PlaybackSource.OFFLINE && localPlayer.isPlaying) softSeekTo(target) else localPlayer.seekTo(target)
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
         } else if (src == PlaybackSource.RADIO) {
             val behind = timeshift.seekBy(deltaMs) ?: return
@@ -3630,6 +3653,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     companion object {
         private const val TAG = "RadioMediaService"
+        private const val SOFT_SEEK_STEP_MS = 15L
         private const val NODE_ROOT = "radiodrive_root"
         private const val NODE_RESUME = "radiodrive_resume"
         /** Legacy MediaBrowserCompat root hint read by Android Auto to show the search button. */
