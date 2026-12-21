@@ -24,7 +24,49 @@ object PodcastFeeds {
         return if (urls.isEmpty() || urls.size == 3) listOf(feedUrl) else urls
     }
 
-    fun fetch(sub: PodcastSubscription, prefs: PodcastPrefs): PodcastFeed? {
+    /** Video pages checked per refresh for announced premieres and live streams. */
+    private const val MAX_UPCOMING_CHECKS = 6
+    private const val HOUR_MS = 60L * 60 * 1000
+
+    /**
+     * YouTube lists announced premieres and live streams like videos, with no views and no start
+     * time. Those are checked on their page (a few per refresh); a known start time is carried
+     * over from [previous] and, once it has passed, becomes the episode's date, so a stream counts
+     * as new when it actually happened.
+     */
+    fun resolveUpcoming(
+        feed: PodcastFeed,
+        previous: PodcastFeed?,
+        nowMs: Long,
+        lookup: (String) -> Long? = { YouTubeChannels.fetchUpcomingStart(it) }
+    ): PodcastFeed {
+        val known = previous?.episodes?.associate { it.audioUrl to it.scheduledMs }.orEmpty()
+        var checks = 0
+        val episodes = feed.episodes.map { ep ->
+            val before = known[ep.audioUrl] ?: 0L
+            when {
+                ep.scheduledMs == PodcastEpisode.UPCOMING_UNKNOWN -> {
+                    val videoId = YouTubeChannels.videoIdOf(ep.audioUrl)
+                    // a start time far ahead is reused; near or past it, look again
+                    val start = when {
+                        before > nowMs + HOUR_MS -> before
+                        videoId != null && checks < MAX_UPCOMING_CHECKS -> { checks++; lookup(videoId) }
+                        else -> null
+                    }
+                    when {
+                        start == null -> ep.copy(scheduledMs = if (before != 0L) before else PodcastEpisode.UPCOMING_UNKNOWN)
+                        start == 0L && before > 0L -> ep.copy(scheduledMs = before, pubDateMs = maxOf(ep.pubDateMs, before))
+                        else -> ep.copy(scheduledMs = start)
+                    }
+                }
+                before > 0L -> ep.copy(scheduledMs = before, pubDateMs = maxOf(ep.pubDateMs, minOf(before, nowMs)))
+                else -> ep
+            }
+        }.sortedByDescending { it.pubDateMs }
+        return feed.copy(episodes = episodes)
+    }
+
+    fun fetch(sub: PodcastSubscription, prefs: PodcastPrefs, previous: PodcastFeed? = null): PodcastFeed? {
         val urls = fetchUrlsFor(sub.feedUrl, prefs)
         val parts = urls.mapNotNull { runCatching { PodcastClient.fetchFeed(it) }.getOrNull() }
         val fetched = when {
@@ -42,7 +84,8 @@ object PodcastFeeds {
                 )
             )
         } else fetched
-        return applyFilters(feed, prefs)
+        val resolved = if (YouTubeChannels.isYouTubeFeed(sub.feedUrl)) resolveUpcoming(feed, previous, System.currentTimeMillis()) else feed
+        return applyFilters(resolved, prefs)
     }
 
     /** Several lists of one channel as one feed, newest first. */

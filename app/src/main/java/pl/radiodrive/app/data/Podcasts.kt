@@ -34,8 +34,21 @@ data class PodcastEpisode(
     /** Chapters written straight into the feed (Podlove Simple Chapters). */
     val chapters: List<PodcastChapter> = emptyList(),
     /** Episode artwork (`<itunes:image>` on the item); empty means "use the podcast cover". */
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    /**
+     * YouTube premieres and scheduled live streams: when it starts (ms), [UPCOMING_UNKNOWN] when it is
+     * announced but the time is not known yet, 0 for an ordinary episode. Kept after the start, when
+     * it is the episode's air time.
+     */
+    val scheduledMs: Long = 0L
 ) {
+    /** Announced, not started yet ("Wkrótce"): not new, not playable. */
+    fun isUpcoming(nowMs: Long): Boolean = scheduledMs == UPCOMING_UNKNOWN || scheduledMs > nowMs
+
+    companion object {
+        const val UPCOMING_UNKNOWN = -1L
+    }
+
     val hasChapters: Boolean get() = chapters.isNotEmpty() || chaptersUrl.isNotBlank()
 }
 
@@ -61,6 +74,20 @@ object PodcastCodec {
     /** Episode descriptions in the on-phone cache are shortened, so a big feed stays small. */
     private const val CACHED_DESCRIPTION_CHARS = 400
     private const val MAX_PROGRESS = 1000
+
+    /** "Wkrótce · dziś 19:00", "Wkrótce · jutro 8:30", "Wkrótce · 24 gru 19:00" or just "Wkrótce". */
+    fun upcomingLabel(scheduledMs: Long, nowMs: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        if (scheduledMs <= 0L) return "Wkrótce"
+        val at = java.time.Instant.ofEpochMilli(scheduledMs).atZone(zone)
+        val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val time = "%d:%02d".format(at.hour, at.minute)
+        val day = when (java.time.temporal.ChronoUnit.DAYS.between(today, at.toLocalDate())) {
+            0L -> "dziś"
+            1L -> "jutro"
+            else -> java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.forLanguageTag("pl-PL")).format(at)
+        }
+        return "Wkrótce · $day $time"
+    }
 
     fun isPodcastTrack(track: OfflineTrack?): Boolean = track?.folderUriString?.startsWith(FOLDER_PREFIX) == true
 
@@ -123,6 +150,7 @@ object PodcastCodec {
                 if (e.chapters.isNotEmpty()) o.put("ch", encodeChapters(e.chapters))
                 if (e.imageUrl.isNotBlank()) o.put("im", e.imageUrl)
                 if (e.description.isNotBlank()) o.put("ds", e.description.take(CACHED_DESCRIPTION_CHARS))
+                if (e.scheduledMs != 0L) o.put("sch", e.scheduledMs)
                 put(o)
             }
         }).toString()
@@ -144,7 +172,8 @@ object PodcastCodec {
                 chaptersUrl = e.optString("cu").takeIf { isHttpUrl(it) }.orEmpty(),
                 chapters = decodeChapters(e.optJSONArray("ch")),
                 imageUrl = e.optString("im").takeIf { isHttpUrl(it) }.orEmpty(),
-                description = e.optString("ds")
+                description = e.optString("ds"),
+                scheduledMs = e.optLong("sch")
             )
         }
         PodcastFeed(
@@ -225,12 +254,16 @@ object PodcastCodec {
             val videoId = childText(entry, "videoId", YT_NS)
             var thumbnail = ""
             var ytDescription = ""
+            var ytViews = -1L
             if (audioUrl.isBlank() && videoId.isNotBlank()) {
                 audioUrl = YouTubeChannels.audioUrlFor(videoId)
                 if (!YouTubeChannels.isYouTubeAudio(audioUrl)) return@mapNotNull null
                 firstChild(entry, "group", MEDIA_NS)?.let { group ->
                     thumbnail = firstChild(group, "thumbnail", MEDIA_NS)?.getAttribute("url")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty()
                     ytDescription = childText(group, "description", MEDIA_NS)
+                    ytViews = firstChild(group, "community", MEDIA_NS)
+                        ?.let { firstChild(it, "statistics", MEDIA_NS) }
+                        ?.getAttribute("views")?.toLongOrNull() ?: -1L
                 }
             }
             if (audioUrl.isBlank()) return@mapNotNull null
@@ -248,7 +281,9 @@ object PodcastCodec {
                 audioUrl = audioUrl,
                 pubDateMs = parseIso8601(dateRaw),
                 description = desc,
-                imageUrl = thumbnail
+                imageUrl = thumbnail,
+                // No views yet: possibly an announced premiere or live stream (checked on its page).
+                scheduledMs = if (ytViews == 0L) PodcastEpisode.UPCOMING_UNKNOWN else 0L
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
         if (episodes.isEmpty()) return null

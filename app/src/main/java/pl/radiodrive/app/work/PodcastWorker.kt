@@ -45,8 +45,9 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         for (sub in subs) {
             if (isStopped) break
             val podPrefs = extras.prefsFor(sub.feedUrl)
-            val feed = runCatching { PodcastFeeds.fetch(sub, podPrefs) }.getOrNull()
-                ?: PodcastStore.loadFeed(app, sub.feedUrl)
+            val cached = PodcastStore.loadFeed(app, sub.feedUrl)
+            val feed = runCatching { PodcastFeeds.fetch(sub, podPrefs, cached) }.getOrNull()
+                ?: cached
                 ?: continue
             PodcastStore.saveFeed(app, feed)
             val lastSeen = extras.podcastLastSeenMs[sub.feedUrl]
@@ -54,7 +55,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             seenUpdates[sub.feedUrl] = PodcastAutomation.newestPubDate(feed.episodes, lastSeen ?: System.currentTimeMillis())
             if (digestDue && extras.podcastNotify && podPrefs.notify) {
                 val since = maxOf(extras.podcastLastDigestMs, lastSeen ?: now, extras.podcastSubscribedAt[sub.feedUrl] ?: 0L)
-                val count = feed.episodes.count { it.pubDateMs in (since + 1)..now }
+                val count = feed.episodes.count { it.pubDateMs in (since + 1)..now && !it.isUpcoming(now) }
                 if (count > 0) digest += sub.title to count
             }
             if (!extras.podcastDigest && fresh.isNotEmpty() && extras.podcastNotify && podPrefs.notify) {

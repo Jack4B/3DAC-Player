@@ -37,6 +37,7 @@ object PodcastInbox {
         nowMs: Long
     ): Boolean {
         if (ep.pubDateMs <= 0L || ep.pubDateMs > nowMs + DAY_MS) return false
+        if (ep.isUpcoming(nowMs)) return false // announced, shown under "Wkrótce"
         if (ep.pubDateMs <= inboxStart(extras, feedUrl, nowMs)) return false
         if (progress.containsKey(ep.audioUrl)) return false // started or finished
         if (ep.audioUrl in queued || ep.audioUrl in dismissed) return false
@@ -69,6 +70,15 @@ object PodcastInbox {
         val dismissed = extras.podcastDismissed.toSet()
         return feed.episodes.count { isInInbox(it, feed.subscription.feedUrl, extras, progress, queued, dismissed, nowMs) }
     }
+
+    /** Announced premieres and live streams ("Wkrótce"), soonest first; unknown times last. */
+    fun upcoming(subs: List<PodcastSubscription>, feeds: Map<String, PodcastFeed>, nowMs: Long): List<FeedEpisode> =
+        subs.flatMap { sub ->
+            val feed = feeds[sub.feedUrl] ?: return@flatMap emptyList()
+            val withSub = feed.copy(subscription = PodcastLibrary.mergeSubscription(sub, feed.subscription))
+            withSub.episodes.indices.filter { withSub.episodes[it].isUpcoming(nowMs) }.map { FeedEpisode(withSub, it) }
+        }.distinctBy { it.episode.audioUrl }
+            .sortedBy { fe -> fe.episode.scheduledMs.takeIf { it > 0L } ?: Long.MAX_VALUE }
 
     /** Started but not finished, most recently published first ("W trakcie"). */
     fun inProgress(subs: List<PodcastSubscription>, feeds: Map<String, PodcastFeed>, progress: Map<String, Long>): List<FeedEpisode> =

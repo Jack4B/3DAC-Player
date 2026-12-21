@@ -2505,6 +2505,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val idx = body.substringBefore(':').toIntOrNull() ?: return
                 val feed = podcastFeedFor(body.substringAfter(':')) ?: return
                 val ep = feed.episodes.getOrNull(idx) ?: return
+                if (ep.isUpcoming(System.currentTimeMillis())) return // announced, not started yet
                 // the episodes around this one (a feed can hold up to 1000)
                 val from = (idx - 20).coerceAtLeast(0)
                 val tracks = feed.episodes.subList(from, (idx + 100).coerceAtMost(feed.episodes.size))

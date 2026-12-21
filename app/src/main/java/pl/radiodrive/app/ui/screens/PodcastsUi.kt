@@ -195,6 +195,8 @@ class PodcastTabModel(
     /** The "Nowe" inbox: everything not yet played, started, skipped or queued. */
     val inbox: List<FeedEpisode> by lazy { PodcastInbox.episodes(subscriptions, library.feeds, extras, progress, nowMs) }
     val inProgress: List<FeedEpisode> by lazy { PodcastInbox.inProgress(subscriptions, library.feeds, progress) }
+    /** Announced premieres and live streams of followed YouTube channels. */
+    val upcoming: List<FeedEpisode> by lazy { PodcastInbox.upcoming(subscriptions, library.feeds, nowMs) }
     val newTotal: Int get() = inbox.size
     fun newCountOf(feedUrl: String): Int = inbox.count { it.subscription.feedUrl == feedUrl }
     /** The tab shows a sub-page (podcast, directory, new episodes) that system Back should close. */
@@ -279,6 +281,22 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         return
     }
 
+    // Announced premieres and live streams: when they start, not playable yet.
+    if (model.upcoming.isNotEmpty()) {
+        item(key = "pod_soon_h") { SectionHeader("Wkrótce (${model.upcoming.size})") }
+        val soon = model.upcoming.take(3)
+        items(soon.size, key = { "soon_${it}_" + soon[it].episode.audioUrl }) { i ->
+            val fe = soon[i]
+            NewEpisodeRow(
+                item = fe,
+                stored = null,
+                isNew = false,
+                queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
+                onPlay = { actions.play(fe.feed, fe.index) },
+                onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
+            )
+        }
+    }
     // A short preview (a few per podcast); everything is on the "Nowe odcinki" page.
     val latest = PodcastInbox.preview(model.inbox)
     item(key = "pod_new_h") {
@@ -595,6 +613,7 @@ private fun NewEpisodeRow(
     val ep = item.episode
     val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("pl-PL")) }
     val status = when {
+        ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
         stored != null && stored > 0 && ep.durationMs > 0 -> "zostało ${TimeFormatters.formatCompactRemaining(ep.durationMs - stored)}"
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
@@ -869,6 +888,7 @@ internal fun QueueRow(
 ) {
     val ep = item.episode
     val status = when {
+        ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
         stored != null && stored > 0 && ep.durationMs > 0 -> "zostało ${TimeFormatters.formatCompactRemaining(ep.durationMs - stored)}"
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
@@ -1102,6 +1122,7 @@ internal fun EpisodeRow(
     var chaptersOpen by rememberSaveable(ep.audioUrl) { mutableStateOf(false) }
     val finished = stored == PodcastCodec.FINISHED
     val status = when {
+        ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
         finished -> "Wysłuchany"
         stored != null && stored > 0 && ep.durationMs > 0 -> "Zostało ${TimeFormatters.formatCompactRemaining(ep.durationMs - stored)}"
         stored != null && stored > 0 -> "Wznów od ${TimeFormatters.formatTimestamp(stored)}"

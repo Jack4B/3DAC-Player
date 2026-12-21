@@ -121,6 +121,19 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
         }
     }
 
+    // "Wkrótce": announced premieres and live streams (not new until they start).
+    val soon = if (browse.inboxInProgress) emptyList() else model.upcoming.filter { filter == null || it.subscription.feedUrl == filter }
+    if (soon.isNotEmpty()) {
+        item(key = "inbox_soon_h") {
+            Text(
+                "Wkrótce (${soon.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp)
+            )
+        }
+        soon.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, "is_${i}_" + fe.episode.audioUrl, 0L) }
+    }
     if (shown.isEmpty()) {
         item(key = "inbox_empty") {
             Text(
@@ -293,6 +306,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
     val state = rememberSwipeToDismissBoxState()
     val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("pl-PL")) }
     val status = when {
+        ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
         stored != null && stored > 0 && stored != PodcastCodec.FINISHED && ep.durationMs > 0 ->
             "zostało ${TimeFormatters.formatCompactRemaining(ep.durationMs - stored)}"
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)

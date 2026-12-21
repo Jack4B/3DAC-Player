@@ -98,6 +98,29 @@ object YouTubeChannels {
         )
     )
 
+    private val UPCOMING = Regex(""""isUpcoming"\s*:\s*true""")
+    private val SCHEDULED_START = Regex(""""scheduledStartTime"\s*:\s*"(\d{9,11})"""")
+    private val START_TIMESTAMP = Regex(""""startTimestamp"\s*:\s*"([0-9T:+\-.Z]{19,32})"""")
+
+    /**
+     * From a video's public page: its start time (ms) when it is an announced premiere or live
+     * stream, [PodcastEpisode.UPCOMING_UNKNOWN] when announced without a time, 0 when it is not upcoming.
+     */
+    fun parseUpcomingStart(html: String): Long {
+        if (!UPCOMING.containsMatchIn(html)) return 0L
+        SCHEDULED_START.find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { return it * 1000L }
+        START_TIMESTAMP.find(html)?.groupValues?.get(1)?.let { iso ->
+            runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        }
+        return PodcastEpisode.UPCOMING_UNKNOWN
+    }
+
+    /** [parseUpcomingStart] for one video, or null when YouTube did not answer. */
+    fun fetchUpcomingStart(videoId: String): Long? {
+        val html = fetchPage(watchUrl(videoId), stopWhen = SCHEDULED_START) ?: return null
+        return parseUpcomingStart(html)
+    }
+
     data class ChannelPage(val channelId: String, val title: String, val imageUrl: String)
 
     /** Reads the channel id, name and avatar from a channel page (the RSS link every channel page carries). */
@@ -168,7 +191,11 @@ object YouTubeChannels {
         return found.values.toList()
     }
 
-    private fun fetchPage(url: String): String? {
+    /**
+     * A YouTube page, read only as far as needed: a channel page until its RSS link and og: tags
+     * (about 300 kB in), a video page until [stopWhen] matches. At most 1.5 MB either way.
+     */
+    private fun fetchPage(url: String, stopWhen: Regex? = null): String? {
         if (!url.startsWith("https://")) return null
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
         if (host != "youtube.com" && !host.endsWith(".youtube.com")) return null
@@ -185,19 +212,20 @@ object YouTubeChannels {
             conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16 * 1024)
-                var stopAt = -1
+                var stopAtByte = -1
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    // The RSS link and og: tags come about 300 kB in; stop once they have been read.
                     if (out.size() > 1_500_000) break
-                    if (stopAt < 0 && out.size() % (64 * 1024) < n &&
-                        out.toString("UTF-8").let { it.contains("og:image") && it.contains("feeds/videos.xml") }
-                    ) {
-                        stopAt = out.size() + 32 * 1024 // a little more, so the tags are complete
+                    // check every 64 kB
+                    if (stopAtByte < 0 && out.size() % (64 * 1024) < n) {
+                        val text = out.toString("UTF-8")
+                        val found = if (stopWhen != null) stopWhen.containsMatchIn(text)
+                        else text.contains("og:image") && text.contains("feeds/videos.xml")
+                        if (found) stopAtByte = out.size() + 32 * 1024 // a little more, so the match is complete
                     }
-                    if (stopAt in 0..out.size()) break
+                    if (stopAtByte in 0..out.size()) break
                 }
                 out.toString("UTF-8")
             }

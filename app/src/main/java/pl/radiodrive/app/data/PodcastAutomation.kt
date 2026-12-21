@@ -14,11 +14,13 @@ object PodcastAutomation {
     /** Episodes published after [lastSeenMs]; nothing on the first check (no flood after subscribing). */
     fun newEpisodes(episodes: List<PodcastEpisode>, lastSeenMs: Long?): List<PodcastEpisode> {
         if (lastSeenMs == null || lastSeenMs <= 0L) return emptyList()
-        return episodes.filter { it.pubDateMs > lastSeenMs }.sortedByDescending { it.pubDateMs }
+        val now = System.currentTimeMillis()
+        // an announced premiere or live stream is news when it starts, not when it is announced
+        return episodes.filter { it.pubDateMs > lastSeenMs && !it.isUpcoming(now) }.sortedByDescending { it.pubDateMs }
     }
 
-    fun newestPubDate(episodes: List<PodcastEpisode>, fallback: Long): Long =
-        episodes.maxOfOrNull { it.pubDateMs }?.takeIf { it > 0L } ?: fallback
+    fun newestPubDate(episodes: List<PodcastEpisode>, fallback: Long, nowMs: Long = System.currentTimeMillis()): Long =
+        episodes.filterNot { it.isUpcoming(nowMs) }.maxOfOrNull { it.pubDateMs }?.takeIf { it > 0L } ?: fallback
 
     /** The [count] newest episodes that are not finished yet: these stay downloaded. */
     fun toKeepDownloaded(episodes: List<PodcastEpisode>, progress: Map<String, Long>, count: Int): List<PodcastEpisode> =

@@ -121,7 +121,10 @@ class LibraryMediaItems(private val context: Context) {
 
     /** An episode in the Android Auto podcast list; [stored] is its saved progress (or FINISHED). */
     fun podcastEpisode(feed: PodcastFeed, idx: Int, ep: PodcastEpisode, stored: Long?): MediaItem {
+        val now = System.currentTimeMillis()
+        val upcoming = ep.isUpcoming(now)
         val status = when {
+            upcoming -> pl.radiodrive.app.data.PodcastCodec.upcomingLabel(ep.scheduledMs, now)
             stored == pl.radiodrive.app.data.PodcastCodec.FINISHED -> "Wysłuchany"
             stored != null && stored > 0L -> "Wznów od ${pl.radiodrive.app.util.TimeFormatters.formatTimestamp(stored)}"
             pl.radiodrive.app.data.PodcastStore.downloadedFile(context, ep.audioUrl) != null -> "Pobrany"
@@ -135,7 +138,7 @@ class LibraryMediaItems(private val context: Context) {
                     .setSubtitle(status)
                     .setArtworkUri(artworkUri(feed.subscription.imageUrl))
                     .setIsBrowsable(false)
-                    .setIsPlayable(true)
+                    .setIsPlayable(!upcoming)
                     .build()
             )
             .build()

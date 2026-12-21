@@ -1727,7 +1727,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         _podcastBrowse.update { it.copy(loadingFeed = true, message = null) }
         podcastJob = viewModelScope.launch {
             val feed = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, extras.value.prefsFor(sub.feedUrl)) }.getOrNull()
+                val previous = _podcastLibrary.value.feeds[sub.feedUrl] ?: pl.radiodrive.app.data.PodcastStore.loadFeed(app, sub.feedUrl)
+                runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, extras.value.prefsFor(sub.feedUrl), previous) }.getOrNull()
             }
             if (feed == null) {
                 _podcastBrowse.update { it.copy(loadingFeed = false, message = "Nie udało się pobrać kanału RSS.") }
@@ -1927,7 +1928,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                         async {
                             gate.acquire()
                             try {
-                                runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, extras.value.prefsFor(sub.feedUrl)) }.getOrNull()?.let { feed ->
+                                val previous = _podcastLibrary.value.feeds[sub.feedUrl]
+                                runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, extras.value.prefsFor(sub.feedUrl), previous) }.getOrNull()?.let { feed ->
                                     val merged = feed.copy(subscription = pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(sub, feed.subscription))
                                     pl.radiodrive.app.data.PodcastStore.saveFeed(app, merged)
                                     sub.feedUrl to merged
@@ -1995,7 +1997,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             ?: _podcastBrowse.value.feed?.subscription?.takeIf { it.feedUrl == feedUrl }
             ?: return
         val feed = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, prefsValue) }.getOrNull()
+            runCatching { pl.radiodrive.app.data.PodcastFeeds.fetch(sub, prefsValue, _podcastLibrary.value.feeds[feedUrl]) }.getOrNull()
         }
         if (feed == null) {
             showFeedback("Nie udało się odświeżyć „${sub.title}”.")
@@ -2582,8 +2584,17 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Queues the feed's episodes (newest first) and starts [index] where it was left off. */
+    /** An announced premiere or live stream cannot be played yet: say when it starts. */
+    private fun refuseUpcoming(ep: pl.radiodrive.app.data.PodcastEpisode): Boolean {
+        val now = System.currentTimeMillis()
+        if (!ep.isUpcoming(now)) return false
+        showFeedback(pl.radiodrive.app.data.PodcastCodec.upcomingLabel(ep.scheduledMs, now).let { "„${ep.title}” – $it." })
+        return true
+    }
+
     fun playPodcastEpisode(feed: pl.radiodrive.app.data.PodcastFeed, index: Int) {
         val ep = feed.episodes.getOrNull(index) ?: return
+        if (refuseUpcoming(ep)) return
         val (tracks, start) = podcastQueueWindow(feed, index)
         playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, null))
     }
@@ -2591,6 +2602,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     /** Starts an episode at a chapter. */
     fun playPodcastEpisodeAt(feed: pl.radiodrive.app.data.PodcastFeed, index: Int, positionMs: Long) {
         val ep = feed.episodes.getOrNull(index) ?: return
+        if (refuseUpcoming(ep)) return
         val (tracks, start) = podcastQueueWindow(feed, index)
         playOfflineQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, positionMs))
     }
