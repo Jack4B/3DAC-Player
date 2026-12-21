@@ -385,7 +385,9 @@ internal fun FeaturedAudiobookResumeCard(
     book: Audiobook,
     isCurrentlyPlaying: Boolean,
     onCardClick: () -> Unit,
-    onPlayClick: () -> Unit
+    onPlayClick: () -> Unit,
+    /** Why this book, e.g. "Następny tom cyklu"; replaces the author and chapter. */
+    note: String = ""
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val pct = (book.progressFraction * 100).toInt()
@@ -427,7 +429,7 @@ internal fun FeaturedAudiobookResumeCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${book.author} · $chapterTitle",
+                    text = note.ifBlank { "${book.author} · $chapterTitle" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

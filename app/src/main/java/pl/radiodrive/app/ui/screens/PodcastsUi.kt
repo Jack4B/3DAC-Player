@@ -7,6 +7,8 @@ import pl.radiodrive.app.data.PodcastGroups
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AlertDialog
@@ -170,6 +172,11 @@ class PodcastActions(
     val setPrefs: (String, PodcastPrefs) -> Unit = { _, _ -> },
     val setNotify: (Boolean) -> Unit = {},
     val setAutoDownload: (Boolean, Int) -> Unit = { _, _ -> },
+    // downloaded episodes: space limit, "Słuchaj dalej" kept ready, how much they take, delete all
+    val setDownloadLimit: (Int) -> Unit = {},
+    val setPrefetchNext: (Boolean) -> Unit = {},
+    val downloadsUsed: suspend () -> Pair<Int, Long> = { 0 to 0L },
+    val clearDownloads: suspend () -> Unit = {},
     val loadChapters: (PodcastEpisode) -> Unit = {},
     val playAt: (PodcastFeed, Int, Long) -> Unit = { _, _, _ -> },
     val browseCategory: (Int) -> Unit = {},
@@ -1159,6 +1166,13 @@ private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPod
                         label = { Text("${TimeFormatters.formatTimestamp(ch.startMs)} ${ch.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
                 }
+                if (found.saidAtMs >= 0L) {
+                    AssistChip(
+                        onClick = { actions.playAt(found.feed, found.index, found.saidAtMs) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = "Graj od tego zdania", modifier = Modifier.size(18.dp)) },
+                        label = { Text("${TimeFormatters.formatTimestamp(found.saidAtMs)} w rozmowie", maxLines = 1) }
+                    )
+                }
                 if (found.snippet.isNotBlank()) {
                     Text(found.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -1479,8 +1493,77 @@ private fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
                         )
                     }
                 }
+                SwitchRow(
+                    title = "Pobieraj też początek „Słuchaj dalej”",
+                    subtitle = "${pl.radiodrive.app.data.PodcastDownloads.PREFETCH} pierwsze odcinki z listy, żeby były gotowe w trasie.",
+                    checked = extras.podcastPrefetchNext,
+                    onChange = actions.setPrefetchNext
+                )
             }
         }
+    }
+    DownloadsCard(extras, actions)
+}
+
+/** Space taken by downloaded episodes, its limit and one button to free it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DownloadsCard(extras: ExtrasSettings, actions: PodcastActions) {
+    var used by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(extras.podcastDownloadLimitMb, extras.podcastDownloadsKept) { used = actions.downloadsUsed() }
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Pobrane odcinki", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    used?.let { (n, bytes) -> if (n == 0) "Nic nie jest pobrane" else "$n · ${pl.radiodrive.app.data.PodcastDownloads.sizeLabel(bytes)}" }.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = { confirm = true }, enabled = (used?.first ?: 0) > 0) { Text("Usuń wszystkie") }
+            }
+            if (extras.podcastAutoDownload) {
+                Text("Limit miejsca", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pl.radiodrive.app.data.PodcastDownloads.LIMITS_MB.forEach { mb ->
+                        FilterChip(
+                            selected = extras.podcastDownloadLimitMb == mb,
+                            onClick = { actions.setDownloadLimit(mb) },
+                            label = { Text(pl.radiodrive.app.data.PodcastDownloads.limitLabel(mb)) }
+                        )
+                    }
+                }
+            }
+            Text(
+                "Wysłuchane są usuwane same, a gdy brakuje miejsca, najdawniej pobrane. Odcinki pobrane ręcznie zostają, dopóki ich nie wysłuchasz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Usunąć pobrane odcinki?") },
+            text = {
+                Text(
+                    "Znikną wszystkie pliki odcinków oprócz tego, który teraz gra. Podcasty i postęp słuchania zostają." +
+                        if (extras.podcastAutoDownload) " Najnowsze pobiorą się ponownie przez Wi‑Fi." else ""
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    scope.launch {
+                        actions.clearDownloads()
+                        used = actions.downloadsUsed()
+                    }
+                }) { Text("Usuń") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Anuluj") } }
+        )
     }
 }
 

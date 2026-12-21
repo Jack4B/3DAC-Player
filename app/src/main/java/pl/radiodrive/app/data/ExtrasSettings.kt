@@ -80,6 +80,14 @@ data class ExtrasSettings(
     val podcastNotify: Boolean = true,
     val podcastAutoDownload: Boolean = false,
     val podcastAutoDownloadCount: Int = 2,
+    /** Space for downloaded episodes in MB, one of [PodcastDownloads.LIMITS_MB]; 0 = no limit. */
+    val podcastDownloadLimitMb: Int = 0,
+    /** With automatic downloads: also the start of "Słuchaj dalej". */
+    val podcastPrefetchNext: Boolean = true,
+    /** Episodes downloaded by hand: they stay until they are finished. */
+    val podcastDownloadsKept: List<String> = emptyList(),
+    /** Audiobook series corrected by hand (book id -> series and volume). */
+    val bookSeries: Map<String, SeriesChoice> = emptyMap(),
     val podcastPrefs: Map<String, PodcastPrefs> = emptyMap(),
     val podcastLastSeenMs: Map<String, Long> = emptyMap(),
     val trueCrossfade: Boolean = false,
@@ -155,6 +163,12 @@ data class ExtrasSettings(
         .put("podNotify", podcastNotify)
         .put("podDl", podcastAutoDownload)
         .put("podDlN", podcastAutoDownloadCount)
+        .put("podDlMb", podcastDownloadLimitMb)
+        .put("podDlNext", podcastPrefetchNext)
+        .put("podDlKept", org.json.JSONArray(podcastDownloadsKept))
+        .put("bookSer", JSONObject().apply {
+            bookSeries.forEach { (id, c) -> put(id, JSONObject().put("s", c.series).apply { c.number?.let { put("n", it.toDouble()) } }) }
+        })
         .put("podPrefs", JSONObject().apply {
             podcastPrefs.forEach { (k, v) ->
                 put(k, v.encode())
@@ -215,6 +229,15 @@ data class ExtrasSettings(
                     podcastNotify = o.optBoolean("podNotify", true),
                     podcastAutoDownload = o.optBoolean("podDl"),
                     podcastAutoDownloadCount = o.optInt("podDlN", 2).coerceIn(1, 10),
+                    podcastDownloadLimitMb = o.optInt("podDlMb").takeIf { it in PodcastDownloads.LIMITS_MB } ?: 0,
+                    podcastPrefetchNext = o.optBoolean("podDlNext", true),
+                    podcastDownloadsKept = o.optJSONArray("podDlKept")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                    bookSeries = o.optJSONObject("bookSer")?.let { m ->
+                        m.keys().asSequence().associateWith { id ->
+                            val c = m.optJSONObject(id)
+                            SeriesChoice(c?.optString("s").orEmpty(), c?.optDouble("n")?.takeIf { !it.isNaN() }?.toFloat())
+                        }
+                    }.orEmpty(),
                     podcastPrefs = pp?.keys()?.asSequence()?.associateWith { k ->
                         PodcastPrefs.decode(pp.optJSONObject(k))
                     }.orEmpty(),

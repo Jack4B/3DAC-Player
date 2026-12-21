@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -182,7 +183,9 @@ data class PlayerPodcastInfo(
     val speed: Float = 1f,
     val skipSilence: Boolean = false,
     /** In the episode's own time. */
-    val chapters: List<pl.radiodrive.app.data.PodcastChapter> = emptyList()
+    val chapters: List<pl.radiodrive.app.data.PodcastChapter> = emptyList(),
+    /** The podcast gives this episode's transcript. */
+    val hasTranscript: Boolean = false
 ) {
     /**
      * Episode time per player time: a sped-up YouTube stream is shorter than the video, so its
@@ -195,6 +198,11 @@ data class PlayerPodcastInfo(
 fun UnifiedPlayerScreen(
     state: PlayerUiState,
     podcastInfo: PlayerPodcastInfo? = null,
+    /** After the end of a book: the next volume of its series. */
+    nextVolume: pl.radiodrive.app.data.SeriesVolume? = null,
+    /** This episode's transcript, null while it is being loaded; asked for with [onLoadTranscript]. */
+    transcript: List<pl.radiodrive.app.data.TranscriptLine>? = null,
+    onLoadTranscript: () -> Unit = {},
     onOpenPodcast: (() -> Unit)? = null,
     onSetPodcastSpeed: (Float) -> Unit = {},
     onSetPodcastSkipSilence: (Boolean) -> Unit = {},
@@ -266,6 +274,7 @@ fun UnifiedPlayerScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEpisodeInfo by remember { mutableStateOf(false) }
     var showEpisodeChapters by remember { mutableStateOf(false) }
+    var showTranscript by remember { mutableStateOf(false) }
     var showEpisodeSpeed by remember { mutableStateOf(false) }
     var showEpisodeBookmarks by remember { mutableStateOf(false) }
     val isEpisode = isMusic && podcastInfo != null && !podcastInfo.isSingleVideo
@@ -999,6 +1008,13 @@ fun UnifiedPlayerScreen(
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = "Następny rozdział")
                                 }
                             }
+                            if (nextVolume != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                NextVolumeButton(nextVolume, onClick = {
+                                    val next = nextVolume.book
+                                    onPlayAudiobookChapter(next, next.currentChapterIndex, next.currentPositionMs)
+                                })
+                            }
                         }
                     }
 
@@ -1182,6 +1198,15 @@ fun UnifiedPlayerScreen(
 
                             isEpisode -> {
                                 // Podcast episode: no shuffle, repeat or lyrics; its description and podcast instead.
+                                if (podcastInfo.hasTranscript) {
+                                    PlayerBottomChip(
+                                        icon = Icons.AutoMirrored.Rounded.Article,
+                                        label = "Tekst",
+                                        active = false,
+                                        onClick = { showTranscript = true },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                                 PlayerBottomChip(
                                     icon = Icons.Rounded.Info,
                                     label = "Opis",
@@ -1192,7 +1217,11 @@ fun UnifiedPlayerScreen(
                                 // The podcast's page opens from its name above and from "Opis".
                                 PlayerBottomChip(
                                     icon = Icons.Rounded.Bookmarks,
-                                    label = if (episodeBookmarks.isEmpty()) "Zakładki" else "Zakł. (${episodeBookmarks.size})",
+                                    label = when {
+                                        podcastInfo.hasTranscript -> "Zakł." // six chips are narrower
+                                        episodeBookmarks.isEmpty() -> "Zakładki"
+                                        else -> "Zakł. (${episodeBookmarks.size})"
+                                    },
                                     active = episodeBookmarks.isNotEmpty(),
                                     onClick = { showEpisodeBookmarks = true },
                                     modifier = Modifier.weight(1f)
@@ -1429,6 +1458,7 @@ fun UnifiedPlayerScreen(
             title = state.liveTitle,
             info = podcastInfo,
             onOpenPodcast = onOpenPodcast?.let { open -> { showEpisodeInfo = false; open() } },
+            onOpenTranscript = if (podcastInfo.hasTranscript) ({ showEpisodeInfo = false; showTranscript = true; onLoadTranscript() }) else null,
             onDismiss = { showEpisodeInfo = false }
         )
     }
@@ -1448,6 +1478,17 @@ fun UnifiedPlayerScreen(
             onDelete = onDeleteEpisodeBookmark,
             onDismiss = { showEpisodeBookmarks = false },
             onAdd = onAddEpisodeBookmark
+        )
+    }
+    if (showTranscript && podcastInfo?.hasTranscript == true) {
+        // the next episode starts while it is open
+        androidx.compose.runtime.LaunchedEffect(state.currentTrack?.uriString) { onLoadTranscript() }
+        TranscriptSheet(
+            lines = transcript,
+            positionMs = episodeTimeMs,
+            onSeek = { onSeekTo((it / podcastInfo.timeFactor).toLong()) },
+            onRetry = onLoadTranscript,
+            onDismiss = { showTranscript = false }
         )
     }
     if (showEpisodeChapters && episodeChapters.isNotEmpty()) {
@@ -2076,7 +2117,7 @@ private fun EpisodeChaptersSheet(
 /** "Opis": the episode's description, from the podcast's feed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EpisodeInfoSheet(title: String, info: PlayerPodcastInfo, onOpenPodcast: (() -> Unit)?, onDismiss: () -> Unit) {
+private fun EpisodeInfoSheet(title: String, info: PlayerPodcastInfo, onOpenPodcast: (() -> Unit)?, onOpenTranscript: (() -> Unit)?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -2101,6 +2142,9 @@ private fun EpisodeInfoSheet(title: String, info: PlayerPodcastInfo, onOpenPodca
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (onOpenTranscript != null) {
+                TextButton(onClick = onOpenTranscript) { Text("Transkrypcja odcinka") }
+            }
             if (onOpenPodcast != null) {
                 TextButton(onClick = onOpenPodcast) { Text("Wszystkie odcinki podcastu") }
             }

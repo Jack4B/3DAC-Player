@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,7 @@ import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.PodcastClient
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastDirectory
+import pl.radiodrive.app.data.PodcastDownloads
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastFeeds
@@ -56,6 +58,8 @@ import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.SharedYouTubeState
+import pl.radiodrive.app.data.TranscriptLine
+import pl.radiodrive.app.data.TranscriptStore
 import pl.radiodrive.app.data.YouTubeApi
 import pl.radiodrive.app.data.YouTubeCatalog
 import pl.radiodrive.app.data.YouTubeChannelRow
@@ -166,6 +170,24 @@ class PodcastController(
             // null: no answer (offline, captcha); asked again next time the player opens it
             if (found != null) _episodeDetails.update { (it + (audioUrl to found)).entries.toList().takeLast(50).associate { e -> e.key to e.value } }
             if (videoId != null) AppLog.i("Rozdziały", "$videoId: " + if (found == null) "strona filmu bez opisu" else "${found.chapters.size} z opisu filmu")
+        }
+    }
+
+    /** The transcript of the episode in the player; null until it is opened. */
+    data class EpisodeTranscript(val audioUrl: String, val loading: Boolean = true, val lines: List<TranscriptLine> = emptyList())
+
+    private val _transcript = MutableStateFlow<EpisodeTranscript?>(null)
+    val transcript: StateFlow<EpisodeTranscript?> = _transcript.asStateFlow()
+    private var transcriptJob: Job? = null
+
+    fun loadTranscript(audioUrl: String, transcriptUrl: String) {
+        val now = _transcript.value
+        if (now?.audioUrl == audioUrl && (now.loading || now.lines.isNotEmpty())) return
+        transcriptJob?.cancel()
+        _transcript.value = EpisodeTranscript(audioUrl)
+        transcriptJob = scope.launch {
+            val lines = withContext(Dispatchers.IO) { runCatching { TranscriptStore.load(app, audioUrl, transcriptUrl) }.getOrNull() }
+            _transcript.value = EpisodeTranscript(audioUrl, loading = false, lines = lines.orEmpty())
         }
     }
 
@@ -644,6 +666,8 @@ class PodcastController(
             withContext(Dispatchers.IO) {
                 feed.episodes.forEach { PodcastStore.deleteDownload(app, it.audioUrl) }
             }
+            val gone = feed.episodes.map { it.audioUrl }.toSet()
+            prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - gone) }
             showFeedback("Usunięto pobrane odcinki „${feed.subscription.title}”.")
         }
     }
@@ -845,6 +869,37 @@ class PodcastController(
         }
     }
 
+    fun setPodcastDownloadLimit(mb: Int) {
+        if (mb !in PodcastDownloads.LIMITS_MB) return
+        scope.launch {
+            prefs.updateExtras { it.copy(podcastDownloadLimitMb = mb) }
+            quietly { PodcastWorker.runSoon(app) }
+        }
+    }
+
+    fun setPodcastPrefetchNext(enabled: Boolean) {
+        scope.launch {
+            prefs.updateExtras { it.copy(podcastPrefetchNext = enabled) }
+            quietly { PodcastWorker.runSoon(app) }
+        }
+    }
+
+    /** Number and bytes of all downloaded episodes. */
+    suspend fun podcastDownloadsUsed(): Pair<Int, Long> = withContext(Dispatchers.IO) {
+        PodcastStore.saved(app).let { all -> all.size to all.sumOf { it.bytes } }
+    }
+
+    /** Deletes every downloaded episode except the one being played. */
+    suspend fun clearPodcastDownloads() {
+        val playing = PlaybackEngineBridge.snapshot.value.currentTrack?.uriString
+        val left = withContext(Dispatchers.IO) {
+            PodcastStore.delete(app, PodcastStore.saved(app).map { it.key } - setOfNotNull(playing?.let(PodcastAutomation::fileKey)))
+            PodcastStore.saved(app).size
+        }
+        prefs.updateExtras { e -> e.copy(podcastDownloadsKept = e.podcastDownloadsKept.filter { it == playing }) }
+        showFeedback(if (left == 0) "Usunięto pobrane odcinki." else "Usunięto pobrane odcinki oprócz tego, który gra.")
+    }
+
     fun markPodcastEpisodePlayed(audioUrl: String, played: Boolean) {
         scope.launch {
             if (played) {
@@ -1019,7 +1074,10 @@ class PodcastController(
         }
         showFeedback("Pobieram odcinek…")
         app.applicationScope.launch {
-            val ok = runCatching { PodcastStore.download(app, audioUrl) }.getOrDefault(false)
+            // remembered first, so that the background check does not take it for an unneeded file
+            prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - audioUrl + audioUrl) }
+            val ok = withContext(Dispatchers.IO) { runCatching { PodcastStore.download(app, audioUrl) }.getOrDefault(false) }
+            if (!ok) prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - audioUrl) }
             showFeedback(if (ok) "Odcinek pobrany – zagra bez internetu." else "Nie udało się pobrać odcinka.")
         }
     }
@@ -1086,11 +1144,22 @@ class PodcastController(
         episodeSearchJob = scope.launch {
             val feeds = ownFeeds()
             val found = withContext(Dispatchers.Default) { EpisodeSearch.search(q, feeds) }
+            if (found.isNotEmpty()) _podcastBrowse.update { it.copy(episodesFound = found) }
+            // then what was said in them, which takes longer
+            val said = withContext(Dispatchers.IO) {
+                val saved = TranscriptStore.savedKeys(app)
+                if (saved.isEmpty()) emptyList()
+                else EpisodeSearch.searchTranscripts(q, feeds, found.map { it.episode.audioUrl }.toSet()) { ep ->
+                    ensureActive()
+                    if (PodcastAutomation.fileKey(ep.audioUrl) in saved) TranscriptStore.saved(app, ep.audioUrl) else null
+                }
+            }
+            val all = found + said
             _podcastBrowse.update {
                 it.copy(
                     episodeSearching = false,
-                    episodesFound = found.takeIf { l -> l.isNotEmpty() },
-                    message = if (found.isEmpty()) "Nie ma takich słów w odcinkach Twoich podcastów." else null
+                    episodesFound = all.takeIf { l -> l.isNotEmpty() },
+                    message = if (all.isEmpty()) "Nie ma takich słów w odcinkach Twoich podcastów." else null
                 )
             }
         }

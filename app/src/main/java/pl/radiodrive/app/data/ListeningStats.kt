@@ -179,13 +179,88 @@ object ListeningStats {
         return root.toString()
     }
 
-    data class PodcastTime(val feedUrl: String, val title: String, val ms: Long, val silenceSavedMs: Long = 0L)
+    private const val EPISODES_KEY = "eps"
+    private const val EPISODES_SINCE_KEY = "epsSince"
+    private const val MAX_EPISODES = 300
+    /** An episode heard for less was only tried. */
+    private const val HEARD_MIN_SEC = 60L
+    /** Not touched for this long: given up. */
+    const val ABANDONED_DAYS = 14L
+
+    /** Notes that an episode is being listened to, until it is finished or given up. */
+    fun recordEpisodeTime(json: String, audioUrl: String, feedUrl: String, ms: Long, day: LocalDate): String {
+        if (audioUrl.isBlank() || feedUrl.isBlank() || ms < 1_000L) return json
+        val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
+        if (!root.has(EPISODES_SINCE_KEY)) root.put(EPISODES_SINCE_KEY, day.toEpochDay())
+        root.optJSONObject(PODCASTS_KEY)?.optJSONObject(feedUrl)?.put("d", day.toEpochDay())
+        val eps = root.optJSONObject(EPISODES_KEY) ?: JSONObject().also { root.put(EPISODES_KEY, it) }
+        val e = eps.optJSONObject(audioUrl) ?: JSONObject().also { eps.put(audioUrl, it) }
+        e.put("p", feedUrl).put("s", e.optLong("s") + ms / 1000).put("d", day.toEpochDay())
+        if (eps.length() > MAX_EPISODES) {
+            eps.keys().asSequence().toList().minByOrNull { eps.optJSONObject(it)?.optLong("d") ?: 0L }?.let { eps.remove(it) }
+        }
+        return root.toString()
+    }
+
+    /** Counts an episode as heard to the end; one only marked as played does not count. */
+    fun recordEpisodeFinished(json: String, audioUrl: String): String {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return json
+        val e = root.optJSONObject(EPISODES_KEY)?.remove(audioUrl) as? JSONObject ?: return json
+        if (e.optLong("s") >= HEARD_MIN_SEC) bumpPodcast(root, e.optString("p"), "f")
+        return root.toString()
+    }
+
+    /** Episodes left for [ABANDONED_DAYS] become "given up" ([isFinished]: finished in another way). */
+    fun settleEpisodes(json: String, today: LocalDate, isFinished: (String) -> Boolean): String {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return json
+        val eps = root.optJSONObject(EPISODES_KEY) ?: return json
+        val old = eps.keys().asSequence().toList().filter { (eps.optJSONObject(it)?.optLong("d") ?: 0L) < today.toEpochDay() - ABANDONED_DAYS }
+        if (old.isEmpty()) return json
+        old.forEach { url ->
+            val e = eps.remove(url) as? JSONObject ?: return@forEach
+            if (e.optLong("s") >= HEARD_MIN_SEC && !isFinished(url)) bumpPodcast(root, e.optString("p"), "x")
+        }
+        return root.toString()
+    }
+
+    private fun bumpPodcast(root: JSONObject, feedUrl: String, key: String) {
+        val entry = root.optJSONObject(PODCASTS_KEY)?.optJSONObject(feedUrl) ?: return
+        entry.put(key, entry.optInt(key) + 1)
+    }
+
+    /** The day finished and given up episodes started to be counted. */
+    fun episodesSince(json: String): LocalDate? =
+        runCatching { JSONObject(json).optLong(EPISODES_SINCE_KEY).takeIf { it > 0L }?.let(LocalDate::ofEpochDay) }.getOrNull()
+
+    data class WeekStat(val monday: LocalDate, val podcastsMs: Long)
+
+    /** Podcasts per week (Monday to Sunday), the current one last. */
+    fun podcastWeeks(json: String, today: LocalDate, weeks: Int = 8): List<WeekStat> {
+        val thisMonday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val days = dailySeries(json, today, weeks * 7).groupBy { it.date.minusDays((it.date.dayOfWeek.value - 1).toLong()) }
+        return (weeks - 1 downTo 0).map { back ->
+            val monday = thisMonday.minusWeeks(back.toLong())
+            WeekStat(monday, days[monday].orEmpty().sumOf { it.podcastsMs })
+        }
+    }
+
+    data class PodcastTime(
+        val feedUrl: String,
+        val title: String,
+        val ms: Long,
+        val silenceSavedMs: Long = 0L,
+        /** Episodes heard to the end, and left in the middle for good. */
+        val finished: Int = 0,
+        val abandoned: Int = 0,
+        /** Day (since 1970) it was listened to last; 0 = not known. */
+        val lastDay: Long = 0L
+    )
 
     /** Podcasts by listening time, the most first. */
     fun podcastTimes(json: String): List<PodcastTime> {
         val map = runCatching { JSONObject(json).optJSONObject(PODCASTS_KEY) }.getOrNull() ?: return emptyList()
         return map.keys().asSequence().mapNotNull { k ->
-            map.optJSONObject(k)?.let { PodcastTime(k, it.optString("t").ifBlank { k }, it.optLong("s") * 1000, it.optLong("q")) }
+            map.optJSONObject(k)?.let { PodcastTime(k, it.optString("t").ifBlank { k }, it.optLong("s") * 1000, it.optLong("q"), it.optInt("f"), it.optInt("x"), it.optLong("d")) }
         }.sortedByDescending { it.ms }.toList()
     }
 

@@ -110,6 +110,7 @@ enum class AudiobookFilter(val labelPl: String) {
 enum class AudiobookSortOrder(val labelPl: String) {
     RECENT("Ostatnio słuchane"),
     AUTHOR_ASC("Autor (A–Z)"),
+    SERIES("Cykle"),
     TITLE_ASC("Tytuł (A–Z)"),
     TITLE_DESC("Tytuł (Z–A)"),
     DURATION_DESC("Najdłuższe"),

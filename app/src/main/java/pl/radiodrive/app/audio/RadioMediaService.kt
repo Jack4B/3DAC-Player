@@ -1,6 +1,5 @@
 package pl.radiodrive.app.audio
 
-import androidx.core.net.toUri
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -27,22 +26,16 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.SessionCommand
@@ -73,9 +66,8 @@ import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.DefaultStations
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.SmartLibraryEngine
-import pl.radiodrive.app.model.AdGuardStatus
-import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppSettings
+import pl.radiodrive.app.data.AudiobookSeries
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.DeviceAudioProfile
 import pl.radiodrive.app.model.LastSessionState
@@ -93,15 +85,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var app: RadioDriveApp
-    private lateinit var radioPlayer: ExoPlayer
+    private lateinit var radio: RadioPlayback
+    private val radioPlayer: ExoPlayer get() = radio.player
     private lateinit var localPlayer: ExoPlayer
-    private lateinit var adFallbackPlayer: ExoPlayer
-    private lateinit var acousticAnalyzer: AcousticAdAnalyzerProcessor
-
-    private lateinit var icyDataSourceFactory: AdStrippingIcyDataSource.Factory
-    private lateinit var fallbackIcyDataSourceFactory: AdStrippingIcyDataSource.Factory
-    private lateinit var hlsHttpFactory: DefaultHttpDataSource.Factory
-
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private val radioDsp = AudioDspController()
@@ -112,7 +98,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private lateinit var crossfadeTailPlayer: ExoPlayer
     private lateinit var trueCrossfade: TrueCrossfadeController
     private val mediaItems by lazy { LibraryMediaItems(this) }
-    private lateinit var timeshift: RadioTimeshiftController
     private val radioAudiophileProcessor = SonoraAudiophileProcessor()
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -169,21 +154,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
-    private val adDetector = AdDetector()
-
     private var currentSettings: AppSettings = AppSettings()
-    private var resolvedStations: List<RadioStation> = DefaultStations.list
-    private var currentStation: RadioStation? = DefaultStations.list.first()
-    private var usingBackupUrl = false
-    /**
-     * Stations whose custom ICY/ad-stripping source delivered nothing: they are then played
-     * through Media3's own HTTP + ICY stack (no pre-roll stripping, but they start).
-     */
-    private val plainHttpStationIds = mutableSetOf<String>()
-    private var radioStartWatchdog: Job? = null
-    /** How long a station may stay "connecting" before the next fallback kicks in. */
-    @androidx.annotation.VisibleForTesting
-    internal var radioStartTimeoutMs = 20_000L
     private var currentFolder: OfflineFolder? = null
     private var currentOfflineQueue: List<OfflineTrack> = emptyList()
     private var currentQueueTitle: String = ""
@@ -192,14 +163,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var currentSkipSilence: Boolean = false
     private var currentLoudnessGainDb: Int = 0
 
-    private var adCountdownJob: Job? = null
     private var sleepTimerJob: Job? = null
-    private var reconnectJob: Job? = null
     private var progressJob: Job? = null
-    private var reconnectAttempt = 0
-    private var offlineFallbackCursor = 0
-    private var isAdOverrideActive = false
-    private var isManualAdOverride = false
     private var sleepAtEndOfChapter = false
     @Volatile private var sleepExtendRequested = false
     private val sleepShakeListener by lazy {
@@ -265,87 +230,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Layer 3: Real-time PCM acoustic ad classifier (active on commercial music stations)
-        acousticAnalyzer = AcousticAdAnalyzerProcessor(
-            isAnalysisEnabled = {
-                val st = currentStation
-                PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO &&
-                    currentSettings.adSkipEnabled &&
-                    currentSettings.acousticAdDetectionEnabled &&
-                    st != null &&
-                    !st.isAdFree &&
-                    !st.isTalkHeavy
-            },
-            onAcousticSignal = { signal ->
-                mainHandler.post { handleAcousticSignal(signal) }
-            }
-        )
-
-        icyDataSourceFactory = AdStrippingIcyDataSource.Factory(
-            stripPreRoll = { currentSettings.adSkipEnabled },
-            listener = object : IcyStreamEventListener {
-                override fun onPreRollSkipState(
-                    isSkipping: Boolean,
-                    reason: String?,
-                    estimatedDurationMs: Long?
-                ) {
-                    mainHandler.post {
-                        PlaybackEngineBridge.updateSnapshot { snap ->
-                            snap.copy(
-                                isBuffering = isSkipping || snap.isBuffering,
-                                adGuard = snap.adGuard.copy(
-                                    isStrippingPreRoll = isSkipping,
-                                    reason = if (isSkipping) reason else snap.adGuard.reason
-                                )
-                            )
-                        }
-                    }
-                }
-
-                override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {
-                    mainHandler.post {
-                        handleIncomingRadioMetadata(
-                            rawTitle = streamTitle,
-                            rawArtist = null,
-                            rawIcyMetadata = rawMetadata
-                        )
-                    }
-                }
-            }
-        )
-
-        fallbackIcyDataSourceFactory = AdStrippingIcyDataSource.Factory(
-            stripPreRoll = { true },
-            listener = object : IcyStreamEventListener {
-                override fun onPreRollSkipState(isSkipping: Boolean, reason: String?, estimatedDurationMs: Long?) {}
-                override fun onIcyMetadataReceived(rawMetadata: String, streamTitle: String?) {}
-            }
-        )
-
-        hlsHttpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(12_000)
-
-        val radioRenderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                val delegate = DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(true)
-                    .setEnableAudioOutputPlaybackParameters(false)
-                    // Not setAudioProcessors(): Media3 would append silence skipping + Sonic AFTER the
-                    // DSP, and they reject its float output ("Unhandled input format", no radio).
-                    .setAudioProcessorChain(
-                        AudiophileAudioProcessorChain(radioAudiophileProcessor, listOf(acousticAnalyzer))
-                    )
-                    .build()
-                return AudiophileHiResAudioSink(delegate, radioAudiophileProcessor)
-            }
-        }
+        radio = RadioPlayback(this, audioAttributes, radioAudiophileProcessor, radioHost)
 
         // Flagship Hi-Res FLAC + Audiobook RenderersFactory:
         // - AudiophileHiResAudioSink intercepts 24-bit/32-bit/Float FLAC directly (bypassing Media3's
@@ -375,18 +260,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 .build(),
             youTubeActive = { episodes.youTubeBuffering }
         )
-
-        val radioLoadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 45_000, 1_500, 3_500)
-            .build()
-
-        radioPlayer = ExoPlayer.Builder(this, radioRenderersFactory)
-            .setLoadControl(radioLoadControl)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
-        radioPlayer.addListener(radioPlayerListener)
 
         // ytaudio:// (YouTube channels) is the PCM of YouTube's own player, piped in as WAV;
         // everything else goes through the usual file / content / http sources.
@@ -423,11 +296,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
         })
 
-        adFallbackPlayer = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, false)
-            .setHandleAudioBecomingNoisy(false)
-            .build()
-
         // Second local player for true crossfades: same DSP, no audio focus of its own.
         val crossfadeRenderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -448,25 +316,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             .setHandleAudioBecomingNoisy(false)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
-        timeshift = RadioTimeshiftController(
-            context = this,
-            player = radioPlayer,
-            mainHandler = mainHandler,
-            stripPreRoll = { currentSettings.adSkipEnabled },
-            onPreRollState = { isSkipping, reason ->
-                PlaybackEngineBridge.updateSnapshot { snap ->
-                    snap.copy(
-                        isBuffering = isSkipping || snap.isBuffering,
-                        adGuard = snap.adGuard.copy(
-                            isStrippingPreRoll = isSkipping,
-                            reason = if (isSkipping) reason else snap.adGuard.reason
-                        )
-                    )
-                }
-            },
-            onTitle = { raw, title -> handleIncomingRadioMetadata(rawTitle = title, rawArtist = null, rawIcyMetadata = raw) },
-            onTitleMarked = { savePendingRadioSong() }
-        )
         trueCrossfade = TrueCrossfadeController(localPlayer, crossfadeTailPlayer, mainHandler, audiophileProcessor, crossfadeTailProcessor)
 
         initWifiLock()
@@ -579,23 +428,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }.collect { (settings, stations) ->
                 val prevSettings = currentSettings
                 currentSettings = settings
-                resolvedStations = stations
                 if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
                     localPlayer.shuffleModeEnabled = settings.shuffleOffline
                     localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
                 }
 
-                if (currentStation == null) {
-                    currentStation = stations.firstOrNull { it.id == settings.defaultStationId }
-                        ?: stations.firstOrNull()
-                } else {
-                    val refreshed = stations.firstOrNull { it.id == currentStation?.id }
-                    if (refreshed != null) {
-                        currentStation = refreshed
-                    } else if (!radioPlayer.isPlaying) {
-                        currentStation = stations.firstOrNull()
-                    }
-                }
+                radio.updateStations(stations, settings.defaultStationId)
 
                 applyEffectiveDspForActiveSource()
                 updateGpsRoadNoiseTracker()
@@ -610,7 +448,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
                 PlaybackEngineBridge.updateSnapshot { snap ->
                     snap.copy(
-                        currentStation = currentStation,
+                        currentStation = radio.current,
                         activeDeviceProfileLabel = activeDeviceLabel,
                         adGuard = snap.adGuard.copy(
                             enabled = settings.adSkipEnabled,
@@ -827,10 +665,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
                 when (session.source) {
                     PlaybackSource.RADIO -> {
-                        val st = resolvedStations.firstOrNull { it.id == session.stationId }
-                            ?: resolvedStations.firstOrNull() ?: return@collect
+                        val st = radio.stations.firstOrNull { it.id == session.stationId }
+                            ?: radio.stations.firstOrNull() ?: return@collect
                         hasRestoredLastSession = true
-                        currentStation = st
+                        radio.current = st
                         PlaybackEngineBridge.updateSnapshot { snap ->
                             snap.copy(
                                 activeSource = PlaybackSource.RADIO,
@@ -1007,7 +845,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (restoredEpisodeWaits && snap.activeSource == PlaybackSource.OFFLINE) return
         val state = when (snap.activeSource) {
             PlaybackSource.RADIO -> {
-                val stId = currentStation?.id ?: snap.currentStation?.id ?: return
+                val stId = radio.current?.id ?: snap.currentStation?.id ?: return
                 LastSessionState(source = PlaybackSource.RADIO, stationId = stId)
             }
             PlaybackSource.OFFLINE -> {
@@ -1055,7 +893,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val now = System.currentTimeMillis()
         val entry = when (state.source) {
             PlaybackSource.RADIO -> {
-                val st = currentStation ?: snap.currentStation ?: return
+                val st = radio.current ?: snap.currentStation ?: return
                 pl.radiodrive.app.data.RecentPlay(
                     kind = pl.radiodrive.app.data.RecentKind.RADIO,
                     title = st.name,
@@ -1134,7 +972,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val autoEq = if (pureDirect) null else autoEqFor(currentExtras.autoEqByDevice[activeDeviceKey])
         val radioProfile = AudioDspController.resolveEffectiveProfile(
             source = PlaybackSource.RADIO,
-            isTalkHeavyStation = currentStation?.isTalkHeavy == true,
+            isTalkHeavyStation = radio.current?.isTalkHeavy == true,
             settings = currentSettings
         )
         val radioSubBassShelfDb = if (pureDirect || !radioProfile.eqEnabled) {
@@ -1164,7 +1002,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             RoadNoiseAcousticEngine.computeCompensation(
                 speedKmh = effectiveSpeedKmh,
                 profile = currentSettings.carCabinProfile,
-                isSpeechSource = isAudiobook || (activeSrc == PlaybackSource.RADIO && currentStation?.isTalkHeavy == true)
+                isSpeechSource = isAudiobook || (activeSrc == PlaybackSource.RADIO && radio.current?.isTalkHeavy == true)
             )
         } else RoadNoiseCompensation()
 
@@ -1172,7 +1010,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         val salon = currentExtras.salon
         val salonProfile = if (salon.enabled && !pureDirect) salon.profileFor(activeDeviceKey) else null
         val salonOn = salonProfile != null && (salon.manualActive || (salon.autoDetect && SalonRuntime.dryerDetected.value))
-        val radioSpeech = salonOn && salon.speechClarity && currentStation?.isTalkHeavy == true
+        val radioSpeech = salonOn && salon.speechClarity && radio.current?.isTalkHeavy == true
         val localSpeech = salonOn && salon.speechClarity && (isAudiobook ||
             (activeSrc == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex))))
         val radioSalon = if (salonOn) pl.radiodrive.app.data.SalonMode.dspTarget(salonProfile, salon.strengthPercent, radioSpeech) else null
@@ -1306,6 +1144,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     val k = pl.radiodrive.app.data.ListeningStats.sourceKey(src, episode)
                     if (episode && heard != null) {
                         val url = pl.radiodrive.app.data.PodcastCodec.feedUrlOf(heard).orEmpty()
+                        pendingEpisodeMs[heard.uriString] = url to ((pendingEpisodeMs[heard.uriString]?.second ?: 0L) + 250L)
                         pendingPodcastMs[url] = heard.artist to ((pendingPodcastMs[url]?.second ?: 0L) + 250L)
                         // at 1.5x a skipped minute saves only 40 s of listening
                         val savedUs = ((skippedSilence.totalUs - skippedSilenceSeenUs) / localPlayer.playbackParameters.speed).toLong()
@@ -1317,7 +1156,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
                 if (tickCount % 120 == 0) flushListeningStats() // every ~30 s
                 if (tickCount % 4 == 0) salonTick(audible)
-                if (src == PlaybackSource.RADIO && tickCount % 4 == 0) updateTimeshiftSnapshot()
+                if (src == PlaybackSource.RADIO && tickCount % 4 == 0) radio.updateTimeshiftStatus()
                 if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
                     val rawPos = localPlayer.currentPosition.coerceAtLeast(0L)
                     val rawDur = localPlayer.duration.takeIf { it > 0L } ?: 0L
@@ -1352,7 +1191,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         )
                     }
                     // Smooth Crossfade envelope for Offline Music (disabled during Bit-Perfect Direct or active Sleep Fade!)
-                    val inSleepFade = PlaybackEngineBridge.snapshot.value.sleepTimerRemainingSec in 1..30 || alarmFadeActive
+                    val inSleepFade = PlaybackEngineBridge.snapshot.value.sleepTimerRemainingSec in 1..30 || alarm.isFading
                     // True crossfade (two players) replaces the volume envelope below when switched on.
                     val trueXfadeOn = currentExtras.trueCrossfade && currentSettings.crossfadeSeconds > 0
                     if (trueXfadeOn && !inSleepFade && !currentSettings.bitPerfectDirect && src == PlaybackSource.OFFLINE) {
@@ -1531,8 +1370,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     /** What Android Auto browses and finds. */
     private val library by lazy {
         LibraryBrowser(this, mediaItems, object : LibraryBrowser.Host {
-            override val stations get() = resolvedStations
-            override val station get() = currentStation
+            override val stations get() = radio.stations
+            override val station get() = radio.current
             override val playlists get() = cachedPlaylists
             override val podcasts get() = cachedPodcasts
             override val progress get() = cachedPodcastProgress
@@ -1610,7 +1449,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             SessionButtons.FAV_TRACK -> snap.currentTrack?.uriString?.let { uri ->
                 app.applicationScope.launch { app.preferencesRepository.toggleFavoriteTrack(uri) }
             }
-            SessionButtons.FAV_STATION -> (snap.currentStation ?: currentStation)?.id?.let { id ->
+            SessionButtons.FAV_STATION -> (snap.currentStation ?: radio.current)?.id?.let { id ->
                 app.applicationScope.launch { app.preferencesRepository.toggleFavoriteStation(id) }
             }
             SessionButtons.GO_LIVE -> radioGoLive()
@@ -1655,6 +1494,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private val pendingListeningMs = mutableMapOf<String, Long>()
     /** The same per podcast: feed url -> title and ms. */
     private val pendingPodcastMs = mutableMapOf<String, Pair<String, Long>>()
+    /** And per episode: audio url -> feed url and ms. */
+    private val pendingEpisodeMs = mutableMapOf<String, Pair<String, Long>>()
     /** Time saved by skipping silence, per podcast. */
     private val pendingSilenceUs = mutableMapOf<String, Long>()
 
@@ -1712,11 +1553,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         pendingListeningMs.clear()
         val podcasts = pendingPodcastMs.toMap()
         pendingPodcastMs.clear()
+        val heardEpisodes = pendingEpisodeMs.toMap()
+        pendingEpisodeMs.clear()
         val saved = pendingSilenceUs.toMap()
         pendingSilenceUs.clear()
         app.applicationScope.launch {
             app.preferencesRepository.addListeningTime(java.time.LocalDate.now(), deltas)
             podcasts.forEach { (url, t) -> app.preferencesRepository.addPodcastTime(url, t.first, t.second, (saved[url] ?: 0L) / 1000) }
+            app.preferencesRepository.addEpisodeTimes(heardEpisodes, java.time.LocalDate.now())
         }
     }
 
@@ -1755,123 +1599,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 playbackSpeed = currentAudiobookSpeed,
                 lastPlayedAtMs = now
             )
-        }
-    }
-
-    private fun handleAcousticSignal(signal: AdSignal) {
-        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-        if (!currentSettings.adSkipEnabled || !currentSettings.acousticAdDetectionEnabled) return
-
-        when (signal) {
-            AdSignal.AD_START -> {
-                if (!isAdOverrideActive) {
-                    startMidRollAdOverride(
-                        reason = "Analiza akustyczna: wykryto blok spotów reklamowych",
-                        durationSeconds = currentSettings.adManualSkipSeconds,
-                        manual = false
-                    )
-                }
-            }
-            AdSignal.AD_END -> {
-                if (isAdOverrideActive && !isManualAdOverride) {
-                    cancelAdSkipAndReturn()
-                }
-            }
-            AdSignal.NEUTRAL -> {}
-        }
-    }
-
-    private val radioPlayerListener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            updateWifiLock(isPlaying)
-
-            if (isAdOverrideActive && adFallbackPlayer.mediaItemCount > 0) {
-                if (isPlaying && !adFallbackPlayer.isPlaying) adFallbackPlayer.play()
-                else if (!isPlaying && adFallbackPlayer.isPlaying) adFallbackPlayer.pause()
-            }
-
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(
-                    isPlaying = isPlaying,
-                    // Audible radio is never "buffering", whatever order the pre-roll events arrived in.
-                    isBuffering = if (isPlaying) false else it.isBuffering,
-                    errorMessage = if (isPlaying) null else it.errorMessage
-                )
-            }
-            if (isPlaying) {
-                reconnectAttempt = 0
-                reconnectJob?.cancel()
-                radioStartWatchdog?.cancel()
-            }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            val buffering = playbackState == Player.STATE_BUFFERING
-            if (playbackState == Player.STATE_READY) {
-                radioStartWatchdog?.cancel()
-                quietly { radioDsp.attachToSession(radioPlayer.audioSessionId) }
-            }
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(isBuffering = buffering || it.adGuard.isStrippingPreRoll)
-            }
-        }
-
-        override fun onTracksChanged(tracks: Tracks) {
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            val badge = TrackInspection.formatBadge(tracks)
-            if (badge.codec.isNotBlank()) {
-                radioAudiophileProcessor.dspCore.currentStreamIsLosslessCodec = badge.isLossless
-                PlaybackEngineBridge.updateSnapshot { it.copy(audioFormat = badge) }
-            }
-        }
-
-        override fun onMetadata(metadata: Metadata) {
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            for (i in 0 until metadata.length()) {
-                val entry = metadata[i]
-                if (entry is IcyInfo) {
-                    val raw = runCatching { String(entry.rawMetadata, Charsets.UTF_8) }.getOrNull()
-                    handleIncomingRadioMetadata(entry.title, null, raw)
-                }
-            }
-        }
-
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            val title = mediaMetadata.title?.toString()
-            val artist = mediaMetadata.artist?.toString()
-            if (!title.isNullOrBlank() || !artist.isNullOrBlank()) {
-                handleIncomingRadioMetadata(title, artist, null)
-            }
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            val st = currentStation
-            // Instant automatic failover to backup stream URL (e.g. RedCDN -> Revma)
-            pl.radiodrive.app.util.AppLog.w("Radio", "${st?.name}: ${error.errorCodeName}" + if (usingBackupUrl) " (zapasowy strumień)" else "", error)
-            if (st != null && !usingBackupUrl && st.backupStreamUrl.isNotBlank()) {
-                usingBackupUrl = true
-                playStationUrl(st, st.backupStreamUrl)
-                return
-            }
-            if (st != null && plainHttpStationIds.add(st.id)) {
-                usingBackupUrl = false
-                playStationUrl(st, st.streamUrl)
-                return
-            }
-            val cause = generateSequence(error as Throwable) { it.cause }.last()
-            val detail = cause.message?.take(80)?.let { ": $it" }.orEmpty()
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(
-                    isBuffering = false,
-                    adGuard = it.adGuard.copy(isStrippingPreRoll = false),
-                    errorMessage = "Nie mogę połączyć ze stacją (${error.errorCodeName}$detail). Ponawiam połączenie..."
-                )
-            }
-            scheduleReconnect()
         }
     }
 
@@ -2056,278 +1783,44 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
-    private fun handleIncomingRadioMetadata(
-        rawTitle: String?,
-        rawArtist: String?,
-        rawIcyMetadata: String?
-    ) {
-        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-        val station = currentStation ?: return
-
-        val verdict = adDetector.evaluate(
-            stationName = station.name,
-            isStationAdFree = station.isAdFree,
-            rawTitle = rawTitle,
-            rawArtist = rawArtist,
-            keywordsCsv = currentSettings.adKeywords,
-            rawIcyMetadata = rawIcyMetadata
-        )
-
-        val displayLine = listOfNotNull(rawArtist, rawTitle)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString(" · ")
-
-        // Hide internal technical markers like STOP_AD_BREAK / START_AD_BREAK from UI subtitle
-        if (displayLine.isNotBlank() && !verdict.isExplicitMarker && !verdict.isAd) {
-            PlaybackEngineBridge.recordRadioHistory(station.name, displayLine)
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(liveTitle = station.name, liveSubtitle = displayLine)
-            }
-        }
-
-        if (!currentSettings.adSkipEnabled) return
-
-        when (verdict.signal) {
-            AdSignal.AD_START -> {
-                if (!isAdOverrideActive) {
-                    val sec = verdict.durationMs
-                        ?.let { ((it + 999L) / 1000L).toInt().coerceIn(10, 300) }
-                        ?: currentSettings.adManualSkipSeconds
-                    startMidRollAdOverride(
-                        reason = verdict.reason ?: "Wykryto reklamę w strumieniu",
-                        durationSeconds = sec,
-                        manual = false
-                    )
-                }
-            }
-            AdSignal.AD_END -> {
-                if (isAdOverrideActive && !isManualAdOverride) {
-                    cancelAdSkipAndReturn()
-                }
-            }
-            AdSignal.NEUTRAL -> {}
-        }
-    }
-
-    private fun scheduleReconnect() {
-        reconnectJob?.cancel()
-        if (reconnectAttempt >= 6) {
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(errorMessage = "Brak sieci. Przełącz na Muzykę lub Audiobooki offline.")
-            }
-            return
-        }
-        val delayMs = (2000L * (1 shl reconnectAttempt.coerceAtMost(3))).coerceAtMost(16_000L)
-        reconnectAttempt++
-        reconnectJob = serviceScope.launch {
-            delay(delayMs)
-            val station = currentStation ?: return@launch
-            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
-                playStation(station)
-            }
-        }
-    }
-
     override fun playStation(station: RadioStation) {
         hasUserInitiatedPlayback = true
         trueCrossfade.cancel()
         clearAbLoop()
         clearSpectrum()
-        usingBackupUrl = false
-        playStationUrl(station, station.streamUrl)
+        radio.play(station)
         applyEffectiveDspForActiveSource()
         persistLastSessionSnapshot(force = true)
     }
 
-    private fun playStationUrl(station: RadioStation, url: String) {
-        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
-            persistCurrentAudiobookProgress(force = true)
-        }
-        reconnectJob?.cancel()
-        stopAdOverrideInternal()
-        localPlayer.stop()
-        applyLoudnessGain(0)
-        mediaLibrarySession?.player = radioPlayer
+    private val radioHost = object : RadioPlayback.Host {
+        override val app get() = this@RadioMediaService.app
+        override val scope get() = serviceScope
+        override val handler get() = mainHandler
+        override val settings get() = currentSettings
+        override val extras get() = currentExtras
+        override fun playStation(station: RadioStation) = this@RadioMediaService.playStation(station)
+        override fun applyDsp() = applyEffectiveDspForActiveSource()
+        override fun attachEffects(audioSessionId: Int) = radioDsp.attachToSession(audioSessionId)
+        override fun holdWifi(hold: Boolean) = updateWifiLock(hold)
 
-        currentStation = station
-        adDetector.reset()
-        acousticAnalyzer.resetAnalyzer()
-        radioAudiophileProcessor.dspCore.resetMasteringTelemetry()
-        radioAudiophileProcessor.dspCore.currentStreamIsLosslessCodec = false
-        PlaybackEngineBridge.clearMasteringTelemetry()
-        radioPlayer.volume = 1f
-
-        val mediaItem = MediaItem.Builder()
-            .setMediaId("radio:${station.id}")
-            .setUri(url)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(station.name)
-                    .setArtist(station.subtitle)
-                    .setIsPlayable(true)
-                    .setIsBrowsable(false)
-                    .build()
-            )
-            .build()
-
-        val retiredTimeshift = timeshift.detach()
-        pendingRadioSongStart = null
-        val isHls = url.contains(".m3u8", ignoreCase = true)
-        val timeshiftSource = if (!isHls && station.id !in plainHttpStationIds && currentExtras.radioTimeshift) {
-            runCatching { timeshift.start(url, mediaItem) }
-                .onFailure { android.util.Log.w(TAG, "Timeshift unavailable, playing live", it) }
-                .getOrNull()
-        } else null
-        val mediaSource = when {
-            isHls -> HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
-            // Media3's own HTTP stack also parses ICY titles (delivered via onMetadata).
-            station.id in plainHttpStationIds -> ProgressiveMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
-            timeshiftSource != null -> timeshiftSource
-            else -> ProgressiveMediaSource.Factory(icyDataSourceFactory).createMediaSource(mediaItem)
-        }
-
-        radioPlayer.setMediaSource(mediaSource)
-        radioPlayer.prepare()
-        retiredTimeshift.release()
-        PlaybackEngineBridge.updateSnapshot {
-            if (timeshift.isActive) it.copy(radioBehindLiveMs = 0L, radioTimeshiftMaxMs = 0L)
-            else it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L)
-        }
-        radioPlayer.play()
-        armRadioStartWatchdog(station)
-
-        PlaybackEngineBridge.updateSnapshot { snap ->
-            snap.copy(
-                activeSource = PlaybackSource.RADIO,
-                currentStation = station,
-                liveTitle = station.name,
-                liveSubtitle = station.subtitle,
-                liveArtworkPath = station.faviconUrl,
-                isBuffering = true,
-                positionMs = 0L,
-                durationMs = 0L,
-                errorMessage = null,
-                adGuard = snap.adGuard.copy(
-                    isStrippingPreRoll = false,
-                    isSkippingAd = false,
-                    reason = null,
-                    secondsRemaining = 0,
-                    returnStationName = null
-                )
-            )
-        }
-        applyEffectiveDspForActiveSource()
-    }
-
-    private fun stopTimeshift() {
-        timeshift.stop()
-        pendingRadioSongStart = null
-        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = -1L, radioTimeshiftMaxMs = 0L) }
-    }
-
-    private fun updateTimeshiftSnapshot() {
-        val (behind, max) = timeshift.status() ?: return
-        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind, radioTimeshiftMaxMs = max) }
-    }
-
-    /** Song waiting to finish before it is saved (start position in the current ring). */
-    private var pendingRadioSongStart: Long? = null
-
-    override fun radioSaveSong() {
-        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-        if (!timeshift.isActive) {
-            PlaybackEngineBridge.postUserMessage("Zapis utworu działa przy włączonym cofaniu radia (Ustawienia → Radio).")
-            return
-        }
-        val song = timeshift.audibleSong()
-        when {
-            song == null -> PlaybackEngineBridge.postUserMessage("Stacja nie podała jeszcze tytułu tego utworu, więc nie wiem, gdzie się zaczyna.")
-            !song.startsInBuffer -> PlaybackEngineBridge.postUserMessage("Początek „${song.title}” nie mieści się już w buforze.")
-            !song.finished -> {
-                pendingRadioSongStart = song.start
-                PlaybackEngineBridge.postUserMessage("Zapiszę „${song.title}”, gdy utwór się skończy.")
+        override fun onStationStarting() {
+            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
+                persistCurrentAudiobookProgress(force = true)
             }
-            else -> saveRadioSong(song)
+            localPlayer.stop()
+            applyLoudnessGain(0)
+            mediaLibrarySession?.player = radioPlayer
         }
     }
 
-    private fun savePendingRadioSong() {
-        val start = pendingRadioSongStart ?: return
-        val song = timeshift.currentRing?.songAt(start) ?: return
-        if (!song.finished) return
-        pendingRadioSongStart = null
-        saveRadioSong(song)
-    }
+    override fun radioSaveSong() = radio.saveSong()
 
-    private fun saveRadioSong(song: TimeshiftSong) {
-        val ring = timeshift.currentRing ?: return
-        val station = currentStation?.name
-        app.applicationScope.launch {
-            val result = runCatching {
-                val range = RadioSongClip.range(song, ring.bytesPerMs(), ring.oldestPos, ring.writePos)
-                val ext = RadioRecorder.extensionFor(ring.contentType)
-                val (artist, title) = RadioSongClip.splitTitle(song.title)
-                app.radioRecorder.saveFile(RadioSongClip.fileName(song.title, ext), RadioRecorder.mimeFor(ext)) { out ->
-                    if (ext == "mp3" || ext == "aac") out.write(RadioSongClip.id3v2(title, artist, station))
-                    if (ring.copyRange(range.first, range.last + 1, out) <= 0L) throw IllegalStateException("bufor jest pusty")
-                }
-            }
-            PlaybackEngineBridge.postUserMessage(
-                result.fold(
-                    { "Zapisano utwór: $it (Muzyka/3DAC Player)" },
-                    { "Nie udało się zapisać utworu: ${it.message ?: "błąd zapisu"}" }
-                )
-            )
-        }
-    }
+    override fun radioGoLive() = radio.goLive()
 
-    override fun radioGoLive() {
-        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-        if (!timeshift.goLive()) return
-        PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = 0L) }
-        if (!radioPlayer.playWhenReady) radioPlayer.play()
-    }
+    override fun triggerManualAdSkip() = radio.toggleAdSkip()
 
-    /**
-     * A station that is still "connecting" after [radioStartTimeoutMs] never fails on its own
-     * (the stream just sends nothing usable), which left an endless spinner. Walk the fallbacks:
-     * backup URL, then Media3's plain HTTP stack, then a visible error instead of the spinner.
-     */
-    private fun armRadioStartWatchdog(station: RadioStation) {
-        radioStartWatchdog?.cancel()
-        radioStartWatchdog = serviceScope.launch {
-            delay(radioStartTimeoutMs)
-            val snap = PlaybackEngineBridge.snapshot.value
-            if (snap.activeSource != PlaybackSource.RADIO || currentStation?.id != station.id) return@launch
-            if (radioPlayer.isPlaying || radioPlayer.playbackState == Player.STATE_READY) return@launch
-            if (!radioPlayer.playWhenReady || isAdOverrideActive) return@launch
-            android.util.Log.w(TAG, "Radio start timeout on ${station.name} (backup=$usingBackupUrl, plain=${station.id in plainHttpStationIds})")
-            when {
-                !usingBackupUrl && station.backupStreamUrl.isNotBlank() -> {
-                    usingBackupUrl = true
-                    playStationUrl(station, station.backupStreamUrl)
-                }
-                plainHttpStationIds.add(station.id) -> {
-                    usingBackupUrl = false
-                    playStationUrl(station, station.streamUrl)
-                }
-                else -> {
-                    radioPlayer.stop()
-                    stopTimeshift()
-                    PlaybackEngineBridge.updateSnapshot {
-                        it.copy(
-                            isBuffering = false,
-                            isPlaying = false,
-                            adGuard = it.adGuard.copy(isStrippingPreRoll = false),
-                            errorMessage = "${station.name} nie przesyła dźwięku. Sprawdź internet " +
-                                "(i czy 3DAC Player ma dostęp do danych w ustawieniach systemu) albo wybierz inną stację."
-                        )
-                    }
-                }
-            }
-        }
-    }
+    override fun cancelAdSkipAndReturn() = radio.cancelAdSkipAndReturn()
 
     override fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int) {
         currentFolder = folder
@@ -2349,11 +1842,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             persistCurrentAudiobookProgress(force = true)
         }
 
-        reconnectJob?.cancel()
-        stopAdOverrideInternal()
-        radioPlayer.stop()
-        stopTimeshift()
-        updateWifiLock(false)
+        radio.stop()
         mediaLibrarySession?.player = sessionLocalPlayer
 
         currentQueueTitle = queueTitle
@@ -2483,11 +1972,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             persistCurrentAudiobookProgress(force = true)
         }
 
-        reconnectJob?.cancel()
-        stopAdOverrideInternal()
-        radioPlayer.stop()
-        stopTimeshift()
-        updateWifiLock(false)
+        radio.stop()
         mediaLibrarySession?.player = sessionLocalPlayer
 
         var safeIdx = chapterIndex.coerceIn(0, audiobook.chapters.lastIndex)
@@ -2603,7 +2088,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         episodes.cancelSleepAtChapterEnd()
         // Always restore full volume if cancelling/changing an active fade-out
         localPlayer.volume = 1f
-        if (!isAdOverrideActive) radioPlayer.volume = 1f
+        radio.setVolume(1f)
 
         if (minutes == SleepTimer.END_OF_ITEM) {
             // "End of chapter" (audiobooks) / "end of track" (music) sleep timer, -1 in UI state
@@ -2626,14 +2111,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     sleepShakeListener.unregister()
                     remaining += 10 * 60
                     localPlayer.volume = 1f
-                    if (!isAdOverrideActive) radioPlayer.volume = 1f else adFallbackPlayer.volume = 1f
+                    radio.setVolume(1f)
                 }
                 PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = remaining) }
                 if (remaining <= fadeWindowSec) {
                     val vol = SmartLibraryEngine.computeSleepFadeVolume(remaining, fadeWindowSec)
                     val src = PlaybackEngineBridge.snapshot.value.activeSource
                     if (src == PlaybackSource.RADIO) {
-                        if (!isAdOverrideActive) radioPlayer.volume = vol else adFallbackPlayer.volume = vol
+                        radio.setVolume(vol)
                     } else {
                         localPlayer.volume = vol
                     }
@@ -2657,7 +2142,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     localPlayer.volume = 1f
                 } else {
                     radioPlayer.pause()
-                    if (!isAdOverrideActive) radioPlayer.volume = 1f else adFallbackPlayer.volume = 1f
+                    radio.setVolume(1f)
                 }
             }
         }
@@ -2675,8 +2160,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (src == PlaybackSource.OFFLINE && localPlayer.isPlaying) episodes.softSeek { episodes.seekToMediaMs(track, target) } else episodes.seekToMediaMs(track, target)
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
         } else if (src == PlaybackSource.RADIO) {
-            val behind = timeshift.seekBy(deltaMs) ?: return
-            PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind) }
+            radio.seekBy(deltaMs)
         }
     }
 
@@ -2728,7 +2212,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             mediaId.startsWith("radio:") -> {
                 val stId = mediaId.removePrefix("radio:")
-                resolvedStations.firstOrNull { it.id == stId }?.let { st ->
+                radio.stations.firstOrNull { it.id == stId }?.let { st ->
                     mainHandler.post { playStation(st) }
                 }
             }
@@ -2772,7 +2256,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (radioPlayer.isPlaying || localPlayer.isPlaying) return
         val snap = PlaybackEngineBridge.snapshot.value
         val hasLoadedState = when (snap.activeSource) {
-            PlaybackSource.RADIO -> radioPlayer.mediaItemCount > 0 || currentStation != null
+            PlaybackSource.RADIO -> radioPlayer.mediaItemCount > 0 || radio.current != null
             else -> localPlayer.mediaItemCount > 0
         }
         if (hasRestoredLastSession || hasLoadedState) {
@@ -2877,30 +2361,36 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun playLastStation() {
         serviceScope.launch {
             val lastId = app.preferencesRepository.lastSessionFlow.first()?.stationId.orEmpty()
-            val station = currentStation
-                ?: resolvedStations.firstOrNull { it.id == lastId }
-                ?: resolvedStations.firstOrNull { it.id == currentSettings.defaultStationId }
-                ?: resolvedStations.firstOrNull()
+            val station = radio.current
+                ?: radio.stations.firstOrNull { it.id == lastId }
+                ?: radio.stations.firstOrNull { it.id == currentSettings.defaultStationId }
+                ?: radio.stations.firstOrNull()
                 ?: return@launch
             playStation(station)
         }
     }
 
-    // ==================== WAKE-UP ALARM (Budzik) ====================
-
-    private var alarmJob: Job? = null
-    @Volatile private var alarmFadeActive = false
-    private var alarmRingtone: android.media.Ringtone? = null
+    /** The wake-up alarm: what it plays, its notification and the fade-in. */
+    private val alarm by lazy {
+        AlarmPlayback(
+            service = this,
+            app = app,
+            scope = serviceScope,
+            player = this,
+            stations = { radio.stations },
+            isAnythingPlaying = ::isAnythingPlaying,
+            setVolume = ::setAllPlayersVolume
+        )
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_PLAY -> {
-                startAlarmForeground()
-                startAlarmPlayback()
+                alarm.start()
                 return START_NOT_STICKY
             }
             pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_STOP -> {
-                stopAlarm(pausePlayback = true)
+                alarm.stop()
                 return START_NOT_STICKY
             }
             ACTION_LISTEN_NEXT -> {
@@ -2915,165 +2405,27 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         return super.onStartCommand(intent, flags, startId)
     }
 
-    private fun alarmNotification(text: String): android.app.Notification {
-        val nm = getSystemService(android.app.NotificationManager::class.java)
-        nm?.createNotificationChannel(
-            android.app.NotificationChannel(ALARM_CHANNEL_ID, "Budzik", android.app.NotificationManager.IMPORTANCE_HIGH)
-        )
-        val stop = PendingIntent.getService(
-            this,
-            43,
-            Intent(this, RadioMediaService::class.java).setAction(pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val open = PendingIntent.getActivity(
-            this,
-            44,
-            Intent(this, pl.radiodrive.app.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        return androidx.core.app.NotificationCompat.Builder(this, ALARM_CHANNEL_ID)
-            .setSmallIcon(pl.radiodrive.app.R.drawable.ic_widget_play)
-            .setContentTitle("Budzik 3DAC")
-            .setContentText(text)
-            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(open)
-            .addAction(0, "Zatrzymaj", stop)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun startAlarmForeground() {
-        quietly {
-            androidx.core.app.ServiceCompat.startForeground(
-                this,
-                ALARM_NOTIFICATION_ID,
-                alarmNotification("Dzień dobry! Włączam muzykę…"),
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                } else 0
-            )
-        }
-    }
-
     private fun setAllPlayersVolume(volume: Float) {
         localPlayer.volume = volume
-        if (!isAdOverrideActive) radioPlayer.volume = volume else adFallbackPlayer.volume = volume
+        radio.setVolume(volume)
     }
 
-    private fun isAnythingPlaying() = radioPlayer.isPlaying || localPlayer.isPlaying || adFallbackPlayer.isPlaying
+    /** The next volume of the series a finished book belongs to. */
+    private fun nextVolumeAfter(book: Audiobook, books: List<Audiobook>): Audiobook? =
+        AudiobookSeries.next(book.id, AudiobookSeries.all(books, currentExtras.bookSeries))?.book
 
-    /**
-     * Starts the configured alarm source with a gradual fade-in. If nothing is audible after 25 s
-     * (no network, station down) it falls back to the offline library, and finally to the system alarm sound.
-     */
-    private fun startAlarmPlayback() {
-        alarmJob?.cancel()
-        alarmJob = serviceScope.launch {
-            val config = app.preferencesRepository.alarmFlow.first()
-            withTimeoutOrNull(5_000L) { while (resolvedStations.isEmpty()) delay(100L) }
-            val fadeSec = config.fadeInSec
-            alarmFadeActive = fadeSec > 0
-            setAllPlayersVolume(if (fadeSec > 0) 0.05f else 1f)
-            when (config.source) {
-                pl.radiodrive.app.alarm.AlarmSource.LAST_STATION -> playLastStation()
-                pl.radiodrive.app.alarm.AlarmSource.STATION ->
-                    resolvedStations.firstOrNull { it.id == config.stationId }?.let { playStation(it) } ?: playLastStation()
-                pl.radiodrive.app.alarm.AlarmSource.PLAYLIST -> {
-                    val playlist = app.preferencesRepository.playlistsFlow.first().firstOrNull { it.id == config.playlistId }
-                    val folders = ensureMusicLibraryLoaded()
-                    val tracks = playlist?.let {
-                        pl.radiodrive.app.data.PlaylistCodec.resolve(it.entries, OfflineLibraryOrganizer.allTracks(folders))
-                    }.orEmpty()
-                    if (tracks.isNotEmpty()) playOfflineQueue(playlist?.name ?: "Budzik", tracks, 0) else playLastStation()
-                }
-                pl.radiodrive.app.alarm.AlarmSource.RESUME -> resumePlayback()
-            }
-            val started = withTimeoutOrNull(25_000L) {
-                while (!isAnythingPlaying()) delay(500L)
-                true
-            } ?: false
-            if (!started) {
-                val folders = ensureMusicLibraryLoaded()
-                val all = OfflineLibraryOrganizer.allTracks(folders)
-                if (all.isNotEmpty()) {
-                    playOfflineQueue("Budzik (offline)", all.shuffled().take(50), 0)
-                    withTimeoutOrNull(10_000L) { while (!isAnythingPlaying()) delay(500L) }
-                }
-                if (!isAnythingPlaying()) {
-                    playSystemAlarmSound()
-                    alarmFadeActive = false
-                    return@launch
-                }
-            }
-            // Media3 now shows the playback notification; drop the temporary alarm one.
-            androidx.core.app.NotificationManagerCompat.from(this@RadioMediaService).cancel(ALARM_NOTIFICATION_ID)
-            if (fadeSec > 0) {
-                val steps = fadeSec * 4
-                for (i in 1..steps) {
-                    if (!alarmFadeActive) break
-                    setAllPlayersVolume(0.05f + 0.95f * i / steps)
-                    delay(250L)
-                }
-            }
-            alarmFadeActive = false
-            setAllPlayersVolume(1f)
-        }
-    }
-
-    /** The UI normally fills the library cache; when the alarm cold-starts the process, read it from the DB. */
-    private suspend fun ensureMusicLibraryLoaded(): List<pl.radiodrive.app.model.OfflineFolder> {
-        PlaybackEngineBridge.cachedFolders.value.takeIf { it.isNotEmpty() }?.let { return it }
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching {
-                app.libraryIndexer.loadCachedMusic(app.preferencesRepository.folderUrisFlow.first())
-            }.getOrDefault(emptyList())
-        }
-        if (loaded.isNotEmpty() && PlaybackEngineBridge.cachedFolders.value.isEmpty()) {
-            PlaybackEngineBridge.updateCachedFolders(loaded)
-        }
-        return PlaybackEngineBridge.cachedFolders.value.ifEmpty { loaded }
-    }
-
-    private fun playSystemAlarmSound() {
-        val uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(this, android.media.RingtoneManager.TYPE_ALARM)
-            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-            ?: return
-        alarmRingtone?.stop()
-        alarmRingtone = android.media.RingtoneManager.getRingtone(this, uri)?.apply {
-            audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
-            play()
-        }
-        getSystemService(android.app.NotificationManager::class.java)
-            ?.notify(ALARM_NOTIFICATION_ID, alarmNotification("Brak sieci i muzyki offline – dzwonek systemowy."))
-        serviceScope.launch {
-            delay(5 * 60_000L)
-            alarmRingtone?.stop()
-            alarmRingtone = null
-        }
-    }
-
-    private fun stopAlarm(pausePlayback: Boolean) {
-        alarmJob?.cancel()
-        alarmFadeActive = false
-        alarmRingtone?.stop()
-        alarmRingtone = null
-        setAllPlayersVolume(1f)
-        if (pausePlayback && isAnythingPlaying()) togglePlayPause()
-        androidx.core.app.NotificationManagerCompat.from(this).cancel(ALARM_NOTIFICATION_ID)
-        if (!isAnythingPlaying()) {
-            androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
-        }
-    }
+    private fun isAnythingPlaying() = radio.isPlaying || localPlayer.isPlaying
 
     override fun resumeLatestAudiobook() {
         serviceScope.launch {
             val current = currentAudiobook
+            if (current?.isCompleted == true) {
+                val next = nextVolumeAfter(current, PlaybackEngineBridge.cachedAudiobooks.value)
+                if (next != null) {
+                    playAudiobook(next)
+                    return@launch
+                }
+            }
             if (current != null && current.chapters.isNotEmpty()) {
                 if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
                     if (!localPlayer.isPlaying) togglePlayPause()
@@ -3085,7 +2437,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val books = withTimeoutOrNull(5_000L) {
                 PlaybackEngineBridge.cachedAudiobooks.first { it.isNotEmpty() }
             }.orEmpty()
-            val book = books
+            val last = books.filter { it.lastPlayedAtMs > 0L }.maxByOrNull { it.lastPlayedAtMs }
+            val book = last?.takeIf { it.isCompleted }?.let { nextVolumeAfter(it, books) } ?: books
                 .filter { it.chapters.isNotEmpty() && !it.isCompleted && it.lastPlayedAtMs > 0L }
                 .maxByOrNull { it.lastPlayedAtMs }
                 ?: return@launch
@@ -3111,23 +2464,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 localPlayer.play()
             }
         } else {
-            if (radioPlayer.isPlaying) {
-                radioPlayer.pause()
-                if (isAdOverrideActive) adFallbackPlayer.pause()
-            } else {
-                if (radioPlayer.mediaItemCount == 0) {
-                    val defaultStation = currentStation
-                        ?: resolvedStations.firstOrNull { it.id == currentSettings.defaultStationId }
-                        ?: resolvedStations.firstOrNull()
-                    if (defaultStation != null) playStation(defaultStation)
-                } else {
-                    if (radioPlayer.playbackState == Player.STATE_IDLE) radioPlayer.prepare()
-                    radioPlayer.play()
-                    if (isAdOverrideActive && adFallbackPlayer.mediaItemCount > 0) {
-                        adFallbackPlayer.play()
-                    }
-                }
-            }
+            radio.togglePlayPause()
         }
     }
 
@@ -3136,9 +2473,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             if (localPlayer.hasNextMediaItem()) localPlayer.seekToNextMediaItem()
             else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) localPlayer.seekTo(0, 0L)
-        } else if (resolvedStations.isNotEmpty()) {
-            val idx = resolvedStations.indexOfFirst { it.id == currentStation?.id }.coerceAtLeast(0)
-            playStation(resolvedStations[(idx + 1) % resolvedStations.size])
+        } else {
+            radio.neighbour(1)?.let { playStation(it) }
         }
     }
 
@@ -3150,9 +2486,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) {
                 localPlayer.seekTo(localPlayer.mediaItemCount - 1, 0L)
             }
-        } else if (resolvedStations.isNotEmpty()) {
-            val idx = resolvedStations.indexOfFirst { it.id == currentStation?.id }.coerceAtLeast(0)
-            playStation(resolvedStations[(idx - 1 + resolvedStations.size) % resolvedStations.size])
+        } else {
+            radio.neighbour(-1)?.let { playStation(it) }
         }
     }
 
@@ -3164,129 +2499,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (episodes.isYouTubeTrack(track)) episodes.seekToMediaMs(track, (positionMs.coerceAtLeast(0L) * episodes.mediaTimeFactor(track)).toLong())
             else localPlayer.seekTo(positionMs.coerceAtLeast(0L))
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
-        }
-    }
-
-    override fun triggerManualAdSkip() {
-        if (isAdOverrideActive) {
-            cancelAdSkipAndReturn()
-            return
-        }
-        startMidRollAdOverride(
-            reason = "Ręczne pominięcie reklamy",
-            durationSeconds = currentSettings.adManualSkipSeconds,
-            manual = true
-        )
-    }
-
-    private fun startMidRollAdOverride(reason: String, durationSeconds: Int, manual: Boolean) {
-        val originStation = currentStation ?: resolvedStations.firstOrNull() ?: return
-        isAdOverrideActive = true
-        isManualAdOverride = manual
-        radioPlayer.volume = 0f
-
-        val action = currentSettings.adSkipAction
-        val folders = PlaybackEngineBridge.cachedFolders.value
-        val fallbackFolder = folders.firstOrNull {
-            it.uriString == currentSettings.fallbackFolderUri && it.tracks.isNotEmpty()
-        } ?: folders.firstOrNull { it.tracks.isNotEmpty() }
-
-        var fallbackSubtitle: String? = null
-
-        when (action) {
-            AdSkipAction.SWITCH_TO_OFFLINE -> {
-                if (fallbackFolder != null) {
-                    val idx = offlineFallbackCursor % fallbackFolder.tracks.size
-                    offlineFallbackCursor++
-                    val track = fallbackFolder.tracks[idx]
-                    val items = fallbackFolder.tracks.map { MediaItem.fromUri(it.uriString.toUri()) }
-                    adFallbackPlayer.setMediaItems(items, idx, 0L)
-                    adFallbackPlayer.volume = 1f
-                    adFallbackPlayer.prepare()
-                    adFallbackPlayer.play()
-                    fallbackSubtitle = "Reklama pominięta · Offline: ${track.title}"
-                } else {
-                    fallbackSubtitle = startRadio357FallbackOrMute(originStation)
-                }
-            }
-            AdSkipAction.SWITCH_TO_RADIO_357 -> {
-                fallbackSubtitle = startRadio357FallbackOrMute(originStation)
-            }
-            AdSkipAction.MUTE -> {
-                adFallbackPlayer.stop()
-                fallbackSubtitle = "Reklama wyciszona · czekam na powrót muzyki"
-            }
-        }
-
-        adCountdownJob?.cancel()
-        adCountdownJob = serviceScope.launch {
-            var remaining = durationSeconds
-            while (remaining > 0 && isActive) {
-                PlaybackEngineBridge.updateSnapshot { snap ->
-                    snap.copy(
-                        liveSubtitle = fallbackSubtitle,
-                        adGuard = AdGuardStatus(
-                            enabled = currentSettings.adSkipEnabled,
-                            action = action,
-                            isStrippingPreRoll = false,
-                            isSkippingAd = true,
-                            reason = reason,
-                            secondsRemaining = remaining,
-                            returnStationName = originStation.name
-                        )
-                    )
-                }
-                delay(1000L)
-                remaining--
-            }
-            if (isActive) cancelAdSkipAndReturn()
-        }
-    }
-
-    private fun startRadio357FallbackOrMute(originStation: RadioStation): String {
-        val r357 = resolvedStations.firstOrNull { it.id == DefaultStations.RADIO_357_ID }
-        return if (r357 != null && originStation.id != r357.id) {
-            val item = MediaItem.fromUri(r357.streamUrl)
-            val src = ProgressiveMediaSource.Factory(fallbackIcyDataSourceFactory).createMediaSource(item)
-            adFallbackPlayer.setMediaSource(src)
-            adFallbackPlayer.volume = 1f
-            adFallbackPlayer.prepare()
-            adFallbackPlayer.play()
-            "Reklama pominięta · gra chwilowo Radio 357"
-        } else {
-            adFallbackPlayer.stop()
-            "Reklama wyciszona · czekam na powrót audycji"
-        }
-    }
-
-    override fun cancelAdSkipAndReturn() {
-        stopAdOverrideInternal()
-        radioPlayer.volume = 1f
-        val station = currentStation
-        if (station != null) {
-            PlaybackEngineBridge.updateSnapshot { snap ->
-                snap.copy(liveTitle = station.name, liveSubtitle = station.subtitle)
-            }
-        }
-    }
-
-    private fun stopAdOverrideInternal() {
-        adCountdownJob?.cancel()
-        adCountdownJob = null
-        isAdOverrideActive = false
-        isManualAdOverride = false
-        adFallbackPlayer.stop()
-        adFallbackPlayer.clearMediaItems()
-        radioPlayer.volume = 1f
-        PlaybackEngineBridge.updateSnapshot { snap ->
-            snap.copy(
-                adGuard = snap.adGuard.copy(
-                    isSkippingAd = false,
-                    reason = null,
-                    secondsRemaining = 0,
-                    returnStationName = null
-                )
-            )
         }
     }
 
@@ -3515,23 +2727,17 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         quietly { unregisterReceiver(bluetoothReceiver) }
         radioDsp.release()
         localDsp.release()
-        adCountdownJob?.cancel()
         sleepTimerJob?.cancel()
         sleepShakeListener.unregister()
-        alarmJob?.cancel()
-        alarmRingtone?.stop()
-        reconnectJob?.cancel()
+        alarm.release()
         progressJob?.cancel()
         serviceScope.cancel()
         mediaLibrarySession?.release()
         mediaLibrarySession = null
-        radioPlayer.removeListener(radioPlayerListener)
         localPlayer.removeListener(localPlayerListener)
-        radioPlayer.release()
-        stopTimeshift()
+        radio.release()
         trueCrossfade.release()
         localPlayer.release()
-        adFallbackPlayer.release()
         super.onDestroy()
     }
 
@@ -3541,8 +2747,6 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         const val ACTION_LISTEN_NEXT = "pl.radiodrive.app.action.SERVICE_LISTEN_NEXT"
         /** Legacy MediaBrowserCompat root hint read by Android Auto to show the search button. */
         private const val EXTRA_SEARCH_SUPPORTED = "android.media.browse.SEARCH_SUPPORTED"
-        private const val ALARM_CHANNEL_ID = "alarm"
-        private const val ALARM_NOTIFICATION_ID = 4107
         private const val SALON_BREAK_NOTIFICATION_ID = 3602
     }
 }

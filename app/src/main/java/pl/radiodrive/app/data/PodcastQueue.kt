@@ -50,6 +50,7 @@ object PodcastQueue {
                     .put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs)
                     .apply {
                         if (e.chaptersUrl.isNotBlank()) put("cu", e.chaptersUrl)
+                        if (e.transcriptUrl.isNotBlank()) put("tr", e.transcriptUrl)
                         if (e.chapters.isNotEmpty()) put("ch", PodcastCodec.encodeChapters(e.chapters))
                         if (e.imageUrl.isNotBlank()) put("im", e.imageUrl)
                         if (q.addedAtMs > 0L) put("ad", q.addedAtMs)
@@ -74,6 +75,7 @@ object PodcastQueue {
                     pubDateMs = o.optLong("d"),
                     durationMs = o.optLong("l"),
                     chaptersUrl = o.optString("cu").takeIf { PodcastCodec.isHttpUrl(it) }.orEmpty(),
+                    transcriptUrl = o.optString("tr").takeIf { PodcastCodec.isHttpUrl(it) }.orEmpty(),
                     chapters = PodcastCodec.decodeChapters(o.optJSONArray("ch")),
                     // queued before 3.8.1: a video's own picture is known from its id, not the channel's newest one
                     imageUrl = o.optString("im").takeIf { PodcastCodec.isHttpUrl(it) }

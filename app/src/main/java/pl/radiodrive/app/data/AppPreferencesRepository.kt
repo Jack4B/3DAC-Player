@@ -877,6 +877,7 @@ class AppPreferencesRepository(private val context: Context) {
             map.remove(audioUrl)
             map[audioUrl] = PodcastCodec.FINISHED
             p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+            p[listeningTopsKey]?.let { p[listeningTopsKey] = ListeningStats.recordEpisodeFinished(it, audioUrl) }
             val extras = ExtrasSettings.decode(p[extrasKey])
             if (PodcastQueue.contains(extras.podcastQueue, audioUrl)) {
                 val without = extras.copy(podcastQueue = PodcastQueue.remove(extras.podcastQueue, audioUrl))
@@ -920,6 +921,20 @@ class AppPreferencesRepository(private val context: Context) {
         context.radioDriveDataStore.edit { prefs ->
             val withTime = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
             prefs[listeningTopsKey] = ListeningStats.recordSilenceSaved(withTime, feedUrl, silenceSavedMs)
+        }
+    }
+
+    /** Which episodes were listened to ([heardMs]: audio url -> feed url and time), for "finished" and "given up". */
+    suspend fun addEpisodeTimes(heardMs: Map<String, Pair<String, Long>>, day: java.time.LocalDate) {
+        if (heardMs.isEmpty()) return
+        context.radioDriveDataStore.edit { p ->
+            val progress = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty())
+            var tops = p[listeningTopsKey].orEmpty()
+            heardMs.forEach { (url, t) ->
+                // the last seconds of an episode already counted as finished
+                if (progress[url] != PodcastCodec.FINISHED) tops = ListeningStats.recordEpisodeTime(tops, url, t.first, t.second, day)
+            }
+            p[listeningTopsKey] = ListeningStats.settleEpisodes(tops, day) { progress[it] == PodcastCodec.FINISHED }
         }
     }
 

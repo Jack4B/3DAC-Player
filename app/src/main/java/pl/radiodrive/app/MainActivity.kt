@@ -225,6 +225,10 @@ class MainActivity : ComponentActivity() {
                     play = { _, _ -> }, markPlayed = { _, _ -> },
                     setNotify = viewModel.podcastCenter::setPodcastNotify,
                     setAutoDownload = viewModel.podcastCenter::setPodcastAutoDownload,
+                    setDownloadLimit = viewModel.podcastCenter::setPodcastDownloadLimit,
+                    setPrefetchNext = viewModel.podcastCenter::setPodcastPrefetchNext,
+                    downloadsUsed = viewModel.podcastCenter::podcastDownloadsUsed,
+                    clearDownloads = viewModel.podcastCenter::clearPodcastDownloads,
                     setAutoHideDays = viewModel.podcastCenter::setPodcastAutoHideDays,
                     setDigest = viewModel.podcastCenter::setPodcastDigest,
                     setSponsorBlock = viewModel.podcastCenter::setSponsorBlock,
@@ -374,6 +378,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val extrasState by viewModel.extras.collectAsStateWithLifecycle()
+            val bookSeries by viewModel.bookSeries.collectAsStateWithLifecycle()
             // The device is captured when the picker opens, so switching headphones meanwhile changes nothing.
             var pendingAutoEqDevice by rememberSaveable { mutableStateOf("") }
             val autoEqLauncher = rememberLauncherForActivityResult(
@@ -734,7 +739,10 @@ class MainActivity : ComponentActivity() {
                     details = statsDetails,
                     onDismiss = { showListeningStats = false },
                     onSetGoal = viewModel::setDailyGoal,
-                    onSetWeeklySummary = viewModel::setWeeklySummary
+                    onSetWeeklySummary = viewModel::setWeeklySummary,
+                    onUnsubscribePodcast = viewModel.podcastCenter::unsubscribePodcast,
+                    removal = podcastRemoval,
+                    onUndoRemoval = viewModel.podcastCenter::undoPodcastRemoval
                 )
             }
             playlistPickerTracks?.let { pickTracks ->
@@ -893,6 +901,7 @@ class MainActivity : ComponentActivity() {
                     MainScreen(
                         state = state,
                         podcastTab = podcastTabModel,
+                        bookSeries = bookSeries,
                         podcastTabRequest = podcastTabRequest,
                         recentPlays = recentPlays,
                         onResumeRecent = viewModel::resumeRecent,
@@ -1060,7 +1069,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                     isPlayerExpanded = true
                                 },
-                                onOpenBookOptions = { optionsAudiobookId = book.id }
+                                onOpenBookOptions = { optionsAudiobookId = book.id },
+                                series = pl.radiodrive.app.data.AudiobookSeries.seriesOf(book.id, bookSeries),
+                                onOpenBook = openAudiobookDetail
                             )
                         }
                     }
@@ -1083,6 +1094,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.podcastCenter.podcastEpisodeFor(playingTrack)
                         }
                         val episodeDetails by viewModel.podcastCenter.episodeDetails.collectAsStateWithLifecycle()
+                        val episodeTranscript by viewModel.podcastCenter.transcript.collectAsStateWithLifecycle()
                         val playingDetails = playingTrack?.let { episodeDetails[it.uriString] }
                         androidx.compose.runtime.LaunchedEffect(playingTrack?.uriString, playingEpisode != null) {
                             if (playingTrack != null && playingEpisode != null) {
@@ -1100,8 +1112,17 @@ class MainActivity : ComponentActivity() {
                                     isYouTube = playingTrack != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(playingTrack.uriString),
                                     speed = extrasState.prefsFor(sub.feedUrl).speed,
                                     skipSilence = extrasState.prefsFor(sub.feedUrl).skipSilence,
-                                    chapters = ep?.chapters?.takeIf { it.isNotEmpty() } ?: playingDetails?.chapters.orEmpty()
+                                    chapters = ep?.chapters?.takeIf { it.isNotEmpty() } ?: playingDetails?.chapters.orEmpty(),
+                                    hasTranscript = !ep?.transcriptUrl.isNullOrBlank()
                                 )
+                            },
+                            nextVolume = remember(state.currentAudiobook, bookSeries) {
+                                state.currentAudiobook?.takeIf { it.isCompleted }?.let { pl.radiodrive.app.data.AudiobookSeries.next(it.id, bookSeries) }
+                            },
+                            transcript = episodeTranscript?.takeIf { it.audioUrl == playingTrack?.uriString && !it.loading }?.lines,
+                            onLoadTranscript = {
+                                val url = playingEpisode?.second?.transcriptUrl.orEmpty()
+                                if (playingTrack != null && url.isNotBlank()) viewModel.podcastCenter.loadTranscript(playingTrack.uriString, url)
                             },
                             episodeBookmarks = playingTrack?.let { pl.radiodrive.app.data.EpisodeBookmarks.ofEpisode(episodeBookmarks, it.uriString) }.orEmpty(),
                             onAddEpisodeBookmark = viewModel.podcastCenter::addEpisodeBookmark,
@@ -1336,7 +1357,9 @@ class MainActivity : ComponentActivity() {
                         onRenameBook = { t, a -> viewModel.renameAudiobook(book.id, t, a) },
                         onResetProgress = { viewModel.resetAudiobookProgress(book.id) },
                         onClearCover = { viewModel.clearAudiobookCover(book.id) },
-                        onDeleteBook = { pendingDeleteTarget = LibraryDeleteTarget.AudiobookItem(book) }
+                        onDeleteBook = { pendingDeleteTarget = LibraryDeleteTarget.AudiobookItem(book) },
+                        seriesChoice = extrasState.bookSeries[book.id],
+                        onSetSeries = { viewModel.setBookSeries(book.id, it) }
                     )
                 }
 

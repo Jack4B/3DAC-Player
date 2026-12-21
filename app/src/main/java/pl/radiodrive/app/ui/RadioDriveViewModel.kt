@@ -120,9 +120,12 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         prefs.listeningStatsFlow,
         prefs.listeningTopsFlow,
         _audiobooks,
-        prefs.extrasFlow
-    ) { daily, tops, books, extras ->
+        prefs.extrasFlow,
+        combine(prefs.podcastsFlow, prefs.recentPlaysFlow) { subs, recent -> subs to recent }
+    ) { daily, tops, books, extras, (podcasts, recent) ->
         val today = java.time.LocalDate.now()
+        val podcastTimes = pl.radiodrive.app.data.ListeningStats.podcastTimes(tops)
+        val episodesSince = pl.radiodrive.app.data.ListeningStats.episodesSince(tops)
         pl.radiodrive.app.ui.screens.ListeningStatsDetails(
             goalMin = extras.dailyGoalMin,
             goalDaysThisWeek = pl.radiodrive.app.data.ListeningStats.goalDaysThisWeek(daily, today, extras.dailyGoalMin),
@@ -134,7 +137,12 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             topArtists = pl.radiodrive.app.data.ListeningStats.top(tops, "a"),
             topAlbums = pl.radiodrive.app.data.ListeningStats.top(tops, "l"),
             topTracks = pl.radiodrive.app.data.ListeningStats.top(tops, "t"),
-            topPodcasts = pl.radiodrive.app.data.ListeningStats.podcastTimes(tops).filter { it.ms >= 60_000L }.take(5),
+            topPodcasts = podcastTimes.filter { it.ms >= 60_000L }.take(5),
+            podcastWeeks = pl.radiodrive.app.data.ListeningStats.podcastWeeks(daily, today),
+            episodesFinished = podcastTimes.sumOf { it.finished },
+            episodesAbandoned = podcastTimes.sumOf { it.abandoned },
+            silenceSavedMs = podcastTimes.sumOf { it.silenceSavedMs },
+            podcastHints = pl.radiodrive.app.data.PodcastAdvice.hints(podcasts, podcastTimes, extras, recent, episodesSince, today),
             completedBooks = books.count { it.isCompleted },
             booksInProgress = books.count { it.isStarted && !it.isCompleted }
         )
@@ -142,6 +150,20 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     val extras: StateFlow<pl.radiodrive.app.data.ExtrasSettings> = prefs.extrasFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.data.ExtrasSettings())
+
+    /** Series of audiobooks: from titles and folders, corrected by hand. */
+    val bookSeries: StateFlow<List<pl.radiodrive.app.data.BookSeries>> by lazy {
+        combine(_audiobooks, prefs.extrasFlow.map { it.bookSeries }.distinctUntilChanged()) { books, choices ->
+            pl.radiodrive.app.data.AudiobookSeries.all(books, choices)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+
+    /** Null [choice]: worked out from the title and folder again. */
+    fun setBookSeries(bookId: String, choice: pl.radiodrive.app.data.SeriesChoice?) {
+        viewModelScope.launch {
+            prefs.updateExtras { it.copy(bookSeries = if (choice == null) it.bookSeries - bookId else it.bookSeries + (bookId to choice)) }
+        }
+    }
 
     /** Folder picked for weekly automatic backups: keep the permission and make the first copy now. */
     fun setAutoBackupFolder(uri: Uri) {

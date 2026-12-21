@@ -90,10 +90,14 @@ fun AudiobookOptionsSheet(
     onRenameBook: (title: String, author: String) -> Unit,
     onResetProgress: () -> Unit,
     onClearCover: () -> Unit,
-    onDeleteBook: () -> Unit = {}
+    onDeleteBook: () -> Unit = {},
+    seriesChoice: pl.radiodrive.app.data.SeriesChoice? = null,
+    onSetSeries: (pl.radiodrive.app.data.SeriesChoice?) -> Unit = {}
 ) {
     val sheetState = rememberExpandedSheetState()
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showSeriesDialog by remember { mutableStateOf(false) }
+    val foundPlace = remember(book.id, book.title, book.author) { pl.radiodrive.app.data.AudiobookSeries.placeOf(book) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -160,6 +164,15 @@ fun AudiobookOptionsSheet(
                 subtitle = "Edycja nazwy w bibliotece bez modyfikacji plików audio",
                 onClick = { showRenameDialog = true }
             )
+            val seriesName = if (seriesChoice != null) seriesChoice.series else foundPlace?.series.orEmpty()
+            val volume = if (seriesChoice != null) seriesChoice.number else foundPlace?.number
+            BookMenuActionRow(
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                title = "Cykl i numer tomu",
+                subtitle = if (seriesName.isBlank()) "Nie należy do żadnego cyklu"
+                else seriesName + volume?.let { ", tom ${pl.radiodrive.app.data.SeriesVolume.numberText(it)}" }.orEmpty() + if (seriesChoice == null) " (wykryte)" else "",
+                onClick = { showSeriesDialog = true }
+            )
             BookMenuActionRow(
                 icon = Icons.Rounded.Replay,
                 title = "Wyzeruj postęp (zacznij od początku)",
@@ -193,6 +206,19 @@ fun AudiobookOptionsSheet(
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
+    }
+
+    if (showSeriesDialog) {
+        BookSeriesDialog(
+            found = foundPlace,
+            choice = seriesChoice,
+            onSave = {
+                onSetSeries(it)
+                showSeriesDialog = false
+                onDismiss()
+            },
+            onDismiss = { showSeriesDialog = false }
+        )
     }
 
     if (showRenameDialog) {

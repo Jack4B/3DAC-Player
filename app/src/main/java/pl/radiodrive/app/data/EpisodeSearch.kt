@@ -9,7 +9,9 @@ data class EpisodeFound(
     /** The words are in this chapter: playing can start there. */
     val chapter: PodcastChapter? = null,
     /** The part of the description with the words, when that is where they are. */
-    val snippet: String = ""
+    val snippet: String = "",
+    /** The words are said at this moment (found in the transcript); -1 = not known. */
+    val saidAtMs: Long = -1L
 ) {
     val episode: PodcastEpisode get() = feed.episodes[index]
 }
@@ -34,6 +36,33 @@ object EpisodeSearch {
             val stems = words.map(::stem)
             if (stems == words) emptyList() else find(stems, feeds, limit)
         }
+    }
+
+    /**
+     * The same in what was said, for episodes with a transcript on the phone ([saved]: its saved form).
+     * Slower, so it runs after [search]; episodes in [except] were found already. Newest first.
+     */
+    fun searchTranscripts(
+        rawQuery: String,
+        feeds: Collection<PodcastFeed>,
+        except: Set<String>,
+        limit: Int = LIMIT,
+        saved: (PodcastEpisode) -> String?
+    ): List<EpisodeFound> {
+        val words = wordsOf(rawQuery)
+        if (words.isEmpty()) return emptyList()
+        val stems = words.map(::stem)
+        val exact = ArrayList<EpisodeFound>()
+        val similar = ArrayList<EpisodeFound>()
+        for (feed in feeds) feed.episodes.forEachIndexed { i, ep ->
+            if (ep.audioUrl in except) return@forEachIndexed
+            val text = saved(ep) ?: return@forEachIndexed
+            fun found(line: TranscriptLine) = EpisodeFound(feed, i, snippet = "„${line.text}”", saidAtMs = line.startMs)
+            val line = Transcripts.findSaved(text, words)
+            if (line != null) exact += found(line)
+            else if (exact.isEmpty() && stems != words) Transcripts.findSaved(text, stems)?.let { similar += found(it) }
+        }
+        return exact.ifEmpty { similar }.sortedByDescending { it.episode.pubDateMs }.distinctBy { it.episode.audioUrl }.take(limit)
     }
 
     private fun wordsOf(rawQuery: String): List<String> {

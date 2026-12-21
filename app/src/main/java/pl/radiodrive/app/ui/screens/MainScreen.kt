@@ -170,6 +170,8 @@ fun MainScreen(
     onOpenSettings: () -> Unit,
     onEnterCarMode: () -> Unit,
     podcastTab: PodcastTabModel? = null,
+    /** Series of audiobooks, volumes in order. */
+    bookSeries: List<pl.radiodrive.app.data.BookSeries> = emptyList(),
     /** Incremented from outside (shared link, global search) to bring the Podcasts tab forward. */
     podcastTabRequest: Int = 0,
     /** "Ostatnio odtwarzane" on the Start tab. */
@@ -361,10 +363,13 @@ fun MainScreen(
             )
         }
     }
-    val featuredAudiobook = remember(state.audiobooks, state.currentAudiobook) {
-        state.currentAudiobook
-            ?: state.audiobooks.filter { it.isStarted }.maxByOrNull { it.lastPlayedAtMs }
-            ?: state.audiobooks.firstOrNull { !it.isCompleted }
+    val featured = remember(state.audiobooks, state.currentAudiobook, bookSeries) {
+        pl.radiodrive.app.data.AudiobookSeries.featured(state.audiobooks, state.currentAudiobook, bookSeries)
+    }
+    val featuredAudiobook = featured?.first
+    val featuredBookNote = featured?.second?.let { v -> listOf("Następny tom cyklu", v.label).filter { it.isNotBlank() }.joinToString(" · ") }.orEmpty()
+    val volumeLabels = remember(bookSeries) {
+        bookSeries.flatMap { it.volumes }.filter { it.number != null }.associate { it.book.id to it.label }
     }
     val filteredAudiobooks = remember(state.audiobooks, bookSearchQuery, bookFilter, bookSortOrder) {
         AudiobookLibraryOrganizer.filterAndSort(
@@ -374,10 +379,14 @@ fun MainScreen(
             sortOrder = bookSortOrder
         )
     }
-    val groupedByAuthor = remember(filteredAudiobooks, bookSortOrder) {
-        if (bookSortOrder == AudiobookSortOrder.AUTHOR_ASC) {
-            AudiobookLibraryOrganizer.groupByAuthor(filteredAudiobooks)
-        } else emptyList()
+    // sections of the shelf: authors, or series
+    val bookSections = remember(filteredAudiobooks, bookSortOrder, bookSeries) {
+        when (bookSortOrder) {
+            AudiobookSortOrder.AUTHOR_ASC -> AudiobookLibraryOrganizer.groupByAuthor(filteredAudiobooks)
+                .map { it.copy(books = pl.radiodrive.app.data.AudiobookSeries.together(it.books, bookSeries)) }
+            AudiobookSortOrder.SERIES -> AudiobookLibraryOrganizer.groupBySeries(filteredAudiobooks, bookSeries)
+            else -> emptyList()
+        }
     }
 
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -507,7 +516,8 @@ fun MainScreen(
                                             isCurrentlyPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
                                                 state.currentAudiobook?.id == featuredAudiobook.id && state.isPlaying,
                                             onCardClick = { onOpenAudiobookDetail(featuredAudiobook) },
-                                            onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) }
+                                            onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) },
+                                note = featuredBookNote
                                         )
                                     }
                                 }
@@ -777,7 +787,8 @@ fun MainScreen(
                                     isCurrentlyPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
                                         state.currentAudiobook?.id == featuredAudiobook.id && state.isPlaying,
                                     onCardClick = { onOpenAudiobookDetail(featuredAudiobook) },
-                                    onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) }
+                                    onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) },
+                                note = featuredBookNote
                                 )
                             }
                         }
@@ -1426,7 +1437,8 @@ fun MainScreen(
                                 isCurrentlyPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
                                     state.currentAudiobook?.id == featuredAudiobook.id && state.isPlaying,
                                 onCardClick = { onOpenAudiobookDetail(featuredAudiobook) },
-                                onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) }
+                                onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) },
+                                note = featuredBookNote
                             )
                         }
                     }
@@ -1539,9 +1551,9 @@ fun MainScreen(
                                 onClick = onAddAudiobookFolderClick
                             )
                         }
-                    } else if (bookSortOrder == AudiobookSortOrder.AUTHOR_ASC && groupedByAuthor.isNotEmpty()) {
-                        groupedByAuthor.forEach { section ->
-                            item(key = "author_hdr_${section.author}") {
+                    } else if (bookSections.isNotEmpty()) {
+                        bookSections.forEachIndexed { sectionIdx, section ->
+                            item(key = "author_hdr_${sectionIdx}_${section.author}") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1566,7 +1578,7 @@ fun MainScreen(
                                 }
                             }
                             val sectionRows = section.books.chunked(gridCols)
-                            itemsIndexed(sectionRows, key = { idx, _ -> "auth_${section.author}_${gridCols}_$idx" }) { _, rowItems ->
+                            itemsIndexed(sectionRows, key = { idx, _ -> "auth_${sectionIdx}_${section.author}_${gridCols}_$idx" }) { _, rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(if (compactTiles) 8.dp else 12.dp)
@@ -1577,8 +1589,11 @@ fun MainScreen(
                                             state.currentAudiobook?.id == book.id
                                         MediaCoverTileCard(
                                             title = book.title,
-                                            subtitle = if (book.isCompleted) "Przeczytana"
-                                            else "-${TimeFormatters.formatCompactRemaining(book.remainingMs, book.playbackSpeed)}",
+                                            subtitle = listOfNotNull(
+                                                volumeLabels[book.id],
+                                                if (book.isCompleted) "Przeczytana"
+                                                else "-${TimeFormatters.formatCompactRemaining(book.remainingMs, book.playbackSpeed)}"
+                                            ).joinToString(" · "),
                                             artworkPath = book.artworkPath,
                                             isActive = isCurrent,
                                             isPlaying = state.isPlaying,
@@ -1601,6 +1616,16 @@ fun MainScreen(
                             }
                         }
                     } else {
+                        if (bookSortOrder == AudiobookSortOrder.SERIES && filteredAudiobooks.isNotEmpty()) {
+                            item(key = "no_series_hint") {
+                                Text(
+                                    "Nie ma tu cykli. Aplikacja szuka ich w tytułach i nazwach folderów (np. „Wiedźmin, tom 3”). Możesz też przytrzymać książkę i wybrać „Cykl i numer tomu”.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
                         val bookRows = filteredAudiobooks.chunked(gridCols)
                         itemsIndexed(bookRows, key = { idx, _ -> "book_row_${gridCols}_$idx" }) { _, rowItems ->
                             Row(

@@ -31,6 +31,8 @@ data class PodcastEpisode(
     val description: String = "",
     /** Podcasting 2.0 chapters JSON (`<podcast:chapters>`), fetched when the list is opened. */
     val chaptersUrl: String = "",
+    /** The episode's transcript (`<podcast:transcript>`), in the best of the formats the feed offers. */
+    val transcriptUrl: String = "",
     /** Chapters written straight into the feed (Podlove Simple Chapters). */
     val chapters: List<PodcastChapter> = emptyList(),
     /** Episode artwork (`<itunes:image>` on the item); empty means "use the podcast cover". */
@@ -150,6 +152,7 @@ object PodcastCodec {
             feed.episodes.take(limit).forEach { e ->
                 val o = JSONObject().put("g", e.guid).put("t", e.title).put("u", e.audioUrl).put("d", e.pubDateMs).put("l", e.durationMs)
                 if (e.chaptersUrl.isNotBlank()) o.put("cu", e.chaptersUrl)
+                if (e.transcriptUrl.isNotBlank()) o.put("tr", e.transcriptUrl)
                 if (e.chapters.isNotEmpty()) o.put("ch", encodeChapters(e.chapters))
                 if (e.imageUrl.isNotBlank()) o.put("im", e.imageUrl)
                 if (e.description.isNotBlank()) o.put("ds", e.description.take(CACHED_DESCRIPTION_CHARS))
@@ -173,6 +176,7 @@ object PodcastCodec {
                 pubDateMs = e.optLong("d"),
                 durationMs = e.optLong("l"),
                 chaptersUrl = e.optString("cu").takeIf { isHttpUrl(it) }.orEmpty(),
+                transcriptUrl = e.optString("tr").takeIf { isHttpUrl(it) }.orEmpty(),
                 chapters = decodeChapters(e.optJSONArray("ch")),
                 imageUrl = e.optString("im").takeIf { isHttpUrl(it) }.orEmpty(),
                 description = e.optString("ds"),
@@ -229,12 +233,25 @@ object PodcastCodec {
                 durationMs = duration,
                 description = stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(600),
                 chaptersUrl = chaptersUrl,
+                transcriptUrl = transcriptUrl(item),
                 chapters = chapters,
                 imageUrl = firstChild(item, "image", ITUNES_NS)?.getAttribute("href")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty()
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
         PodcastFeed(sub, episodes, channelDescription)
     }.getOrNull()
+
+    /** An episode may have several transcripts: the one with times that is easiest to read. */
+    private fun transcriptUrl(item: Element): String {
+        val nodes = item.childNodes
+        return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
+            .filter { (it.localName ?: it.nodeName.substringAfter(':')) == "transcript" && (it.namespaceURI == PODCAST_NS || it.namespaceURI == PODCAST_NS_OLD) }
+            .mapNotNull { el ->
+                val url = el.getAttribute("url").trim()
+                if (!isHttpUrl(url)) null else Transcripts.rank(el.getAttribute("type"), url)?.let { it to url }
+            }
+            .minByOrNull { it.first }?.second.orEmpty()
+    }
 
     /** Standard Atom podcast feeds (`<feed>` -> `<entry>` -> `<link rel="enclosure" type="audio/...">`). */
     private fun parseAtomFeed(root: Element?, feedUrl: String): PodcastFeed? {
@@ -509,6 +526,31 @@ object PodcastClient {
                     out.toByteArray()
                 }
                 return PodcastCodec.parseRss(bytes, feedUrl)
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return null
+    }
+
+    /** A text file, following redirects (also between http and https); null when it fails or is too big. */
+    fun fetchText(address: String, maxBytes: Int): String? {
+        var url = address
+        repeat(5) {
+            if (!PodcastCodec.isHttpUrl(url)) return null
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 15_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", AppHttp.USER_AGENT)
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    url = URL(URL(url), conn.getHeaderField("Location") ?: return null).toString()
+                    return@repeat
+                }
+                return if (code == 200) readCapped(conn, maxBytes) else null
             } finally {
                 conn.disconnect()
             }

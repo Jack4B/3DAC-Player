@@ -14,10 +14,17 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
 import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.PodcastAutomation
+import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.PodcastDownloads
+import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeeds
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastStore
+import pl.radiodrive.app.data.PodcastSubscription
+import pl.radiodrive.app.data.TranscriptStore
 import java.util.concurrent.TimeUnit
 import pl.radiodrive.app.util.quietly
 
@@ -35,7 +42,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val progress = prefs.podcastProgressFlow.first()
         val unmetered = isUnmetered(app)
         val seenUpdates = mutableMapOf<String, Long>()
-        val keep = mutableListOf<String>()
+        val newest = mutableListOf<PodcastEpisode>()
         var notificationId = NOTIFICATION_BASE
         val now = System.currentTimeMillis()
         // Daily summary: everything published since the previous summary, once a day at most.
@@ -69,10 +76,12 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 )
             }
             if (extras.podcastAutoDownload) {
-                val wanted = PodcastAutomation.toKeepDownloaded(feed.episodes, progress, extras.podcastAutoDownloadCount)
-                keep += wanted.map { it.audioUrl }
-                if (unmetered) {
-                    wanted.forEach { ep -> if (!isStopped) quietly { PodcastStore.download(app, ep.audioUrl) } }
+                newest += PodcastAutomation.toKeepDownloaded(feed.episodes, progress, extras.podcastAutoDownloadCount)
+            }
+            if (unmetered) {
+                // for "Moje odcinki" and reading without internet
+                feed.episodes.take(TRANSCRIPTS_PER_PODCAST).filter { it.transcriptUrl.isNotBlank() }.forEach { ep ->
+                    if (!isStopped) quietly { TranscriptStore.load(app, ep.audioUrl, ep.transcriptUrl) }
                 }
             }
         }
@@ -83,12 +92,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             prefs.updateExtras { pl.radiodrive.app.data.PodcastAutoQueue.apply(it, favourites, feeds, progress, now) }
         }
         quietly { pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(app) }
-        if (extras.podcastAutoDownload) {
-            // "Do posłuchania" episodes are kept offline too.
-            val queued = PodcastQueue.withoutFinished(prefs.extrasFlow.first().podcastQueue, progress)
-            keep += queued.map { it.audioUrl }
-            if (unmetered) queued.forEach { q -> if (!isStopped) quietly { PodcastStore.download(app, q.audioUrl) } }
-        }
+        if (!isStopped) keepDownloads(app, subs, newest, unmetered, now)
         if (digestDue && !isStopped) {
             if (digest.isNotEmpty()) {
                 val total = digest.sumOf { it.second }
@@ -104,13 +108,60 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             prefs.updateExtras { it.copy(podcastLastDigestMs = now) }
         }
         if (!isStopped) {
-            // Finished or unsubscribed episodes (or the feature switched off) free their space.
-            PodcastStore.prune(app, keep)
             if (seenUpdates.isNotEmpty()) {
                 prefs.updateExtras { it.copy(podcastLastSeenMs = it.podcastLastSeenMs.filterKeys { k -> subs.any { s -> s.feedUrl == k } } + seenUpdates) }
             }
         }
         return Result.success()
+    }
+
+    /** Downloads what is wanted (Wi‑Fi only) and deletes the rest, within the space set for episodes. */
+    private suspend fun keepDownloads(app: RadioDriveApp, subs: List<PodcastSubscription>, newest: List<PodcastEpisode>, unmetered: Boolean, now: Long) {
+        val prefs = app.preferencesRepository
+        val extras = prefs.extrasFlow.first()
+        val progress = prefs.podcastProgressFlow.first()
+        val wanted = if (!extras.podcastAutoDownload) emptyList() else {
+            val feeds = if (!extras.podcastPrefetchNext) emptyMap()
+            else subs.mapNotNull { s -> PodcastStore.loadFeed(app, s.feedUrl)?.let { s.feedUrl to it } }.toMap()
+            PodcastDownloads.wanted(
+                listenNext = ListenNext.build(subs, feeds, extras, progress, prefs.recentPlaysFlow.first(), now),
+                queue = PodcastQueue.withoutFinished(extras.podcastQueue, progress),
+                newest = newest,
+                prefetch = extras.podcastPrefetchNext
+            )
+        }
+        // Downloaded by hand: stays until it is finished, whatever the limit.
+        val byHand = extras.podcastDownloadsKept.filter { progress[it] != PodcastCodec.FINISHED }
+        if (byHand.size < extras.podcastDownloadsKept.size) {
+            val done = extras.podcastDownloadsKept.toSet() - byHand.toSet()
+            prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - done) }
+        }
+        val playing = PlaybackEngineBridge.snapshot.value.currentTrack?.uriString
+        // Finished or unsubscribed episodes (or the feature switched off) free their space.
+        PodcastStore.prune(app, wanted + byHand + listOfNotNull(playing))
+
+        val limit = extras.podcastDownloadLimitMb * 1024L * 1024L
+        val keys = wanted.map(PodcastAutomation::fileKey)
+        val always = (byHand + listOfNotNull(playing)).map(PodcastAutomation::fileKey).toSet()
+        fun makeRoom(size: Long, untouchable: Set<String>): Boolean {
+            val free = PodcastDownloads.toFree(PodcastStore.saved(app), limit, size, emptySet(), keys, untouchable) ?: return false
+            PodcastStore.delete(app, free.map { it.key })
+            return true
+        }
+        if (limit > 0L) makeRoom(0L, always)
+        if (unmetered) wanted.forEachIndexed { i, url ->
+            if (isStopped) return
+            quietly {
+                PodcastStore.download(app, url) { size ->
+                    when {
+                        limit <= 0L -> Long.MAX_VALUE
+                        // only less needed episodes give way, so nothing is downloaded over and over
+                        !makeRoom(if (size > 0L) size else UNKNOWN_SIZE, always + keys.take(i)) -> 0L
+                        else -> limit - PodcastStore.saved(app).sumOf { it.bytes }
+                    }
+                }
+            }
+        }
     }
 
     private fun isUnmetered(context: Context): Boolean {
@@ -124,6 +175,9 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val NOW_WORK_NAME = "podcasts_now"
         const val CHANNEL_ID = "podcast_episodes"
         private const val NOTIFICATION_BASE = 5400
+        private const val TRANSCRIPTS_PER_PODCAST = 5
+        /** Assumed for an episode whose server does not say how big it is. */
+        private const val UNKNOWN_SIZE = 60L * 1024 * 1024
         /** A little under a day, so a run every 6 hours keeps the summary at about the same time. */
         private const val DIGEST_INTERVAL_MS = 20L * 60 * 60 * 1000
 

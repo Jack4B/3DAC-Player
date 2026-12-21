@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import pl.radiodrive.app.data.AudiobookLibraryOrganizer
 import pl.radiodrive.app.data.BookRichInfo
+import pl.radiodrive.app.data.BookSeries
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
@@ -112,7 +113,10 @@ fun AudiobookDetailScreen(
     onOpenFullPlayer: () -> Unit,
     onOpenBookOptions: () -> Unit,
     onSaveBookmarkNote: (bookmarkId: Long, note: String) -> Unit = { _, _ -> },
-    onDeleteBookmark: (bookmarkId: Long) -> Unit = {}
+    onDeleteBookmark: (bookmarkId: Long) -> Unit = {},
+    /** The series this book is in, if any. */
+    series: BookSeries? = null,
+    onOpenBook: (Audiobook) -> Unit = {}
 ) {
     val context = LocalContext.current
     var editingBookmark by remember { mutableStateOf<AudiobookBookmark?>(null) }
@@ -565,6 +569,10 @@ fun AudiobookDetailScreen(
                     }
                 }
 
+                if (series != null) {
+                    item(key = "book_series") { BookSeriesCard(series, book.id, onOpenBook) }
+                }
+
                 item(key = "book_chapters_header") {
                     Row(
                         modifier = Modifier
@@ -706,6 +714,8 @@ fun AudiobookDetailScreen(
                 }
             } else {
                 LazyColumn(
+                    // another volume opens from its top
+                    state = remember(book.id) { androidx.compose.foundation.lazy.LazyListState() },
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()

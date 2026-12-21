@@ -2,6 +2,8 @@ package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.ListeningStats
+import pl.radiodrive.app.data.PodcastAdvice
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
@@ -61,6 +64,11 @@ data class ListeningStatsDetails(
     val topAlbums: List<ListeningStats.TopEntry> = emptyList(),
     val topTracks: List<ListeningStats.TopEntry> = emptyList(),
     val topPodcasts: List<ListeningStats.PodcastTime> = emptyList(),
+    val podcastWeeks: List<ListeningStats.WeekStat> = emptyList(),
+    val episodesFinished: Int = 0,
+    val episodesAbandoned: Int = 0,
+    val silenceSavedMs: Long = 0L,
+    val podcastHints: List<PodcastAdvice.Hint> = emptyList(),
     val completedBooks: Int = 0,
     val booksInProgress: Int = 0,
     val goalMin: Int = 0,
@@ -94,7 +102,11 @@ fun StatsSheet(
     details: ListeningStatsDetails,
     onDismiss: () -> Unit,
     onSetGoal: (Int) -> Unit = {},
-    onSetWeeklySummary: (Boolean) -> Unit = {}
+    onSetWeeklySummary: (Boolean) -> Unit = {},
+    onUnsubscribePodcast: (String) -> Unit = {},
+    /** Podcasts removed a moment ago ("Cofnij" is offered). */
+    removal: pl.radiodrive.app.data.PodcastRemoval? = null,
+    onUndoRemoval: () -> Unit = {}
 ) {
     val sheetState = rememberExpandedSheetState()
     val colors = seriesColors()
@@ -173,7 +185,10 @@ fun StatsSheet(
 
             GoalCard(details, onSetGoal, onSetWeeklySummary)
 
+            PodcastStatsCard(details, colors.podcasts)
             PodcastTimeList(details.topPodcasts)
+            PodcastHints(details.podcastHints, onUnsubscribePodcast)
+            if (removal != null) UndoBar(removal, onUndoRemoval)
             TopList("Najczęściej słuchani wykonawcy", details.topArtists)
             TopList("Najczęściej słuchane albumy", details.topAlbums)
             TopList("Najczęściej słuchane utwory", details.topTracks)
@@ -336,6 +351,76 @@ private fun TopList(title: String, entries: List<ListeningStats.TopEntry>) {
                         }
                     }
                     Text(if (e.plays == 1) "1 raz" else "${e.plays}×", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+/** Podcasts week by week, episodes heard to the end or left, and time won on silence. */
+@Composable
+internal fun PodcastStatsCard(details: ListeningStatsDetails, barColor: Color) {
+    val weeks = details.podcastWeeks
+    if (weeks.none { it.podcastsMs > 0L }) return
+    var selected by remember(weeks.size) { mutableIntStateOf(weeks.lastIndex) }
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Podcasty tydzień po tygodniu", style = MaterialTheme.typography.titleMedium)
+            weeks.getOrNull(selected)?.let { w ->
+                val name = if (selected == weeks.lastIndex) "Ten tydzień" else "${w.monday.format(dayLabelFormat)} – ${w.monday.plusDays(6).format(dayLabelFormat)}"
+                Text("$name: ${ListeningStats.fmt(w.podcastsMs)}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            }
+            val max = weeks.maxOf { it.podcastsMs }.coerceAtLeast(60_000L)
+            Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                weeks.forEachIndexed { i, w ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(if (i == selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent, RoundedCornerShape(6.dp))
+                            .clickable { selected = i }
+                            .semantics { contentDescription = "Tydzień od ${w.monday.format(dayLabelFormat)}: ${ListeningStats.fmt(w.podcastsMs)}" },
+                        verticalArrangement = Arrangement.Bottom,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.6f)
+                                .height((88f * w.podcastsMs / max).coerceAtLeast(if (w.podcastsMs > 0L) 2f else 0f).dp)
+                                .background(barColor, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        )
+                        Text("${w.monday.dayOfMonth}.${w.monday.monthValue}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile("Skończone", "${details.episodesFinished}", Modifier.weight(1f))
+                StatTile("Porzucone", "${details.episodesAbandoned}", Modifier.weight(1f))
+                StatTile("Zysk na ciszy", ListeningStats.fmt(details.silenceSavedMs), Modifier.weight(1f))
+            }
+            Text(
+                "Odcinki liczone od wersji 3.8.5. Porzucony: słuchany co najmniej minutę i nietknięty przez ${ListeningStats.ABANDONED_DAYS} dni.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Podcasts that may not be worth following any more; "Cofnij" brings one back. */
+@Composable
+internal fun PodcastHints(hints: List<PodcastAdvice.Hint>, onUnsubscribe: (String) -> Unit) {
+    if (hints.isEmpty()) return
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Może warto odpuścić", style = MaterialTheme.typography.titleMedium)
+            hints.forEach { h ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(h.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(h.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { onUnsubscribe(h.feedUrl) }) { Text("Usuń") }
                 }
             }
         }

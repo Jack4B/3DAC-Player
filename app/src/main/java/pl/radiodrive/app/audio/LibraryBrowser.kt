@@ -23,6 +23,7 @@ import pl.radiodrive.app.data.RecentKind
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.UserPlaylist
 import pl.radiodrive.app.data.coverFor
+import pl.radiodrive.app.data.AudiobookSeries
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.OfflineSortOrder
 import pl.radiodrive.app.model.OfflineTrack
@@ -247,9 +248,13 @@ internal class LibraryBrowser(
 
     /** "Wznów": podcasts and the most recent audiobooks, whichever was played last first, then the last radio station. */
     private fun buildResumeItems(books: List<Audiobook>): List<MediaItem> {
-        val recentBooks = books
+        // after the end of a book, the next volume of its series
+        val nextVolume = books.maxByOrNull { it.lastPlayedAtMs }?.takeIf { it.isCompleted && it.lastPlayedAtMs > 0L }
+            ?.let { AudiobookSeries.next(it.id, AudiobookSeries.all(books, host.extras.bookSeries))?.book }
+        val recentBooks = (listOfNotNull(nextVolume) + books
             .filter { it.isStarted && !it.isCompleted }
-            .sortedByDescending { it.lastPlayedAtMs }
+            .sortedByDescending { it.lastPlayedAtMs })
+            .distinctBy { it.id }
             .take(5)
             .map { mediaItems.audiobook(it) }
         val station = host.station?.let { listOf(mediaItems.station(it)) }.orEmpty()

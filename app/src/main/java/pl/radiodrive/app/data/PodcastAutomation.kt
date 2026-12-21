@@ -126,10 +126,22 @@ object PodcastStore {
         quietly { audioFile(context, audioUrl).delete() }
     }
 
-    fun downloadedCount(context: Context): Int = audioDir(context).listFiles()?.count { !it.name.endsWith(".part") } ?: 0
+    /** Everything downloaded so far, without files still being downloaded. */
+    fun saved(context: Context): List<PodcastDownloads.Saved> = audioDir(context).listFiles().orEmpty()
+        .filterNot { it.name.endsWith(".part") }
+        .map { PodcastDownloads.Saved(it.name.substringBefore('.'), it.length(), it.lastModified()) }
 
-    /** Downloads one episode (follows redirects, size cap). Returns true when the file is ready. */
-    fun download(context: Context, audioUrl: String): Boolean {
+    fun delete(context: Context, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val gone = keys.toSet()
+        audioDir(context).listFiles()?.forEach { if (it.name.substringBefore('.') in gone && !it.name.endsWith(".part")) it.delete() }
+    }
+
+    /**
+     * Downloads one episode (follows redirects, size cap). Returns true when the file is ready.
+     * [room] is asked how many bytes it may take, given its size (-1 when the server does not say).
+     */
+    fun download(context: Context, audioUrl: String, room: (Long) -> Long = { Long.MAX_VALUE }): Boolean {
         // YouTube channel episodes are never downloaded: they only play live through YouTube's player.
         if (!PodcastCodec.isHttpUrl(audioUrl)) return false
         if (downloadedFile(context, audioUrl) != null) return true
@@ -153,7 +165,10 @@ object PodcastStore {
                     return@repeat
                 }
                 if (code != 200) return false
-                if (conn.contentLengthLong > MAX_DOWNLOAD_BYTES) return false
+                val size = conn.contentLengthLong
+                if (size > MAX_DOWNLOAD_BYTES) return false
+                val allowed = room(size).coerceAtMost(MAX_DOWNLOAD_BYTES)
+                if (allowed <= 0L || size > allowed) return false
                 var total = 0L
                 part.outputStream().use { out ->
                     conn.inputStream.use { input ->
@@ -162,7 +177,7 @@ object PodcastStore {
                             val n = input.read(buf)
                             if (n < 0) break
                             total += n
-                            if (total > MAX_DOWNLOAD_BYTES) { part.delete(); return false }
+                            if (total > allowed) { part.delete(); return false }
                             out.write(buf, 0, n)
                         }
                     }

@@ -46,7 +46,7 @@ object AudiobookLibraryOrganizer {
             AudiobookSortOrder.AUTHOR_ASC -> filtered.sortedWith(
                 compareBy<Audiobook>({ normalizeAuthor(it.author).lowercase() }, { it.title.lowercase() })
             )
-            AudiobookSortOrder.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
+            AudiobookSortOrder.TITLE_ASC, AudiobookSortOrder.SERIES -> filtered.sortedBy { it.title.lowercase() }
             AudiobookSortOrder.TITLE_DESC -> filtered.sortedByDescending { it.title.lowercase() }
             AudiobookSortOrder.DURATION_DESC -> filtered.sortedByDescending { it.totalDurationMs }
             AudiobookSortOrder.PROGRESS_DESC -> filtered.sortedWith(
@@ -70,6 +70,19 @@ object AudiobookLibraryOrganizer {
                     books = list.sortedBy { it.title.lowercase() }
                 )
             }
+    }
+
+    /** One section per series, volumes in order, then the books outside any. Empty when there is no series. */
+    fun groupBySeries(books: List<Audiobook>, series: List<BookSeries>): List<AuthorBookSection> {
+        val byId = books.associateBy { it.id }
+        val sections = series.mapNotNull { s ->
+            val volumes = s.volumes.mapNotNull { byId[it.book.id] }
+            if (volumes.isEmpty()) null else AuthorBookSection(s.title, volumes)
+        }
+        if (sections.isEmpty()) return emptyList()
+        val inSeries = sections.flatMap { it.books }.map { it.id }.toSet()
+        val rest = books.filter { it.id !in inSeries }
+        return if (rest.isEmpty()) sections else sections + AuthorBookSection("Poza cyklami", rest)
     }
 
     fun normalizeAuthor(raw: String): String =
