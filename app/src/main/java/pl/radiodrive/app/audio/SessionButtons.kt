@@ -11,7 +11,7 @@ import kotlin.math.abs
 
 /**
  * Source-specific media buttons for the notification, lock screen and Android Auto:
- * audiobook −30 s / +30 s / speed / bookmark, music favorite / shuffle, radio skip-ad / favorite.
+ * audiobook −30 s / +30 s / speed / bookmark, podcast −30 s / +30 s / speed, music favorite / shuffle, radio skip-ad / favorite.
  */
 @OptIn(UnstableApi::class)
 object SessionButtons {
@@ -42,7 +42,9 @@ object SessionButtons {
         val behindLive: Boolean = false,
         /** Salon mode usable with these headphones, and on now. */
         val salonAvailable: Boolean = false,
-        val salonActive: Boolean = false
+        val salonActive: Boolean = false,
+        /** A podcast episode: moves within the episode, like an audiobook. */
+        val podcast: Boolean = false
     )
 
     data class Spec(val action: String, val icon: Int, val label: String, val slot: Int)
@@ -74,6 +76,13 @@ object SessionButtons {
     }
 
     private fun sourceSpecs(state: State): List<Spec> {
+        if (state.podcast) {
+            return listOf(
+                Spec(BACK_30, CommandButton.ICON_SKIP_BACK_30, "Cofnij 30 s", CommandButton.SLOT_BACK),
+                Spec(FWD_30, CommandButton.ICON_SKIP_FORWARD_30, "Naprzód 30 s", CommandButton.SLOT_FORWARD),
+                Spec(SPEED, speedIcon(state.speed), "Prędkość ${fmtSpeed(state.speed)}×", CommandButton.SLOT_OVERFLOW)
+            )
+        }
         return when (state.source) {
             PlaybackSource.AUDIOBOOK -> listOf(
                 Spec(BACK_30, CommandButton.ICON_SKIP_BACK_30, "Cofnij 30 s", CommandButton.SLOT_BACK),

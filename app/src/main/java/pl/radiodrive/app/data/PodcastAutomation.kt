@@ -12,11 +12,10 @@ import pl.radiodrive.app.util.quietly
 object PodcastAutomation {
 
     /** Episodes published after [lastSeenMs]; nothing on the first check (no flood after subscribing). */
-    fun newEpisodes(episodes: List<PodcastEpisode>, lastSeenMs: Long?): List<PodcastEpisode> {
+    fun newEpisodes(episodes: List<PodcastEpisode>, lastSeenMs: Long?, nowMs: Long = System.currentTimeMillis()): List<PodcastEpisode> {
         if (lastSeenMs == null || lastSeenMs <= 0L) return emptyList()
-        val now = System.currentTimeMillis()
         // an announced premiere or live stream is news when it starts, not when it is announced
-        return episodes.filter { it.pubDateMs > lastSeenMs && !it.isUpcoming(now) }.sortedByDescending { it.pubDateMs }
+        return episodes.filter { it.pubDateMs > lastSeenMs && !it.isUpcoming(nowMs) }.sortedByDescending { it.pubDateMs }
     }
 
     fun newestPubDate(episodes: List<PodcastEpisode>, fallback: Long, nowMs: Long = System.currentTimeMillis()): Long =

@@ -92,7 +92,7 @@ class YouTubeUpcomingTest {
         assertEquals(listOf("aired"), PodcastInbox.episodes(listOf(sub), mapOf(channel to feed), extras, emptyMap(), now).map { it.episode.guid })
         // soonest first, unknown time last
         assertEquals(listOf("soon", "unknown"), PodcastInbox.upcoming(listOf(sub), mapOf(channel to feed), now).map { it.episode.guid })
-        assertEquals(listOf("aired"), PodcastAutomation.newEpisodes(feed.episodes, now - 3 * day).map { it.guid })
+        assertEquals(listOf("aired"), PodcastAutomation.newEpisodes(feed.episodes, now - 3 * day, now).map { it.guid })
         assertEquals(now - 2 * hour, PodcastAutomation.newestPubDate(feed.episodes, 0L, now))
     }
 

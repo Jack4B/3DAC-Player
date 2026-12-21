@@ -17,6 +17,11 @@ class StreamClock(private val maxAnchors: Int = 4_000) {
     private var writtenEndSec = 0.0
     private var lastVideoSec = 0.0
 
+    /** Counts [reset]s: tells whether a seek has reached the page yet. */
+    @Volatile
+    var resets = 0
+        private set
+
     /** A stream (re)opened at [streamSec] of the player's timeline, showing [videoSec] of the video. */
     @Synchronized
     fun reset(streamSec: Double, videoSec: Double) {
@@ -24,6 +29,7 @@ class StreamClock(private val maxAnchors: Int = 4_000) {
         writtenEndSec = streamSec
         lastVideoSec = videoSec
         anchors.addLast(Anchor(streamSec, videoSec, ad = false))
+        resets++
     }
 
     /** [frames] of audio were handed to the player. */
@@ -43,6 +49,25 @@ class StreamClock(private val maxAnchors: Int = 4_000) {
         }
         anchors.addLast(Anchor(writtenEndSec, lastVideoSec, ad))
         while (anchors.size > maxAnchors) anchors.removeFirst()
+    }
+
+    /**
+     * Where [videoSec] sits in the stream between [fromStreamSec] and [toStreamSec] (what the player
+     * holds in its buffer), or null when it is not there and the stream has to be opened again.
+     */
+    @Synchronized
+    fun streamFor(videoSec: Double, fromStreamSec: Double, toStreamSec: Double, speed: Double): Double? {
+        for (i in anchors.indices) {
+            val a = anchors[i]
+            if (a.ad || a.streamSec > toStreamSec) continue
+            val next = anchors.getOrNull(i + 1)
+            val end = next?.streamSec ?: writtenEndSec
+            val endVideo = next?.videoSec ?: (a.videoSec + (end - a.streamSec) * speed)
+            if (videoSec < a.videoSec || videoSec > endVideo) continue
+            val at = (a.streamSec + (videoSec - a.videoSec) / speed).coerceIn(a.streamSec, maxOf(a.streamSec, end))
+            if (at in fromStreamSec..toStreamSec) return at
+        }
+        return null
     }
 
     /** Video seconds at [streamSec] of the player's timeline; null before the stream started. */

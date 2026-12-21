@@ -65,4 +65,22 @@ class StreamClockTest {
         repeat(100) { c.mark(2.0, false) } // paused: same time, no audio
         assertEquals(1.0, c.videoAt(1.0, 1.0)!!, 0.01)
     }
+
+    @Test
+    fun seeksFindTheBufferedSpotDespiteAdverts() {
+        val c = StreamClock()
+        c.reset(0.0, 0.0)
+        var v = c.play(0.0, 20.0)
+        c.play(v, 30.0, ad = true)
+        v = c.play(v, 60.0) // stream 50..110 s holds video 20..80 s
+        // listening at stream 60 (video 30); +30 s of the episode is video 60 = stream 90, not 60 + 30 by luck
+        assertEquals(30.0, c.videoAt(60.0, 1.0)!!, 0.3)
+        assertEquals(90.0, c.streamFor(60.0, 60.0, 110.0, 1.0)!!, 0.3)
+        // back 15 s is behind the player: open the stream again
+        assertNull(c.streamFor(15.0, 60.0, 110.0, 1.0))
+        assertNull(c.streamFor(200.0, 60.0, 110.0, 1.0))
+        val before = c.resets
+        c.reset(15.0, 15.0)
+        assertEquals(before + 1, c.resets)
+    }
 }

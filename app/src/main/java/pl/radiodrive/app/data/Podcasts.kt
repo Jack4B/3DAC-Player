@@ -101,6 +101,9 @@ object PodcastCodec {
     fun isSingleYouTubeVideo(track: OfflineTrack?): Boolean =
         feedUrlOf(track)?.startsWith("https://www.youtube.com/watch") == true
 
+    /** An episode one listens through: skips within it and a speed make sense, shuffle does not. */
+    fun isEpisode(track: OfflineTrack?): Boolean = isPodcastTrack(track) && !isSingleYouTubeVideo(track)
+
     fun toTrack(sub: PodcastSubscription, ep: PodcastEpisode): OfflineTrack = OfflineTrack(
         uriString = ep.audioUrl,
         title = ep.title,
@@ -210,15 +213,23 @@ object PodcastCodec {
             val url = enclosure.getAttribute("url").trim()
             val type = enclosure.getAttribute("type")
             if (!isHttpUrl(url) || (type.isNotBlank() && !type.startsWith("audio") && !type.contains("mpeg"))) return@mapNotNull null
+            val chaptersUrl = (firstChild(item, "chapters", PODCAST_NS) ?: firstChild(item, "chapters", PODCAST_NS_OLD))?.getAttribute("url")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty()
+            val duration = parseDuration(childText(item, "duration", ITUNES_NS))
+            // The feed's own chapters first; else the ones typed into the description (before it is shortened).
+            val chapters = firstChild(item, "chapters", PSC_NS)?.let { pscChapters(it) }.orEmpty().ifEmpty {
+                if (chaptersUrl.isNotBlank()) emptyList()
+                else listOf(childText(item, "encoded", CONTENT_NS), childText(item, "description"), childText(item, "summary", ITUNES_NS))
+                    .firstNotNullOfOrNull { raw -> DescriptionChapters.parse(raw, duration).takeIf { it.isNotEmpty() } }.orEmpty()
+            }
             PodcastEpisode(
                 guid = childText(item, "guid").ifBlank { url },
                 title = childText(item, "title").ifBlank { "Odcinek" }.trim(),
                 audioUrl = url,
                 pubDateMs = parseRfc822(childText(item, "pubDate")),
-                durationMs = parseDuration(childText(item, "duration", ITUNES_NS)),
+                durationMs = duration,
                 description = stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(600),
-                chaptersUrl = (firstChild(item, "chapters", PODCAST_NS) ?: firstChild(item, "chapters", PODCAST_NS_OLD))?.getAttribute("url")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty(),
-                chapters = firstChild(item, "chapters", PSC_NS)?.let { pscChapters(it) }.orEmpty(),
+                chaptersUrl = chaptersUrl,
+                chapters = chapters,
                 imageUrl = firstChild(item, "image", ITUNES_NS)?.getAttribute("href")?.trim()?.takeIf { isHttpUrl(it) }.orEmpty()
             )
         }.sortedByDescending { it.pubDateMs }.take(MAX_EPISODES)
@@ -281,6 +292,7 @@ object PodcastCodec {
                 audioUrl = audioUrl,
                 pubDateMs = parseIso8601(dateRaw),
                 description = desc,
+                chapters = DescriptionChapters.parse(ytDescription),
                 imageUrl = thumbnail,
                 // Hardly any views: possibly an announced premiere or live stream (checked on its page).
                 scheduledMs = if (ytViews in 0 until YouTubeChannels.UPCOMING_MAX_VIEWS) PodcastEpisode.UPCOMING_UNKNOWN else 0L
@@ -439,6 +451,7 @@ object PodcastCodec {
     private const val PODCAST_NS = "https://podcastindex.org/namespace/1.0"
     private const val PODCAST_NS_OLD = "https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/1.0.md"
     private const val PSC_NS = "http://podlove.org/simple-chapters"
+    private const val CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 
     private fun firstChild(parent: Element, name: String, ns: String? = null): Element? {
         val children = parent.childNodes

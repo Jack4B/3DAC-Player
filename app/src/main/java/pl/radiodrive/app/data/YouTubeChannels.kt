@@ -139,6 +139,21 @@ object YouTubeChannels {
         return parseVideoInfo(html)
     }
 
+    private const val DESCRIPTION_KEY = "\"shortDescription\":\""
+    private val DESCRIPTION_START = Regex(Regex.escape(DESCRIPTION_KEY))
+
+    /** The whole description from a video's page (the feed only has it for the newest 15), or null. */
+    fun parseDescription(html: String): String? {
+        val from = html.indexOf(DESCRIPTION_KEY).takeIf { it >= 0 }?.plus(DESCRIPTION_KEY.length) ?: return null
+        var i = from
+        while (i < html.length && html[i] != '"') i += if (html[i] == '\\') 2 else 1
+        if (i >= html.length) return null // cut off in the middle
+        return runCatching { org.json.JSONArray("[\"" + html.substring(from, i) + "\"]").getString(0) }.getOrNull()
+    }
+
+    fun fetchDescription(videoId: String): String? =
+        fetchPage(watchUrl(videoId), stopWhen = DESCRIPTION_START, userAgent = BROWSER_UA)?.let(::parseDescription)
+
     data class ChannelPage(val channelId: String, val title: String, val imageUrl: String)
 
     /** Reads the channel id, name and avatar from a channel page (the RSS link every channel page carries). */

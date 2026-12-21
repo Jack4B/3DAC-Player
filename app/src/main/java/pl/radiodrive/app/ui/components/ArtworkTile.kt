@@ -68,7 +68,9 @@ fun CoverArtworkBox(
     fallbackIcon: ImageVector = Icons.Rounded.Album,
     cornerRadius: Dp = 18.dp,
     brandColorHex: Long? = null,
-    isLogoMode: Boolean = false
+    isLogoMode: Boolean = false,
+    /** Shown when [artworkPathOrUrl] cannot be loaded (e.g. no sharper picture of an old video). */
+    fallbackArtworkUrl: String = ""
 ) {
     val palette = if (brandColorHex != null) {
         val base = Color(brandColorHex)
@@ -77,10 +79,10 @@ fun CoverArtworkBox(
         TileGradients[(fallbackLabel.hashCode().absoluteValue) % TileGradients.size]
     }
 
+    var firstFailed by remember(artworkPathOrUrl) { mutableStateOf(false) }
     var imageFailed by remember(artworkPathOrUrl) { mutableStateOf(false) }
-    val hasValidArt = !imageFailed && artworkPathOrUrl.isNotBlank() && (
-        artworkPathOrUrl.startsWith("http") || File(artworkPathOrUrl).exists()
-    )
+    val art = if (firstFailed) fallbackArtworkUrl else artworkPathOrUrl
+    val hasValidArt = !imageFailed && art.isNotBlank() && (art.startsWith("http") || File(art).exists())
 
     Box(
         modifier = modifier
@@ -97,16 +99,16 @@ fun CoverArtworkBox(
         contentAlignment = Alignment.Center
     ) {
         if (hasValidArt) {
-            val model: Any = if (artworkPathOrUrl.startsWith("http")) {
-                artworkPathOrUrl
-            } else {
-                File(artworkPathOrUrl)
-            }
+            val model: Any = if (art.startsWith("http")) art else File(art)
             AsyncImage(
                 model = model,
                 contentDescription = fallbackLabel,
-                contentScale = if (isLogoMode) ContentScale.Fit else ContentScale.Crop,
-                onError = { imageFailed = true },
+                contentScale = when {
+                    isLogoMode -> ContentScale.Fit
+                    pl.radiodrive.app.data.YouTubeArtwork.isLetterboxed(art) -> CropLetterbox
+                    else -> ContentScale.Crop
+                },
+                onError = { if (!firstFailed && fallbackArtworkUrl.isNotBlank()) firstFailed = true else imageFailed = true },
                 modifier = if (isLogoMode) Modifier.fillMaxSize().padding(4.dp) else Modifier.fillMaxSize()
             )
         } else {
@@ -130,6 +132,17 @@ fun CoverArtworkBox(
                 )
             }
         }
+    }
+}
+
+/** Crop for a 4:3 picture whose 16:9 frame sits between black bars: the bars stay outside. */
+private object CropLetterbox : ContentScale {
+    override fun computeScaleFactor(
+        srcSize: androidx.compose.ui.geometry.Size,
+        dstSize: androidx.compose.ui.geometry.Size
+    ): androidx.compose.ui.layout.ScaleFactor {
+        val scale = maxOf(dstSize.width / srcSize.width, dstSize.height / (srcSize.height * 0.75f))
+        return androidx.compose.ui.layout.ScaleFactor(scale, scale)
     }
 }
 

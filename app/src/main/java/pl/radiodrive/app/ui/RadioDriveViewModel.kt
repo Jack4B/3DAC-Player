@@ -1719,7 +1719,41 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val feed = _podcastLibrary.value.feeds[feedUrl] ?: _podcastBrowse.value.feed?.takeIf { it.subscription.feedUrl == feedUrl }
         val sub = podcasts.value.firstOrNull { it.feedUrl == feedUrl } ?: feed?.subscription
             ?: pl.radiodrive.app.data.PodcastSubscription(feedUrl, track?.artist.orEmpty())
-        return sub to feed?.episodes?.firstOrNull { it.audioUrl == track?.uriString }
+        val ep = feed?.episodes?.firstOrNull { it.audioUrl == track?.uriString }
+            ?: extras.value.podcastQueue.firstOrNull { it.audioUrl == track?.uriString }?.episode
+        return sub to ep
+    }
+
+    /** What the player shows about an episode beyond the feed: chapters and the whole description. */
+    data class EpisodeDetails(val chapters: List<pl.radiodrive.app.data.PodcastChapter> = emptyList(), val description: String = "")
+
+    private val _episodeDetails = MutableStateFlow<Map<String, EpisodeDetails>>(emptyMap())
+    val episodeDetails: StateFlow<Map<String, EpisodeDetails>> = _episodeDetails.asStateFlow()
+    private val loadingEpisodeDetails = mutableSetOf<String>()
+
+    /**
+     * Chapters of the episode in the player: the feed's own, its chapters file, or for a YouTube video
+     * the ones in its description, read from the video's page (the feed only describes the newest 15).
+     */
+    fun loadEpisodeDetails(audioUrl: String, ep: pl.radiodrive.app.data.PodcastEpisode?, durationMs: Long) {
+        if (audioUrl in _episodeDetails.value || ep?.chapters?.isNotEmpty() == true) return
+        val videoId = pl.radiodrive.app.data.YouTubeChannels.videoIdOf(audioUrl)
+        val chaptersUrl = ep?.chaptersUrl.orEmpty()
+        if ((videoId == null && chaptersUrl.isBlank()) || !loadingEpisodeDetails.add(audioUrl)) return
+        viewModelScope.launch {
+            val found = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    if (videoId == null) EpisodeDetails(pl.radiodrive.app.data.PodcastClient.fetchChapters(chaptersUrl))
+                    else pl.radiodrive.app.data.YouTubeChannels.fetchDescription(videoId)?.let {
+                        EpisodeDetails(pl.radiodrive.app.data.DescriptionChapters.parse(it, durationMs), it.trim())
+                    }
+                }.getOrNull()
+            }
+            loadingEpisodeDetails.remove(audioUrl)
+            // null: no answer (offline, captcha); asked again next time the player opens it
+            if (found != null) _episodeDetails.update { (it + (audioUrl to found)).entries.toList().takeLast(50).associate { e -> e.key to e.value } }
+            if (videoId != null) pl.radiodrive.app.util.AppLog.i("Rozdziały", "$videoId: " + if (found == null) "strona filmu bez opisu" else "${found.chapters.size} z opisu filmu")
+        }
     }
 
     fun openPodcast(sub: pl.radiodrive.app.data.PodcastSubscription, subscribeOnSuccess: Boolean = false) {

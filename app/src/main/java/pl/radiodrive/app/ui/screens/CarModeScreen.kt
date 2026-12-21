@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -128,6 +127,8 @@ fun CarModeScreen(
     val isAdBusy = state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
     val isRadio = state.activeSource == PlaybackSource.RADIO
+    val isEpisode = state.activeSource == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isEpisode(state.currentTrack)
+    val seeks = isBook || isEpisode
     val nightDimmer = state.settings.carNightDimmer
 
     var showTilesEditor by remember { mutableStateOf(false) }
@@ -247,6 +248,7 @@ fun CarModeScreen(
                                     state.adGuard.isSkippingAd -> "REKLAMA · ${formatSeconds(state.adGuard.secondsRemaining)}"
                                     isBook -> "AUTO · KSIĄŻKA"
                                     isRadio -> "AUTO · RADIO"
+                                    isEpisode -> "AUTO · PODCAST"
                                     else -> "AUTO · MUZYKA"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
@@ -515,7 +517,7 @@ fun CarModeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             FilledTonalButton(
-                                onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
+                                onClick = { if (seeks) onSeekDelta(-15_000L) else onSkipPrevious() },
                                 shape = RoundedCornerShape(22.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
@@ -523,11 +525,9 @@ fun CarModeScreen(
                                 ),
                                 modifier = Modifier.weight(1f).height(mainTransportHeight)
                             ) {
-                                Icon(
-                                    imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
-                                    contentDescription = if (isBook) "Cofnij 15s" else "Poprzedni",
-                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
-                                )
+                                val iconSize = if (isLandscape) 30.dp else 36.dp
+                                if (seeks) Back15Icon(Modifier.size(iconSize))
+                                else Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni", modifier = Modifier.size(iconSize))
                             }
 
                             Button(
@@ -555,7 +555,7 @@ fun CarModeScreen(
                             }
 
                             FilledTonalButton(
-                                onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
+                                onClick = { if (seeks) onSeekDelta(30_000L) else onSkipNext() },
                                 shape = RoundedCornerShape(22.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
@@ -564,8 +564,8 @@ fun CarModeScreen(
                                 modifier = Modifier.weight(1f).height(mainTransportHeight)
                             ) {
                                 Icon(
-                                    imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
-                                    contentDescription = if (isBook) "Do przodu 30s" else "Następny",
+                                    imageVector = if (seeks) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
+                                    contentDescription = if (seeks) "Do przodu 30s" else "Następny",
                                     modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
                                 )
                             }
@@ -584,6 +584,29 @@ fun CarModeScreen(
                                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("ZAPISZ ZNACZNIK (${formatMs(livePositionMs)})", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            }
+                        } else if (isEpisode) {
+                            // The big buttons move within the episode; changing it is a separate, smaller pair.
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                listOf(
+                                    Triple(Icons.Rounded.SkipPrevious, "POPRZEDNI", onSkipPrevious),
+                                    Triple(Icons.Rounded.SkipNext, "NASTĘPNY", onSkipNext)
+                                ).forEach { (icon, label, action) ->
+                                    FilledTonalButton(
+                                        onClick = action,
+                                        shape = RoundedCornerShape(20.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = mainTextColor
+                                        ),
+                                        modifier = Modifier.weight(1f).height(secondaryActionHeight)
+                                    ) {
+                                        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                                    }
+                                }
                             }
                         } else {
                             Row(

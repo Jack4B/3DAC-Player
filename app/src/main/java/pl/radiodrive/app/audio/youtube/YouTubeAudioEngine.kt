@@ -143,6 +143,15 @@ object YouTubeAudioEngine {
         return (sec * 1000.0).toLong().coerceAtLeast(0L)
     }
 
+    /** Player position (ms) of [mediaMs] of [id] within what the player has buffered, else null. */
+    fun bufferedPositionFor(id: String, mediaMs: Long, fromMs: Long, toMs: Long): Long? {
+        if (videoId != id || error != null || info == null || toMs <= fromMs) return null
+        return clock.streamFor(mediaMs / 1000.0, fromMs / 1000.0, toMs / 1000.0, speed.toDouble())?.let { (it * 1000.0).toLong() }
+    }
+
+    /** Grows each time the stream is opened somewhere else: a seek has reached the page. */
+    val streamOpens: Int get() = clock.resets
+
     /** Syncs user pause/resume to the page in direct fallback mode so audio never keeps playing while paused. */
     fun setPlayerPlaying(playing: Boolean) {
         main.post {

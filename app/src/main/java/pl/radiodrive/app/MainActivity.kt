@@ -1055,15 +1055,28 @@ class MainActivity : ComponentActivity() {
                         val playingEpisode = remember(playingTrack?.uriString, podcastLibraryForPlayer.feeds) {
                             viewModel.podcastEpisodeFor(playingTrack)
                         }
+                        val episodeDetails by viewModel.episodeDetails.collectAsStateWithLifecycle()
+                        val playingDetails = playingTrack?.let { episodeDetails[it.uriString] }
+                        androidx.compose.runtime.LaunchedEffect(playingTrack?.uriString, playingEpisode != null) {
+                            if (playingTrack != null && playingEpisode != null) {
+                                viewModel.loadEpisodeDetails(playingTrack.uriString, playingEpisode.second, playingTrack.durationMs)
+                            }
+                        }
                         UnifiedPlayerScreen(
                             state = state,
                             podcastInfo = playingEpisode?.let { (sub, ep) ->
                                 pl.radiodrive.app.ui.screens.PlayerPodcastInfo(
                                     podcastTitle = sub.title,
-                                    description = ep?.description.orEmpty(),
+                                    description = playingDetails?.description?.takeIf { it.isNotBlank() } ?: ep?.description.orEmpty(),
                                     pubDateMs = ep?.pubDateMs ?: playingTrack?.lastModified ?: 0L,
-                                    isSingleVideo = pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack)
+                                    isSingleVideo = pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack),
+                                    isYouTube = playingTrack != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(playingTrack.uriString),
+                                    speed = extrasState.prefsFor(sub.feedUrl).speed,
+                                    chapters = ep?.chapters?.takeIf { it.isNotEmpty() } ?: playingDetails?.chapters.orEmpty()
                                 )
+                            },
+                            onSetPodcastSpeed = { sp ->
+                                playingEpisode?.first?.feedUrl?.let { url -> viewModel.setPodcastPrefs(url, extrasState.prefsFor(url).copy(speed = sp)) }
                             },
                             // a single shared video has no podcast page to open
                             onOpenPodcast = playingEpisode?.takeUnless { pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack) }?.let { (sub, _) ->

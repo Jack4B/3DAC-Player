@@ -36,4 +36,10 @@ class SessionButtonsTest {
         assertEquals("Tryb Salon: wyłącz", salon.last().label)
         assertTrue(SessionButtons.specs(SessionButtons.State(PlaybackSource.OFFLINE)).none { it.action == SessionButtons.SALON })
     }
+
+    @Test
+    fun podcastsMoveWithinTheEpisode() {
+        val pod = SessionButtons.specs(SessionButtons.State(PlaybackSource.OFFLINE, podcast = true, speed = 1.5f))
+        assertEquals(listOf(SessionButtons.BACK_30, SessionButtons.FWD_30, SessionButtons.SPEED), pod.map { it.action })
+    }
 }

@@ -76,7 +76,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Shuffle
@@ -124,6 +124,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,14 +174,26 @@ data class PlayerPodcastInfo(
     val description: String,
     val pubDateMs: Long,
     /** A single YouTube video from a shared link (e.g. a music video): keeps "Tekst". */
-    val isSingleVideo: Boolean
-)
+    val isSingleVideo: Boolean,
+    val isYouTube: Boolean = false,
+    /** The speed set for this podcast. */
+    val speed: Float = 1f,
+    /** In the episode's own time. */
+    val chapters: List<pl.radiodrive.app.data.PodcastChapter> = emptyList()
+) {
+    /**
+     * Episode time per player time: a sped-up YouTube stream is shorter than the video, so its
+     * seek bar runs in played time; other podcasts keep the episode's time at any speed.
+     */
+    val timeFactor: Float get() = if (isYouTube) speed.coerceAtLeast(0.1f) else 1f
+}
 
 @Composable
 fun UnifiedPlayerScreen(
     state: PlayerUiState,
     podcastInfo: PlayerPodcastInfo? = null,
     onOpenPodcast: (() -> Unit)? = null,
+    onSetPodcastSpeed: (Float) -> Unit = {},
     inlineSyncedLyrics: List<LyricLine> = emptyList(),
     liveSpectrum: FloatArray = FloatArray(16),
     radioLibraryMatch: RadioLibraryMatch? = null,
@@ -240,7 +253,17 @@ fun UnifiedPlayerScreen(
     val remoteState = remotePlayback?.state?.collectAsStateWithLifecycle()?.value
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEpisodeInfo by remember { mutableStateOf(false) }
+    var showEpisodeChapters by remember { mutableStateOf(false) }
+    var showEpisodeSpeed by remember { mutableStateOf(false) }
     val isEpisode = isMusic && podcastInfo != null && !podcastInfo.isSingleVideo
+    // A video's picture is wide: show all of it instead of a square cut out of the middle.
+    val isWideArt = isMusic && podcastInfo?.isYouTube == true && pl.radiodrive.app.data.YouTubeArtwork.isVideoThumbnail(state.liveArtworkPath)
+    val episodeChapters = if (isEpisode) podcastInfo.chapters else emptyList()
+    val episodeTimeMs = (livePositionMs * (podcastInfo?.timeFactor ?: 1f)).toLong()
+    val episodeChapterIdx = pl.radiodrive.app.data.PodcastCodec.chapterAt(episodeChapters, episodeTimeMs)
+    val seekToChapter: (Int) -> Unit = { idx ->
+        episodeChapters.getOrNull(idx)?.let { onSeekTo((it.startMs / (podcastInfo?.timeFactor ?: 1f)).toLong()) }
+    }
     var tapFeedbackLabel by remember { mutableStateOf<String?>(null) }
 
     val activeChapterIdx = if (book != null) {
@@ -424,6 +447,8 @@ fun UnifiedPlayerScreen(
                                     state.adGuard.isSkippingAd -> "REKLAMA · ${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)}"
                                     isRadio && state.radioBehindLiveMs > 0L -> "RADIO · −${TimeFormatters.formatTimestamp(state.radioBehindLiveMs)}"
                                     isRadio -> "RADIO NA ŻYWO"
+                                    isMusic && podcastInfo?.isYouTube == true -> "YOUTUBE"
+                                    isEpisode -> "PODCAST"
                                     isMusic -> "MUZYKA OFFLINE"
                                     else -> "AUDIOBOOK"
                                 },
@@ -470,7 +495,8 @@ fun UnifiedPlayerScreen(
                             IconButton(onClick = { onOpenBookOptions(book) }) {
                                 Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje książki")
                             }
-                        } else {
+                        } else if (!isMusic || podcastInfo == null) {
+                            // episodes have "Auto" in the bottom row; here it would squeeze the label
                             IconButton(onClick = onEnterCarMode) {
                                 Icon(Icons.Rounded.DirectionsCar, contentDescription = "Tryb Auta")
                             }
@@ -489,7 +515,11 @@ fun UnifiedPlayerScreen(
                     ) {
                         Text(
                             text = when {
-                                state.sleepTimerRemainingSec < 0 -> if (isBook) "Timer snu: koniec rozdziału" else "Timer snu: koniec utworu"
+                                state.sleepTimerRemainingSec < 0 -> when {
+                                    isBook -> "Timer snu: koniec rozdziału"
+                                    isEpisode -> "Timer snu: koniec odcinka"
+                                    else -> "Timer snu: koniec utworu"
+                                }
                                 state.sleepTimerRemainingSec in 1..30 -> "Wyciszanie · ${state.sleepTimerRemainingSec} s"
                                 else -> "Timer snu: ${TimeFormatters.formatSeconds(state.sleepTimerRemainingSec)}"
                             },
@@ -508,9 +538,10 @@ fun UnifiedPlayerScreen(
                     ) {
                         val widthFactor = if (isLandscape) 0.92f else 0.78f
                         val coverSize = minOf(maxWidth * widthFactor, maxHeight * 0.94f, 300.dp).coerceAtLeast(100.dp)
+                        val wideWidth = minOf(maxWidth, maxHeight * 0.94f * 16f / 9f, 520.dp).coerceAtLeast(160.dp)
                         Box(
                             modifier = Modifier
-                                .size(coverSize)
+                                .then(if (isWideArt) Modifier.size(wideWidth, wideWidth * 9f / 16f) else Modifier.size(coverSize))
                                 .clip(RoundedCornerShape(24.dp))
                                 .border(
                                     1.5.dp,
@@ -537,7 +568,7 @@ fun UnifiedPlayerScreen(
                                         }
                                     )
                                 }
-                                .pointerInput(state.activeSource, book?.id) {
+                                .pointerInput(state.activeSource, book?.id, isEpisode) {
                                     detectTapGestures(
                                         onTap = {
                                             if (isBook && book != null) onOpenBookOptions(book)
@@ -547,14 +578,14 @@ fun UnifiedPlayerScreen(
                                             val frac = offset.x / w.toFloat()
                                             val label = when {
                                                 !isRadio && frac < 0.34f -> {
-                                                    val delta = if (isBook) -15_000L else -10_000L
+                                                    val delta = if (isBook || isEpisode) -15_000L else -10_000L
                                                     onSeekDelta(delta)
-                                                    if (isBook) "↺ -15 s" else "↺ -10 s"
+                                                    if (isBook || isEpisode) "↺ -15 s" else "↺ -10 s"
                                                 }
                                                 !isRadio && frac > 0.66f -> {
-                                                    val delta = if (isBook) 30_000L else 10_000L
+                                                    val delta = if (isBook || isEpisode) 30_000L else 10_000L
                                                     onSeekDelta(delta)
-                                                    if (isBook) "+30 s ↻" else "+10 s ↻"
+                                                    if (isBook || isEpisode) "+30 s ↻" else "+10 s ↻"
                                                 }
                                                 else -> {
                                                     onTogglePlayPause()
@@ -571,7 +602,8 @@ fun UnifiedPlayerScreen(
                                 }
                         ) {
                             CoverArtworkBox(
-                                artworkPathOrUrl = state.liveArtworkPath,
+                                artworkPathOrUrl = if (isWideArt) pl.radiodrive.app.data.YouTubeArtwork.wide(state.liveArtworkPath) else state.liveArtworkPath,
+                                fallbackArtworkUrl = if (isWideArt) state.liveArtworkPath else "",
                                 fallbackLabel = when (state.activeSource) {
                                     PlaybackSource.RADIO -> state.currentStation?.code ?: "357"
                                     PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { "MP3" }
@@ -706,7 +738,8 @@ fun UnifiedPlayerScreen(
                             }
                         )
 
-                        val fmtLabel = state.audioFormat.toDisplayString()
+                        // The PCM of a YouTube stream is only how it travels inside the app, not its quality.
+                        val fmtLabel = if (isMusic && podcastInfo?.isYouTube == true) "Dźwięk z YouTube" else state.audioFormat.toDisplayString()
                         if (fmtLabel.isNotBlank() || !isRadio) {
                             Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 6.dp))
                             Row(
@@ -736,7 +769,26 @@ fun UnifiedPlayerScreen(
                                         )
                                     }
                                 }
-                                if (!isRadio) {
+                                if (isEpisode) {
+                                    val speed = podcastInfo.speed
+                                    val changed = kotlin.math.abs(speed - 1f) > 0.01f
+                                    Surface(
+                                        onClick = { showEpisodeSpeed = true },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (changed) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+                                    ) {
+                                        Text(
+                                            text = "Prędkość ${formatSpeed(speed)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (changed) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                } else if (!isRadio) {
                                     val loopA = state.abLoopStartMs
                                     val loopB = state.abLoopEndMs
                                     val loopActive = loopA != null
@@ -832,6 +884,46 @@ fun UnifiedPlayerScreen(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        if (episodeChapters.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    // like a CD player: a few seconds in, back to this chapter's start first
+                                    onClick = {
+                                        val start = episodeChapters.getOrNull(episodeChapterIdx)?.startMs ?: 0L
+                                        seekToChapter(if (episodeTimeMs - start > 5_000L) episodeChapterIdx else (episodeChapterIdx - 1).coerceAtLeast(0))
+                                    },
+                                    enabled = episodeChapterIdx >= 0,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Poprzedni rozdział")
+                                }
+                                Surface(
+                                    onClick = { showEpisodeChapters = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (episodeChapterIdx < 0) "Rozdziały (${episodeChapters.size})"
+                                        else "${episodeChapterIdx + 1}/${episodeChapters.size} · ${episodeChapters[episodeChapterIdx].title}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { seekToChapter(episodeChapterIdx + 1) },
+                                    enabled = episodeChapterIdx < episodeChapters.lastIndex,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Następny rozdział")
                                 }
                             }
                         }
@@ -983,16 +1075,20 @@ fun UnifiedPlayerScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val seeks = isBook || isEpisode
+                        if (isEpisode) {
+                            IconButton(onClick = onSkipPrevious) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni odcinek", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         FilledTonalIconButton(
-                            onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
+                            onClick = { if (seeks) onSeekDelta(-15_000L) else onSkipPrevious() },
                             shape = CircleShape,
                             modifier = Modifier.size(sideBtnSize)
                         ) {
-                            Icon(
-                                imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
-                                contentDescription = if (isBook) "Cofnij 15 s" else "Poprzedni",
-                                modifier = Modifier.size(if (isLandscape) 26.dp else 30.dp)
-                            )
+                            val iconSize = if (isLandscape) 26.dp else 30.dp
+                            if (seeks) Back15Icon(Modifier.size(iconSize))
+                            else Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni", modifier = Modifier.size(iconSize))
                         }
 
                         Button(
@@ -1019,15 +1115,20 @@ fun UnifiedPlayerScreen(
                         }
 
                         FilledTonalIconButton(
-                            onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
+                            onClick = { if (seeks) onSeekDelta(30_000L) else onSkipNext() },
                             shape = CircleShape,
                             modifier = Modifier.size(sideBtnSize)
                         ) {
                             Icon(
-                                imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
-                                contentDescription = if (isBook) "Do przodu 30 s" else "Następny",
+                                imageVector = if (seeks) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
+                                contentDescription = if (seeks) "Do przodu 30 s" else "Następny",
                                 modifier = Modifier.size(if (isLandscape) 26.dp else 30.dp)
                             )
+                        }
+                        if (isEpisode) {
+                            IconButton(onClick = onSkipNext) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Następny odcinek", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
 
@@ -1297,7 +1398,7 @@ fun UnifiedPlayerScreen(
         UnifiedSleepTimerSheet(
             activeRemainingSec = state.sleepTimerRemainingSec,
             includeEndOfChapter = !isRadio,
-            endLabel = if (isBook) "Koniec rozdziału" else "Koniec utworu",
+            endLabel = if (isBook) "Koniec rozdziału" else if (isEpisode) "Koniec odcinka" else "Koniec utworu",
             onSelectMinutes = { mins ->
                 onSetSleepTimerMinutes(mins)
                 showSleepSheet = false
@@ -1313,6 +1414,13 @@ fun UnifiedPlayerScreen(
             onOpenPodcast = onOpenPodcast?.let { open -> { showEpisodeInfo = false; open() } },
             onDismiss = { showEpisodeInfo = false }
         )
+    }
+
+    if (showEpisodeSpeed && isEpisode) {
+        EpisodeSpeedSheet(podcastInfo.podcastTitle, podcastInfo.speed, onSetPodcastSpeed) { showEpisodeSpeed = false }
+    }
+    if (showEpisodeChapters && episodeChapters.isNotEmpty()) {
+        EpisodeChaptersSheet(episodeChapters, episodeChapterIdx, onSelect = { seekToChapter(it); showEpisodeChapters = false }) { showEpisodeChapters = false }
     }
 
     if (showQueueSheet && state.currentQueueTracks.isNotEmpty()) {
@@ -1794,6 +1902,105 @@ private fun RadioTimeshiftRow(
         }
         FilledTonalIconButton(onClick = onSaveSong, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Rounded.SaveAlt, contentDescription = "Zapisz ten utwór do pliku")
+        }
+    }
+}
+
+/** Back 15 s: Material has the arrow with 5, 10 and 30, so the number is written in. */
+@Composable
+internal fun Back15Icon(modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val side = maxWidth
+        Icon(Icons.Rounded.Replay, contentDescription = "Cofnij 15 s", modifier = Modifier.fillMaxSize())
+        val size = with(LocalDensity.current) { (side * 0.27f).toSp() }
+        Text(
+            "15",
+            fontSize = size,
+            lineHeight = size,
+            fontWeight = FontWeight.Black,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(top = side * 0.09f).clearAndSetSemantics { }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun EpisodeSpeedSheet(podcast: String, speed: Float, onSelect: (Float) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Prędkość odtwarzania", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Zapamiętana dla: $podcast",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.75f, 2.0f).forEach { sp ->
+                    FilterChip(
+                        selected = kotlin.math.abs(speed - sp) < 0.01f,
+                        onClick = { onSelect(sp) },
+                        label = { Text(formatSpeed(sp)) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EpisodeChaptersSheet(
+    chapters: List<pl.radiodrive.app.data.PodcastChapter>,
+    current: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState((current - 2).coerceAtLeast(0))
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberExpandedSheetState()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Rozdziały (${chapters.size})", style = MaterialTheme.typography.titleLarge)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().height(400.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(chapters.indices.toList(), key = { it }) { i ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (i == current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                            .clickable { onSelect(i) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            TimeFormatters.formatTimestamp(chapters[i].startMs),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            chapters[i].title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

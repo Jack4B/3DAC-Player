@@ -1255,13 +1255,18 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         val exactDur = ytId?.let { pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.loadedDurationMs(it) }
                         if (exactDur != null && exactDur > 0L) (exactDur / mediaTimeFactor(curTrack)).toLong() else rawDur
                     } else rawDur
-                    val pos = if (dur > 0L && isYouTubeTrack(curTrack)) rawPos.coerceAtMost(dur) else rawPos
+                    // Adverts lengthen the stream, not the video: show the video's time (at the played speed).
+                    val pos = if (isYouTubeTrack(curTrack)) {
+                        val p = (currentMediaPositionMs(curTrack) / mediaTimeFactor(curTrack)).toLong()
+                        if (dur > 0L) p.coerceAtMost(dur) else p
+                    } else rawPos
 
                     // A-B Repeat Loop check (auto-loops smoothly between A and B)
                     val loopStart = abLoopStartMs
                     val loopEnd = abLoopEndMs
                     if (loopStart != null && loopEnd != null && localPlayer.isPlaying && pos >= loopEnd) {
-                        localPlayer.seekTo(loopStart)
+                        if (isYouTubeTrack(curTrack)) seekToMediaMs(curTrack, (loopStart * mediaTimeFactor(curTrack)).toLong())
+                        else localPlayer.seekTo(loopStart)
                     }
 
                     // ISO-226 Psychoacoustic Contour live volume tracking
@@ -1409,7 +1414,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val items = (0 until localPlayer.mediaItemCount).map { localPlayer.getMediaItemAt(it) }
                 val index = localPlayer.currentMediaItemIndex
                 val playing = localPlayer.playWhenReady
-                localPlayer.setMediaItems(items, index, (mediaMs / podcastSpeed).toLong())
+                val streamMs = (mediaMs / podcastSpeed).toLong()
+                // until the page has caught up, the clock still describes the stream at the old speed
+                pl.radiodrive.app.data.YouTubeChannels.videoIdOf(track?.uriString.orEmpty())?.let { id ->
+                    pendingSeek = PendingSeek(id, streamMs, mediaMs, pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.streamOpens, android.os.SystemClock.elapsedRealtime())
+                }
+                localPlayer.setMediaItems(items, index, streamMs)
                 localPlayer.prepare()
                 localPlayer.playWhenReady = playing
             }
@@ -1465,12 +1475,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             return
         }
         if (sponsorSegments.isEmpty() || !localPlayer.isPlaying) return
-        val f = mediaTimeFactor(track)
         val mediaMs = currentMediaPositionMs(track)
         val segment = pl.radiodrive.app.data.SponsorBlock.segmentAt(sponsorSegments, mediaMs) ?: return
         // once per fragment: going back into it on purpose plays it
         if (!sponsorSkipped.add(segment.startMs to segment.endMs)) return
-        softSeekTo((segment.endMs / f).toLong())
+        softSeek { seekToMediaMs(track, segment.endMs) }
         val seconds = (segment.endMs - maxOf(segment.startMs, mediaMs)) / 1000
         val what = pl.radiodrive.app.data.SponsorBlock.label(segment)
         PlaybackEngineBridge.postUserMessage("Pominięto: $what ($seconds s)")
@@ -1479,10 +1488,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     /**
-     * A jump without a click: the sound is turned down over ~60 ms, then the player seeks (the DSP
+     * A jump without a click: the sound is turned down over ~60 ms, then [seek] runs (the DSP
      * fades the new spot in). Skipped when the user moved to another item meanwhile.
      */
-    private fun softSeekTo(positionMs: Long) {
+    private fun softSeek(seek: () -> Unit) {
         val index = localPlayer.currentMediaItemIndex
         val volume = localPlayer.volume
         val steps = 4
@@ -1492,9 +1501,48 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }, i * SOFT_SEEK_STEP_MS)
         }
         mainHandler.postDelayed({
-            if (localPlayer.currentMediaItemIndex == index) localPlayer.seekTo(positionMs)
+            if (localPlayer.currentMediaItemIndex == index) seek()
             localPlayer.volume = volume
         }, steps * SOFT_SEEK_STEP_MS + 5L)
+    }
+
+    /** A YouTube seek the page has not caught up with yet: the clock still describes the old spot. */
+    private class PendingSeek(val videoId: String, val streamMs: Long, val mediaMs: Long, val opens: Int, val atMs: Long)
+
+    private var pendingSeek: PendingSeek? = null
+
+    /**
+     * Seeks to [mediaMs] of the episode's own time. A YouTube stream opened again at x starts at
+     * x × speed of the video, while audio already buffered may be shifted by adverts: the target is
+     * looked up in the buffer first, and otherwise the stream is opened at the right moment.
+     */
+    private fun seekToMediaMs(track: OfflineTrack?, mediaMs: Long) {
+        val id = track?.takeIf { isYouTubeTrack(it) }?.let { pl.radiodrive.app.data.YouTubeChannels.videoIdOf(it.uriString) }
+        if (id == null) {
+            localPlayer.seekTo(mediaMs.coerceAtLeast(0L))
+            return
+        }
+        val engine = pl.radiodrive.app.audio.youtube.YouTubeAudioEngine
+        val target = mediaMs.coerceAtLeast(0L)
+        val now = localPlayer.currentPosition
+        val buffered = localPlayer.bufferedPosition
+        val inBuffer = if (pendingSeek == null) engine.bufferedPositionFor(id, target, now, buffered - 500L) else null
+        if (inBuffer != null) {
+            localPlayer.seekTo(inBuffer)
+            return
+        }
+        val streamMs = (target / mediaTimeFactor(track)).toLong()
+        pendingSeek = PendingSeek(id, streamMs, target, engine.streamOpens, android.os.SystemClock.elapsedRealtime())
+        if (streamMs in now..buffered && localPlayer.mediaItemCount > 0) {
+            // That position is buffered but holds another moment of the video (adverts): drop the buffer.
+            val items = (0 until localPlayer.mediaItemCount).map { localPlayer.getMediaItemAt(it) }
+            val playing = localPlayer.playWhenReady
+            localPlayer.setMediaItems(items, localPlayer.currentMediaItemIndex, streamMs)
+            localPlayer.prepare()
+            localPlayer.playWhenReady = playing
+        } else {
+            localPlayer.seekTo(streamMs)
+        }
     }
 
     /** Read by the load control on the playback thread: the current item is a YouTube stream. */
@@ -1545,6 +1593,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (track != null && isYouTubeTrack(track)) {
             val id = pl.radiodrive.app.data.YouTubeChannels.videoIdOf(track.uriString)
             if (id != null) {
+                pendingSeek?.let { p ->
+                    val waiting = p.videoId == id && p.opens == pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.streamOpens &&
+                        android.os.SystemClock.elapsedRealtime() - p.atMs < 10_000L
+                    if (waiting) return p.mediaMs + ((localPlayer.currentPosition - p.streamMs).coerceAtLeast(0L) * mediaTimeFactor(track)).toLong()
+                    pendingSeek = null
+                }
                 // what is heard now, not where the page already is (it runs ahead by the buffer)
                 pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.mediaTimeMsAt(id, localPlayer.currentPosition)?.let { return it }
             }
@@ -1581,6 +1635,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     private var currentSessionButtons: List<CommandButton> =
         SessionButtons.build(SessionButtons.State(PlaybackSource.RADIO))
 
+    /** Speed button while an episode plays: the next step, kept for that podcast. */
+    private fun cyclePodcastSpeed() {
+        val feedUrl = pl.radiodrive.app.data.PodcastCodec.feedUrlOf(currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)) ?: return
+        val next = SessionButtons.nextSpeed(currentExtras.prefsFor(feedUrl).speed)
+        app.applicationScope.launch {
+            app.preferencesRepository.updateExtras { it.copy(podcastPrefs = it.podcastPrefs + (feedUrl to it.prefsFor(feedUrl).copy(speed = next))) }
+        }
+    }
+
     /** Keeps the notification / Android Auto custom buttons in step with the source and favorites. */
     private fun observeSessionButtons() {
         serviceScope.launch {
@@ -1596,7 +1659,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         PlaybackSource.AUDIOBOOK -> false
                     },
                     shuffle = settings.shuffleOffline,
-                    speed = if (snap.activeSource == PlaybackSource.AUDIOBOOK) snap.playbackSpeed else 1.0f,
+                    podcast = snap.activeSource == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isEpisode(snap.currentTrack),
+                    speed = if (snap.activeSource == PlaybackSource.RADIO) 1.0f else snap.playbackSpeed,
                     adOverrideActive = snap.adGuard.isSkippingAd,
                     timeshift = snap.activeSource == PlaybackSource.RADIO && snap.radioBehindLiveMs >= 0L,
                     // Rounded to whole seconds so the buttons do not rebuild on every tick.
@@ -1618,7 +1682,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         when (action) {
             SessionButtons.BACK_30 -> seekByDelta(-30_000L)
             SessionButtons.FWD_30 -> seekByDelta(30_000L)
-            SessionButtons.SPEED -> setAudiobookPlaybackSpeed(SessionButtons.nextSpeed(currentAudiobookSpeed))
+            SessionButtons.SPEED -> if (snap.activeSource == PlaybackSource.OFFLINE) cyclePodcastSpeed()
+            else setAudiobookPlaybackSpeed(SessionButtons.nextSpeed(currentAudiobookSpeed))
             SessionButtons.BOOKMARK -> addBookmarkAtCurrentPosition("Zakładka z przycisku")
             SessionButtons.SKIP_AD -> triggerManualAdSkip()
             SessionButtons.FAV_TRACK -> snap.currentTrack?.uriString?.let { uri ->
@@ -2695,10 +2760,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun seekByDelta(deltaMs: Long) {
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
-            val dur = localPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-            val target = (localPlayer.currentPosition + deltaMs).coerceIn(0L, dur)
+            // In the episode's own time: 30 s are 30 s of the episode at any speed, and adverts do not count.
+            val track = if (src == PlaybackSource.OFFLINE) currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) else null
+            val dur = (if (isYouTubeTrack(track)) currentMediaDurationMs(track) else localPlayer.duration).takeIf { it > 0L } ?: Long.MAX_VALUE
+            val from = if (isYouTubeTrack(track)) currentMediaPositionMs(track) else localPlayer.currentPosition
+            val target = (from + deltaMs).coerceIn(0L, dur)
             // an audiobook's position is saved right below, so it seeks at once
-            if (src == PlaybackSource.OFFLINE && localPlayer.isPlaying) softSeekTo(target) else localPlayer.seekTo(target)
+            if (src == PlaybackSource.OFFLINE && localPlayer.isPlaying) softSeek { seekToMediaMs(track, target) } else seekToMediaMs(track, target)
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
         } else if (src == PlaybackSource.RADIO) {
             val behind = timeshift.seekBy(deltaMs) ?: return
@@ -3115,7 +3183,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun seekTo(positionMs: Long) {
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
-            localPlayer.seekTo(positionMs.coerceAtLeast(0L))
+            // The seek bar shows the episode's time at the played speed (see the ticker).
+            val track = if (src == PlaybackSource.OFFLINE) currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex) else null
+            if (isYouTubeTrack(track)) seekToMediaMs(track, (positionMs.coerceAtLeast(0L) * mediaTimeFactor(track)).toLong())
+            else localPlayer.seekTo(positionMs.coerceAtLeast(0L))
             if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
         }
     }
