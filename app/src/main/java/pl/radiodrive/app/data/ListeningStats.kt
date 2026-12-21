@@ -6,14 +6,15 @@ import java.time.LocalDate
 
 /**
  * Daily listening time per source, persisted as compact JSON:
- * {"2026-12-18":{"r":123000,"m":456000,"b":789000}, ...} (last [KEEP_DAYS] days).
+ * {"2026-12-18":{"r":123000,"m":456000,"b":789000,"p":60000}, ...} (last [KEEP_DAYS] days).
  */
 object ListeningStats {
     const val KEEP_DAYS = 60L
 
-    fun sourceKey(source: PlaybackSource): String = when (source) {
+    /** Podcasts have their own key since 3.8.1; before, their time was counted as music. */
+    fun sourceKey(source: PlaybackSource, podcast: Boolean = false): String = when (source) {
         PlaybackSource.RADIO -> "r"
-        PlaybackSource.OFFLINE -> "m"
+        PlaybackSource.OFFLINE -> if (podcast) "p" else "m"
         PlaybackSource.AUDIOBOOK -> "b"
     }
 
@@ -41,8 +42,8 @@ object ListeningStats {
 
     private const val MONTHS_KEY = "months"
 
-    data class MonthStat(val month: Int, val radioMs: Long, val musicMs: Long, val booksMs: Long) {
-        val totalMs: Long get() = radioMs + musicMs + booksMs
+    data class MonthStat(val month: Int, val radioMs: Long, val musicMs: Long, val booksMs: Long, val podcastsMs: Long = 0L) {
+        val totalMs: Long get() = radioMs + musicMs + booksMs + podcastsMs
     }
 
     /** Twelve months of [year] (January first); months before tracking started are zero. */
@@ -50,7 +51,7 @@ object ListeningStats {
         val months = runCatching { JSONObject(json).optJSONObject(MONTHS_KEY) }.getOrNull()
         return (1..12).map { m ->
             val e = months?.optJSONObject("%04d-%02d".format(year, m))
-            MonthStat(m, e?.optLong("r") ?: 0L, e?.optLong("m") ?: 0L, e?.optLong("b") ?: 0L)
+            MonthStat(m, e?.optLong("r") ?: 0L, e?.optLong("m") ?: 0L, e?.optLong("b") ?: 0L, e?.optLong("p") ?: 0L)
         }
     }
 
@@ -72,7 +73,7 @@ object ListeningStats {
         val total = week.values.sum()
         if (total < 60_000L) return ""
         return buildString {
-            append("${fmt(total)} w 7 dni: radio ${fmt(week.getValue("r"))}, muzyka ${fmt(week.getValue("m"))}, książki ${fmt(week.getValue("b"))}.")
+            append("${fmt(total)} w 7 dni: radio ${fmt(week.getValue("r"))}, muzyka ${fmt(week.getValue("m"))}, podcasty ${fmt(week.getValue("p"))}, książki ${fmt(week.getValue("b"))}.")
             val streak = streakDays(json, today)
             if (streak >= 2) append(" Seria: $streak dni z rzędu.")
             if (goalMin > 0) append(" Cel dzienny osiągnięty ${goalDaysThisWeek(json, today, goalMin)}/7 dni.")
@@ -83,7 +84,7 @@ object ListeningStats {
     /** Total ms per source key over the last [days] days including [today]. */
     fun totals(json: String, today: LocalDate, days: Long): Map<String, Long> {
         val root = runCatching { JSONObject(json) }.getOrElse { return emptyMap() }
-        val result = mutableMapOf("r" to 0L, "m" to 0L, "b" to 0L)
+        val result = mutableMapOf("r" to 0L, "m" to 0L, "b" to 0L, "p" to 0L)
         for (i in 0 until days) {
             val entry = root.optJSONObject(today.minusDays(i).toString()) ?: continue
             result.keys.toList().forEach { k -> result[k] = result.getValue(k) + entry.optLong(k) }
@@ -99,14 +100,14 @@ object ListeningStats {
         if (month.values.sum() <= 0L) return ""
         return buildString {
             append("Dziś: ${fmt(day)} · 7 dni: ${fmt(week.values.sum())} · 30 dni: ${fmt(month.values.sum())}\n")
-            append("30 dni: radio ${fmt(month.getValue("r"))}, muzyka ${fmt(month.getValue("m"))}, audiobooki ${fmt(month.getValue("b"))}")
+            append("30 dni: radio ${fmt(month.getValue("r"))}, muzyka ${fmt(month.getValue("m"))}, podcasty ${fmt(month.getValue("p"))}, audiobooki ${fmt(month.getValue("b"))}")
         }
     }
 
     // ------------------------------------------------------------ details for the stats screen
 
-    data class DayStat(val date: LocalDate, val radioMs: Long, val musicMs: Long, val booksMs: Long) {
-        val totalMs: Long get() = radioMs + musicMs + booksMs
+    data class DayStat(val date: LocalDate, val radioMs: Long, val musicMs: Long, val booksMs: Long, val podcastsMs: Long = 0L) {
+        val totalMs: Long get() = radioMs + musicMs + booksMs + podcastsMs
     }
 
     fun dailySeries(json: String, today: LocalDate, days: Int): List<DayStat> {
@@ -114,7 +115,7 @@ object ListeningStats {
         return (days - 1 downTo 0).map { back ->
             val d = today.minusDays(back.toLong())
             val e = root.optJSONObject(d.toString())
-            DayStat(d, e?.optLong("r") ?: 0L, e?.optLong("m") ?: 0L, e?.optLong("b") ?: 0L)
+            DayStat(d, e?.optLong("r") ?: 0L, e?.optLong("m") ?: 0L, e?.optLong("b") ?: 0L, e?.optLong("p") ?: 0L)
         }
     }
 
@@ -149,6 +150,33 @@ object ListeningStats {
         bump("l", if (album.isBlank()) "" else "${album.trim()}\u0001${artist.trim()}")
         bump("t", if (title.isBlank()) "" else "${title.trim()}\u0001${artist.trim()}")
         return root.toString()
+    }
+
+    private const val PODCASTS_KEY = "pod"
+
+    /** Adds listening time per podcast ("pod": feed url -> title and seconds). */
+    fun recordPodcastTime(json: String, feedUrl: String, title: String, ms: Long): String {
+        if (feedUrl.isBlank() || ms < 1_000L) return json
+        val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
+        val map = root.optJSONObject(PODCASTS_KEY) ?: JSONObject().also { root.put(PODCASTS_KEY, it) }
+        val entry = map.optJSONObject(feedUrl) ?: JSONObject()
+        entry.put("s", entry.optLong("s") + ms / 1000)
+        if (title.isNotBlank()) entry.put("t", title.trim())
+        map.put(feedUrl, entry)
+        if (map.length() > MAX_TOP_ENTRIES) {
+            map.keys().asSequence().toList().minByOrNull { map.optJSONObject(it)?.optLong("s") ?: 0L }?.let { map.remove(it) }
+        }
+        return root.toString()
+    }
+
+    data class PodcastTime(val feedUrl: String, val title: String, val ms: Long)
+
+    /** Podcasts by listening time, the most first. */
+    fun podcastTimes(json: String): List<PodcastTime> {
+        val map = runCatching { JSONObject(json).optJSONObject(PODCASTS_KEY) }.getOrNull() ?: return emptyList()
+        return map.keys().asSequence().mapNotNull { k ->
+            map.optJSONObject(k)?.let { PodcastTime(k, it.optString("t").ifBlank { k }, it.optLong("s") * 1000) }
+        }.sortedByDescending { it.ms }.toList()
     }
 
     data class TopEntry(val title: String, val subtitle: String, val plays: Int)

@@ -228,7 +228,9 @@ class MainActivity : ComponentActivity() {
                     setDigest = viewModel::setPodcastDigest,
                     setSponsorBlock = viewModel::setSponsorBlock,
                     setContinueQueue = viewModel::setPodcastContinueQueue,
-                    setYouTubeApiKey = viewModel::setYouTubeApiKey
+                    setYouTubeApiKey = viewModel::setYouTubeApiKey,
+                    setLeveling = viewModel::setPodcastLeveling,
+                    setForYou = viewModel::setPodcastForYou
                 )
             }
             val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
@@ -395,6 +397,16 @@ class MainActivity : ComponentActivity() {
             }
             // ---- Podcasts: "Zarządzaj", OPML, YouTube subscriptions from Takeout ----
             var showPodcastManage by rememberSaveable { mutableStateOf(false) }
+            var showEpisodeBookmarks by rememberSaveable { mutableStateOf(false) }
+            val episodeBookmarks by viewModel.episodeBookmarks.collectAsStateWithLifecycle()
+            if (showEpisodeBookmarks) {
+                pl.radiodrive.app.ui.screens.EpisodeBookmarksSheet(
+                    bookmarks = episodeBookmarks,
+                    onPlay = { showEpisodeBookmarks = false; viewModel.playEpisodeBookmark(it) },
+                    onDelete = viewModel::deleteEpisodeBookmark,
+                    onDismiss = { showEpisodeBookmarks = false }
+                )
+            }
             val podcastLibraryForPlayer by viewModel.podcastLibrary.collectAsStateWithLifecycle()
             val youTubeCatalog by viewModel.youTubeCatalog.collectAsStateWithLifecycle()
             val recentPlays by viewModel.recentPlays.collectAsStateWithLifecycle()
@@ -747,6 +759,7 @@ class MainActivity : ComponentActivity() {
                     val podcastProgress by viewModel.podcastProgress.collectAsStateWithLifecycle()
                     val podcastBrowse by viewModel.podcastBrowse.collectAsStateWithLifecycle()
                     val podcastLibrary by viewModel.podcastLibrary.collectAsStateWithLifecycle()
+                    val podcastListened by viewModel.podcastListened.collectAsStateWithLifecycle()
                     val podcastActions = remember(viewModel) {
                         pl.radiodrive.app.ui.screens.PodcastActions(
                             search = viewModel::searchPodcasts,
@@ -792,7 +805,11 @@ class MainActivity : ComponentActivity() {
                             setSponsorBlock = viewModel::setSponsorBlock,
                             playSet = viewModel::playPodcastSet,
                             openSettings = openPodcastSettings,
-                            searchYouTube = viewModel::searchYouTube
+                            searchYouTube = viewModel::searchYouTube,
+                            setGroup = viewModel::setPodcastGroupFilter,
+                            assignGroup = viewModel::setPodcastGroup,
+                            clearSearches = viewModel::clearPodcastSearches,
+                            openBookmarks = { showEpisodeBookmarks = true }
                         )
                     }
                     val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
@@ -804,7 +821,9 @@ class MainActivity : ComponentActivity() {
                         actions = podcastActions,
                         removal = podcastRemoval,
                         catalog = youTubeCatalog,
-                        ytNewChannels = ytNewChannels
+                        ytNewChannels = ytNewChannels,
+                        listenedMs = podcastListened,
+                        bookmarkCount = episodeBookmarks.size
                     )
                     if (showPodcastManage) {
                         val manageActions = remember(viewModel) {
@@ -815,6 +834,7 @@ class MainActivity : ComponentActivity() {
                                     viewModel.openPodcast(sub)
                                 },
                                 setSort = viewModel::setPodcastSort,
+                                assignGroup = viewModel::setPodcastGroup,
                                 move = viewModel::movePodcast,
                                 unsubscribe = viewModel::unsubscribePodcasts,
                                 undo = viewModel::undoPodcastRemoval,
@@ -1075,6 +1095,11 @@ class MainActivity : ComponentActivity() {
                                     chapters = ep?.chapters?.takeIf { it.isNotEmpty() } ?: playingDetails?.chapters.orEmpty()
                                 )
                             },
+                            episodeBookmarks = playingTrack?.let { pl.radiodrive.app.data.EpisodeBookmarks.ofEpisode(episodeBookmarks, it.uriString) }.orEmpty(),
+                            onAddEpisodeBookmark = viewModel::addEpisodeBookmark,
+                            onDeleteEpisodeBookmark = viewModel::deleteEpisodeBookmark,
+                            voiceLeveling = extrasState.podcastLeveling,
+                            onSetVoiceLeveling = viewModel::setPodcastLeveling,
                             onSetPodcastSpeed = { sp ->
                                 playingEpisode?.first?.feedUrl?.let { url -> viewModel.setPodcastPrefs(url, extrasState.prefsFor(url).copy(speed = sp)) }
                             },

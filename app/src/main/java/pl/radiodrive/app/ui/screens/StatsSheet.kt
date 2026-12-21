@@ -60,6 +60,7 @@ data class ListeningStatsDetails(
     val topArtists: List<ListeningStats.TopEntry> = emptyList(),
     val topAlbums: List<ListeningStats.TopEntry> = emptyList(),
     val topTracks: List<ListeningStats.TopEntry> = emptyList(),
+    val topPodcasts: List<ListeningStats.PodcastTime> = emptyList(),
     val completedBooks: Int = 0,
     val booksInProgress: Int = 0,
     val goalMin: Int = 0,
@@ -75,14 +76,14 @@ data class ListeningStatsDetails(
     val last30Ms: Long get() = days.sumOf { it.totalMs }
 }
 
-/** Series roles: categorical slots 1-3 (blue / orange / aqua), stepped per mode; validated on both surfaces. */
-private data class SeriesColors(val radio: Color, val music: Color, val books: Color)
+/** Series roles: categorical slots 1-4 (blue / orange / aqua / yellow), stepped per mode; validated on both surfaces. */
+private data class SeriesColors(val radio: Color, val music: Color, val books: Color, val podcasts: Color)
 
 @Composable
 private fun seriesColors(): SeriesColors {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return if (dark) SeriesColors(Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888))
-    else SeriesColors(Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894))
+    return if (dark) SeriesColors(Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFFD28E05))
+    else SeriesColors(Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894), Color(0xFFF2A600))
 }
 
 private val dayLabelFormat = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("pl"))
@@ -128,7 +129,7 @@ fun StatsSheet(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "radio ${ListeningStats.fmt(day.radioMs)} · muzyka ${ListeningStats.fmt(day.musicMs)} · audiobooki ${ListeningStats.fmt(day.booksMs)}",
+                            text = "radio ${ListeningStats.fmt(day.radioMs)} · muzyka ${ListeningStats.fmt(day.musicMs)} · audiobooki ${ListeningStats.fmt(day.booksMs)} · podcasty ${ListeningStats.fmt(day.podcastsMs)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -146,10 +147,11 @@ fun StatsSheet(
                         }
                     }
                     // Legend with totals: identity never depends on colour alone (and relieves the light-mode contrast).
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         LegendItem(colors.radio, "Radio", details.days.sumOf { it.radioMs })
                         LegendItem(colors.music, "Muzyka", details.days.sumOf { it.musicMs })
                         LegendItem(colors.books, "Audiobooki", details.days.sumOf { it.booksMs })
+                        LegendItem(colors.podcasts, "Podcasty", details.days.sumOf { it.podcastsMs })
                     }
                     TextButton(onClick = { showTable = !showTable }) {
                         Text(if (showTable) "Ukryj tabelę" else "Pokaż jako tabelę")
@@ -159,7 +161,7 @@ fun StatsSheet(
                             Row(Modifier.fillMaxWidth()) {
                                 Text(d.date.format(dayLabelFormat), Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "${ListeningStats.fmt(d.totalMs)}  (R ${ListeningStats.fmt(d.radioMs)} · M ${ListeningStats.fmt(d.musicMs)} · A ${ListeningStats.fmt(d.booksMs)})",
+                                    "${ListeningStats.fmt(d.totalMs)}  (R ${ListeningStats.fmt(d.radioMs)} · M ${ListeningStats.fmt(d.musicMs)} · A ${ListeningStats.fmt(d.booksMs)} · P ${ListeningStats.fmt(d.podcastsMs)})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -171,6 +173,7 @@ fun StatsSheet(
 
             GoalCard(details, onSetGoal, onSetWeeklySummary)
 
+            PodcastTimeList(details.topPodcasts)
             TopList("Najczęściej słuchani wykonawcy", details.topArtists)
             TopList("Najczęściej słuchane albumy", details.topAlbums)
             TopList("Najczęściej słuchane utwory", details.topTracks)
@@ -262,7 +265,7 @@ private fun YearCard(details: ListeningStatsDetails, colors: SeriesColors) {
                 val name = java.time.Month.of(best.month).getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, Locale.forLanguageTag("pl"))
                 Text(
                     "Najwięcej w miesiącu: $name (${ListeningStats.fmt(best.totalMs)}) · radio ${ListeningStats.fmt(details.months.sumOf { it.radioMs })}, " +
-                        "muzyka ${ListeningStats.fmt(details.months.sumOf { it.musicMs })}, audiobooki ${ListeningStats.fmt(details.months.sumOf { it.booksMs })}",
+                        "muzyka ${ListeningStats.fmt(details.months.sumOf { it.musicMs })}, audiobooki ${ListeningStats.fmt(details.months.sumOf { it.booksMs })}, podcasty ${ListeningStats.fmt(details.months.sumOf { it.podcastsMs })}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -281,7 +284,7 @@ private fun YearCard(details: ListeningStatsDetails, colors: SeriesColors) {
                                 .height((72f * m.totalMs / max).coerceAtLeast(if (m.totalMs > 0) 2f else 0f).dp)
                                 .semantics { contentDescription = "Miesiąc ${m.month}: ${ListeningStats.fmt(m.totalMs)}" }
                         ) {
-                            listOf(m.booksMs to colors.books, m.musicMs to colors.music, m.radioMs to colors.radio).forEach { (v, c) ->
+                            listOf(m.podcastsMs to colors.podcasts, m.booksMs to colors.books, m.musicMs to colors.music, m.radioMs to colors.radio).forEach { (v, c) ->
                                 if (v > 0 && m.totalMs > 0) {
                                     Box(Modifier.fillMaxWidth().weight(v.toFloat() / m.totalMs).background(c))
                                 }
@@ -339,6 +342,29 @@ private fun TopList(title: String, entries: List<ListeningStats.TopEntry>) {
     }
 }
 
+/** Podcasts by listening time (plays say little when one episode lasts two hours). */
+@Composable
+private fun PodcastTimeList(entries: List<ListeningStats.PodcastTime>) {
+    if (entries.isEmpty()) return
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Najdłużej słuchane podcasty", style = MaterialTheme.typography.titleMedium)
+            entries.forEachIndexed { i, e ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}.", Modifier.width(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(e.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ListeningStats.fmt(e.ms), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            Text(
+                "Podcasty mają osobną pozycję od wersji 3.8.1. Wcześniejszy czas został doliczony do muzyki.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 /** 30 stacked day bars: 2dp gaps between bars and segments, 4dp rounded tops anchored to the baseline. */
 @Composable
 private fun StackedDayBars(
@@ -379,7 +405,7 @@ private fun StackedDayBars(
                 if (i == selectedIndex) {
                     drawRect(selectionColor, topLeft = Offset(i * slot, 0f), size = Size(slot, size.height))
                 }
-                val segments = listOf(d.radioMs to colors.radio, d.musicMs to colors.music, d.booksMs to colors.books)
+                val segments = listOf(d.radioMs to colors.radio, d.musicMs to colors.music, d.booksMs to colors.books, d.podcastsMs to colors.podcasts)
                     .filter { it.first > 0L }
                 var bottom = size.height
                 segments.forEachIndexed { s, (ms, color) ->

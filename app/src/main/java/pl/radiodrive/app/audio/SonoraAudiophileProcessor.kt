@@ -57,14 +57,16 @@ data class AudiophileDspConfig(
     /** Salon mode speech compressor (audiobooks / podcasts). */
     val salonSpeech: Boolean = false,
     /** Personal hearing correction (per ear), from the quiet hearing test. */
-    val hearing: pl.radiodrive.app.data.HearingDspTarget? = null
+    val hearing: pl.radiodrive.app.data.HearingDspTarget? = null,
+    /** Podcasts: quiet and loud voices closer together ([VoiceLevelStage]). */
+    val voiceLevel: Boolean = false
 ) {
     fun hasAnyActiveProcessing(): Boolean {
         if (bitPerfectDirect) return false
         if (abs(replayGainDb) >= 0.05) return true
         if (parametricEq?.isEffective == true) return true
         if (salonSpeech || salonFilterGainsDb?.any { abs(it) >= 0.05 } == true) return true
-        if (hearing != null) return true
+        if (hearing != null || voiceLevel) return true
         if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
         if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
         if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
@@ -97,7 +99,8 @@ data class AudiophileDspConfig(
             salonFilterGainsDb.contentEquals(other.salonFilterGainsDb) &&
             salonTrimDb == other.salonTrimDb &&
             salonSpeech == other.salonSpeech &&
-            hearing == other.hearing
+            hearing == other.hearing &&
+            voiceLevel == other.voiceLevel
     }
 
     override fun hashCode(): Int {
@@ -121,6 +124,7 @@ data class AudiophileDspConfig(
         r = 31 * r + salonTrimDb.hashCode()
         r = 31 * r + salonSpeech.hashCode()
         r = 31 * r + (hearing?.hashCode() ?: 0)
+        r = 31 * r + voiceLevel.hashCode()
         return r
     }
 }
@@ -315,6 +319,7 @@ class SonoraAudiophileDspCore {
     private val roadAirShelf = StereoBiquad64()
     private val salonStage = SalonStage()
     private val hearingStage = HearingStage()
+    private val voiceStage = VoiceLevelStage()
     private var preAmpGainLinear: Double = 1.0
 
     // Zero-allocation 256-pt Radix-2 FFT state for real-time 16-band Live Audio Spectrum
@@ -385,6 +390,7 @@ class SonoraAudiophileDspCore {
         dcCoeff = exp(-2.0 * PI * 10.0 / sampleRateHz)
         salonStage.configure(sampleRateHz.toInt())
         hearingStage.configure(sampleRateHz.toInt())
+        voiceStage.configure(sampleRateHz.toInt())
         coeffsDirty = true
         resetStates()
     }
@@ -409,6 +415,7 @@ class SonoraAudiophileDspCore {
         roadAirShelf.resetState()
         salonStage.resetState()
         hearingStage.resetState()
+        voiceStage.resetState()
         sideLowState = 0.0
         cfStateL = 0.0
         cfStateR = 0.0
@@ -546,6 +553,8 @@ class SonoraAudiophileDspCore {
         val applySalon = !salonStage.isIdle
         hearingStage.setTarget(cfg.hearing)
         val applyHearing = !hearingStage.isIdle
+        voiceStage.setOn(cfg.voiceLevel)
+        val applyVoice = !voiceStage.isIdle
 
         var idx = 0
         for (f in 0 until frameCount) {
@@ -553,6 +562,12 @@ class SonoraAudiophileDspCore {
             val rawR = interleaved[idx + 1]
             var l = rawL
             var r = rawR
+
+            if (applyVoice) {
+                voiceStage.process(l, r)
+                l = voiceStage.outL
+                r = voiceStage.outR
+            }
 
             if (preGain != 1.0) {
                 l *= preGain
@@ -705,10 +720,12 @@ class SonoraAudiophileDspCore {
         val applySalon = !salonStage.isIdle
         hearingStage.setTarget(cfg.hearing)
         val applyHearing = !hearingStage.isIdle
+        voiceStage.setOn(cfg.voiceLevel)
+        val applyVoice = !voiceStage.isIdle
 
         for (i in 0 until frameCount) {
             val rawX = samples[i]
-            var x = rawX * preGain
+            var x = (if (applyVoice) voiceStage.processMono(rawX) else rawX) * preGain
             for (b in 0 until peqCount) {
                 val flt = peqFilters[b]
                 if (!flt.isBypassed) x = flt.processLeft(x)

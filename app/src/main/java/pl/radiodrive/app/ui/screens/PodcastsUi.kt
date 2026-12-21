@@ -1,5 +1,14 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.data.PodcastSearchHistory
+import pl.radiodrive.app.data.PodcastRecommendations
+import pl.radiodrive.app.data.PodcastAutoQueue
+import pl.radiodrive.app.data.PodcastGroups
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -133,7 +142,9 @@ data class PodcastBrowseState(
     val inboxFilter: String? = null,
     /** YouTube search: videos and channels, or null before a search. */
     val ytResults: pl.radiodrive.app.data.YouTubeSearchResults? = null,
-    val ytSearching: Boolean = false
+    val ytSearching: Boolean = false,
+    /** Only this group's podcasts in the tab and in "Nowe", or all. */
+    val group: String? = null
 )
 
 class PodcastActions(
@@ -186,6 +197,12 @@ class PodcastActions(
     val searchYouTube: (String) -> Unit = {},
     val setContinueQueue: (Boolean) -> Unit = {},
     val setYouTubeApiKey: (String) -> Unit = {},
+    val setGroup: (String?) -> Unit = {},
+    val assignGroup: (Set<String>, String) -> Unit = { _, _ -> },
+    val setLeveling: (Boolean) -> Unit = {},
+    val setForYou: (Boolean) -> Unit = {},
+    val clearSearches: () -> Unit = {},
+    val openBookmarks: () -> Unit = {},
     /** Several episodes (e.g. a "Dojazd" set) as one queue. */
     val playSet: (List<FeedEpisode>, String) -> Unit = { _, _ -> }
 )
@@ -203,9 +220,26 @@ class PodcastTabModel(
     /** Suggested YouTube channels. */
     val catalog: YouTubeCatalog = YouTubeCatalog(),
     /** Channels subscribed on YouTube since the last check (signed-in users). */
-    val ytNewChannels: List<YouTubeChannelRow> = emptyList()
+    val ytNewChannels: List<YouTubeChannelRow> = emptyList(),
+    /** Listening time per podcast, for "Dla Ciebie". */
+    val listenedMs: Map<String, Long> = emptyMap(),
+    /** Saved moments of episodes. */
+    val bookmarkCount: Int = 0
 ) {
     val nowMs: Long = System.currentTimeMillis()
+    val groups: List<String> by lazy { PodcastGroups.names(subscriptions, extras) }
+    /** The chosen group, as long as it still has podcasts. */
+    val group: String? get() = browse.group?.takeIf { it in groups }
+    fun inGroup(feedUrl: String): Boolean = group.let { it == null || PodcastGroups.groupOf(feedUrl, extras) == it }
+    /** New episodes of the podcasts one listens to most, from the shown group. */
+    val forYou: List<FeedEpisode> by lazy {
+        if (!extras.podcastForYou) emptyList()
+        else PodcastRecommendations.pick(
+            inbox.filter { inGroup(it.subscription.feedUrl) },
+            PodcastRecommendations.affinity(subscriptions, library.feeds, progress, listenedMs, nowMs),
+            nowMs
+        )
+    }
     /** The "Nowe" inbox: everything not yet played, started, skipped or queued. */
     val inbox: List<FeedEpisode> by lazy { PodcastInbox.episodes(subscriptions, library.feeds, extras, progress, nowMs) }
     val inProgress: List<FeedEpisode> by lazy { PodcastInbox.inProgress(subscriptions, library.feeds, progress) }
@@ -297,10 +331,24 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         return
     }
 
+    if (model.groups.isNotEmpty() || subs.size >= GROUPS_HINT_FROM) {
+        item(key = "pod_groups") { GroupChips(model) }
+    }
+    val inbox = model.inbox.filter { model.inGroup(it.subscription.feedUrl) }
+    model.group?.let { g ->
+        if (inbox.isNotEmpty()) item(key = "pod_group_play") {
+            Button(onClick = { actions.playSet(inbox, g) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Graj nowe: $g (${inbox.size})", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+
     // Announced premieres and live streams: when they start, not playable yet.
-    if (model.upcoming.isNotEmpty()) {
-        item(key = "pod_soon_h") { SectionHeader("Wkrótce (${model.upcoming.size})") }
-        val soon = model.upcoming.take(3)
+    val upcoming = model.upcoming.filter { model.inGroup(it.subscription.feedUrl) }
+    if (upcoming.isNotEmpty()) {
+        item(key = "pod_soon_h") { SectionHeader("Wkrótce (${upcoming.size})") }
+        val soon = upcoming.take(3)
         items(soon.size, key = { "soon_${it}_" + soon[it].episode.audioUrl }) { i ->
             val fe = soon[i]
             NewEpisodeRow(
@@ -313,17 +361,32 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             )
         }
     }
+    val forYou = model.forYou
+    if (forYou.isNotEmpty()) {
+        item(key = "pod_foryou_h") { SectionHeader("Dla Ciebie") }
+        items(forYou.size, key = { "fy_${it}_" + forYou[it].episode.audioUrl }) { i ->
+            val fe = forYou[i]
+            NewEpisodeRow(
+                item = fe,
+                stored = model.progress[fe.episode.audioUrl],
+                isNew = true,
+                queued = false,
+                onPlay = { actions.play(fe.feed, fe.index) },
+                onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
+            )
+        }
+    }
     // A short preview (a few per podcast); everything is on the "Nowe odcinki" page.
-    val latest = PodcastInbox.preview(model.inbox)
+    val latest = PodcastInbox.preview(inbox.filterNot { fe -> forYou.any { it.episode.audioUrl == fe.episode.audioUrl } })
     item(key = "pod_new_h") {
         SectionHeader(
-            if (model.inbox.isEmpty()) "Nowe odcinki" else "Nowe odcinki (${model.inbox.size})",
+            if (inbox.isEmpty()) "Nowe odcinki" else "Nowe odcinki (${inbox.size})",
             actionLabel = if (model.library.refreshing) null else "Odśwież",
             onAction = actions.refreshLibrary,
             busy = model.library.refreshing
         )
     }
-    if (latest.isEmpty()) {
+    if (inbox.isEmpty()) {
         item(key = "pod_new_empty") {
             Text(
                 if (model.library.refreshing) "Sprawdzam nowe odcinki…" else "Brak nowych odcinków. Wszystko wysłuchane!",
@@ -345,12 +408,12 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         )
     }
 
-    if (model.inbox.isNotEmpty() || model.inProgress.isNotEmpty()) {
+    if (inbox.isNotEmpty() || model.inProgress.isNotEmpty()) {
         item(key = "pod_new_all") {
             FilledTonalButton(onClick = actions.openInbox, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     when {
-                        model.inbox.size > latest.size -> "Wszystkie nowe (${model.inbox.size})"
+                        inbox.size > latest.size -> "Wszystkie nowe (${inbox.size})"
                         model.inProgress.isNotEmpty() -> "Nowe i w trakcie"
                         else -> "Wszystkie nowe"
                     }
@@ -359,8 +422,9 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             }
         }
     }
-    item(key = "pod_subs_h") { SectionHeader("Twoje podcasty (${subs.size})", actionLabel = "Zarządzaj", onAction = actions.openManage) }
-    val rows = subs.chunked(columns)
+    val shownSubs = subs.filter { model.inGroup(it.feedUrl) }
+    item(key = "pod_subs_h") { SectionHeader("${model.group ?: "Twoje podcasty"} (${shownSubs.size})", actionLabel = "Zarządzaj", onAction = actions.openManage) }
+    val rows = shownSubs.chunked(columns)
     items(rows.size, key = { "subs_row_${it}_" + rows[it].first().feedUrl }) { r ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             rows[r].forEach { sub ->
@@ -376,6 +440,15 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         }
     }
     catalogItems(model)
+    if (model.bookmarkCount > 0) {
+        item(key = "pod_bookmarks") {
+            TextButton(onClick = actions.openBookmarks, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Icon(Icons.Rounded.Bookmarks, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Zakładki w odcinkach (${model.bookmarkCount})")
+            }
+        }
+    }
     // Notifications, downloads, SponsorBlock and the inbox live in Settings → Podcasty i YouTube.
     item(key = "pod_settings") {
         TextButton(onClick = actions.openSettings, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -384,6 +457,66 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             Text("Ustawienia podcastów")
         }
     }
+}
+
+/** From this many podcasts on, the tab offers to make groups. */
+private const val GROUPS_HINT_FROM = 8
+
+/** "Wszystkie", then the user's groups; without groups yet, a way to make them. */
+@Composable
+internal fun GroupChips(model: PodcastTabModel) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        if (model.groups.isEmpty()) {
+            item(key = "gc_new") {
+                AssistChip(
+                    onClick = model.actions.openManage,
+                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    label = { Text("Podziel podcasty na grupy") }
+                )
+            }
+        } else {
+            item(key = "gc_all") {
+                FilterChip(selected = model.group == null, onClick = { model.actions.setGroup(null) }, label = { Text("Wszystkie") })
+            }
+            items(model.groups.size, key = { "gc_" + model.groups[it] }) { i ->
+                val g = model.groups[i]
+                val new = model.inbox.count { PodcastGroups.groupOf(it.subscription.feedUrl, model.extras) == g }
+                FilterChip(
+                    selected = model.group == g,
+                    onClick = { model.actions.setGroup(if (model.group == g) null else g) },
+                    label = { Text(if (new > 0) "$g ($new)" else g) }
+                )
+            }
+        }
+    }
+}
+
+/** Pick one of the groups, type a new one, or none. */
+@Composable
+internal fun GroupPickerDialog(title: String, current: String?, groups: List<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = current == "", onClick = { onPick("") }, label = { Text("Bez grupy") })
+                    groups.forEach { g -> FilterChip(selected = current == g, onClick = { onPick(g) }, label = { Text(g) }) }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(PodcastGroups.MAX_NAME) },
+                    label = { Text("Nowa grupa") },
+                    placeholder = { Text("np. Historia") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onPick(name) }, enabled = name.isNotBlank()) { Text("Dodaj") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj") } }
+    )
 }
 
 @Composable
@@ -478,7 +611,9 @@ private fun YouTubeVideoRow(v: pl.radiodrive.app.data.YouTubeVideoHit, queued: B
 /** "Popularne kanały YouTube": suggested channels not followed yet, one tap opens the channel. */
 private fun LazyListScope.catalogItems(model: PodcastTabModel) {
     val followed = model.subscriptions.map { it.feedUrl }.toSet()
-    val suggestions = model.catalog.channels.filterNot { YouTubeChannels.feedUrlFor(it.channelId) in followed }
+    // Channels like the ones listened to first.
+    val suggestions = PodcastRecommendations.orderCatalog(model.catalog.channels, model.listenedMs)
+        .filterNot { YouTubeChannels.feedUrlFor(it.channelId) in followed }
     if (suggestions.isEmpty()) return
     item(key = "pod_cat_h") { SectionHeader("Popularne kanały YouTube") }
     item(key = "pod_cat_row") {
@@ -559,6 +694,18 @@ private fun SearchCard(model: PodcastTabModel) {
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+            val recent = PodcastSearchHistory.entries(model.extras.podcastSearches).filter { it.youTube == onYouTube }.take(5)
+            if (query.isBlank() && recent.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    recent.forEach { e ->
+                        SuggestionChip(
+                            onClick = { query = e.query; if (e.youTube) actions.searchYouTube(e.query) else actions.search(e.query) },
+                            label = { Text(e.query, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
+                    TextButton(onClick = actions.clearSearches) { Text("Wyczyść") }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !onYouTube, onClick = { onYouTube = false }, label = { Text("Podcasty") })
                 FilterChip(
@@ -843,7 +990,7 @@ private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podca
             actions = actions
         )
     }
-    if (subscribed) item(key = "det_prefs") { PodcastPrefsRow(sub.feedUrl, model.extras.prefsFor(sub.feedUrl), actions) }
+    if (subscribed) item(key = "det_prefs") { PodcastPrefsRow(sub.feedUrl, model.extras.prefsFor(sub.feedUrl), actions, model.groups) }
     if (feed.episodes.isEmpty()) {
         item(key = "det_empty") { Text("Brak odcinków audio w tym kanale.", style = MaterialTheme.typography.bodyMedium) }
         return
@@ -1064,6 +1211,18 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
                     checked = extras.podcastContinueQueue,
                     onChange = actions.setContinueQueue
                 )
+                SwitchRow(
+                    title = "Wyrównaj głośność głosów",
+                    subtitle = "Cichy rozmówca i głośny prowadzący na podobnym poziomie, także między podcastami. Nie działa w trybie Pure Direct.",
+                    checked = extras.podcastLeveling,
+                    onChange = actions.setLeveling
+                )
+                SwitchRow(
+                    title = "Sekcja „Dla Ciebie”",
+                    subtitle = "Nowe odcinki podcastów, których słuchasz najwięcej. Liczone tylko w telefonie, nic nie jest wysyłane.",
+                    checked = extras.podcastForYou,
+                    onChange = actions.setForYou
+                )
             }
         }
         YouTubeSearchKeyCard(extras.youtubeApiKey, actions.setYouTubeApiKey)
@@ -1194,12 +1353,16 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: PodcastActions) {
+internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: PodcastActions, groups: List<String> = emptyList()) {
     var open by rememberSaveable(feedUrl) { mutableStateOf(false) }
+    var newGroup by rememberSaveable(feedUrl) { mutableStateOf(false) }
     val youTube = YouTubeChannels.isYouTubeFeed(feedUrl)
     val summary = buildString {
         append(if (youTube) "YouTube · ${formatSpeed(prefs.speed)}" else "Prędkość ${formatSpeed(prefs.speed)}")
+        if (prefs.group.isNotBlank()) append(" · ${prefs.group}")
+        if (prefs.autoQueue != PodcastAutoQueue.OFF) append(" · ulubiony")
         if (prefs.skipIntroSec > 0) append(" · pomija ${prefs.skipIntroSec} s intro")
+        if (prefs.skipOutroSec > 0) append(" · kończy ${prefs.skipOutroSec} s wcześniej")
         if (YouTubeChannels.isChannelFeed(feedUrl)) append(" · " + youTubeKindsLabel(prefs))
         if (prefs.include.isNotBlank() || prefs.exclude.isNotBlank()) append(" · filtr tytułów")
         if (!prefs.notify) append(" · bez powiadomień")
@@ -1239,6 +1402,50 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
                         )
                     }
                 }
+                PrefLabel("Kończ przed końcem odcinka (napisy, reklamy)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 15, 30, 60, 90, 120).forEach { sec ->
+                        FilterChip(
+                            selected = prefs.skipOutroSec == sec,
+                            onClick = { actions.setPrefs(feedUrl, prefs.copy(skipOutroSec = sec)) },
+                            label = { Text(if (sec == 0) "Nie" else "$sec s") }
+                        )
+                    }
+                }
+                PrefLabel("Grupa")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = prefs.group.isBlank(), onClick = { actions.assignGroup(setOf(feedUrl), "") }, label = { Text("Bez grupy") })
+                    groups.forEach { g ->
+                        FilterChip(selected = prefs.group == g, onClick = { actions.assignGroup(setOf(feedUrl), g) }, label = { Text(g) })
+                    }
+                    AssistChip(onClick = { newGroup = true }, label = { Text("Nowa…") })
+                }
+                if (newGroup) {
+                    GroupPickerDialog("Grupa podcastu", prefs.group, groups, onPick = { actions.assignGroup(setOf(feedUrl), it); newGroup = false }) { newGroup = false }
+                }
+                PrefLabel("Ulubiony: nowe odcinki same trafiają do „Do posłuchania”")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(PodcastAutoQueue.OFF to "Nie", PodcastAutoQueue.AT_FRONT to "Na początek", PodcastAutoQueue.AT_END to "Na koniec").forEach { (mode, label) ->
+                        FilterChip(
+                            selected = prefs.autoQueue == mode,
+                            onClick = {
+                                val since = if (prefs.autoQueue == PodcastAutoQueue.OFF) System.currentTimeMillis() else prefs.autoQueueSinceMs
+                                actions.setPrefs(feedUrl, prefs.copy(autoQueue = mode, autoQueueSinceMs = if (mode == PodcastAutoQueue.OFF) 0L else since))
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                PrefLabel("Nowe odcinki znikają z „Nowe” po")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(PodcastPrefs.AUTO_HIDE_GENERAL, 1, 2, 7, 14, 30, 0).forEach { d ->
+                        FilterChip(
+                            selected = prefs.autoHideDays == d,
+                            onClick = { actions.setPrefs(feedUrl, prefs.copy(autoHideDays = d)) },
+                            label = { Text(when (d) { PodcastPrefs.AUTO_HIDE_GENERAL -> "Jak ogólnie"; 0 -> "Nigdy"; 1 -> "1 dniu"; else -> "$d dniach" }) }
+                        )
+                    }
+                }
                 PrefSwitch("Powiadomienia o nowych odcinkach", prefs.notify) { actions.setPrefs(feedUrl, prefs.copy(notify = it)) }
                 if (YouTubeChannels.isChannelFeed(feedUrl)) {
                     Text("Co pokazywać z kanału", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1271,6 +1478,11 @@ internal fun PodcastPrefsRow(feedUrl: String, prefs: PodcastPrefs, actions: Podc
             }
         }
     }
+}
+
+@Composable
+private fun PrefLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

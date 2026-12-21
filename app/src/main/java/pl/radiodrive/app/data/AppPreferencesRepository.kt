@@ -911,6 +911,25 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    /** Listening time of one podcast (for the statistics and "Dla Ciebie"). */
+    suspend fun addPodcastTime(feedUrl: String, title: String, ms: Long) {
+        context.radioDriveDataStore.edit { prefs ->
+            prefs[listeningTopsKey] = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
+        }
+    }
+
+    private val episodeBookmarksKey = stringPreferencesKey("episode_bookmarks_v1")
+
+    val episodeBookmarksFlow: Flow<List<EpisodeBookmark>> = context.radioDriveDataStore.data
+        .map { EpisodeBookmarks.decode(it[episodeBookmarksKey]) }
+        .distinctUntilChanged()
+
+    suspend fun updateEpisodeBookmarks(transform: (List<EpisodeBookmark>) -> List<EpisodeBookmark>) {
+        context.radioDriveDataStore.edit { p ->
+            p[episodeBookmarksKey] = EpisodeBookmarks.encode(transform(EpisodeBookmarks.decode(p[episodeBookmarksKey])))
+        }
+    }
+
     suspend fun addListeningTime(day: java.time.LocalDate, deltasMs: Map<String, Long>) {
         if (deltasMs.values.all { it <= 0L }) return
         context.radioDriveDataStore.edit { prefs ->

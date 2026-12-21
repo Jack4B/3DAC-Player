@@ -11,7 +11,7 @@ import kotlin.math.abs
 
 /**
  * Source-specific media buttons for the notification, lock screen and Android Auto:
- * audiobook −30 s / +30 s / speed / bookmark, podcast −30 s / +30 s / speed, music favorite / shuffle, radio skip-ad / favorite.
+ * audiobook −30 s / +30 s / speed / bookmark, podcast −30 s / +30 s / speed / bookmark, music favorite / shuffle, radio skip-ad / favorite.
  */
 @OptIn(UnstableApi::class)
 object SessionButtons {
@@ -80,7 +80,8 @@ object SessionButtons {
             return listOf(
                 Spec(BACK_30, CommandButton.ICON_SKIP_BACK_30, "Cofnij 30 s", CommandButton.SLOT_BACK),
                 Spec(FWD_30, CommandButton.ICON_SKIP_FORWARD_30, "Naprzód 30 s", CommandButton.SLOT_FORWARD),
-                Spec(SPEED, speedIcon(state.speed), "Prędkość ${fmtSpeed(state.speed)}×", CommandButton.SLOT_OVERFLOW)
+                Spec(SPEED, speedIcon(state.speed), "Prędkość ${fmtSpeed(state.speed)}×", CommandButton.SLOT_OVERFLOW),
+                Spec(BOOKMARK, CommandButton.ICON_BOOKMARK_UNFILLED, "Dodaj zakładkę", CommandButton.SLOT_OVERFLOW)
             )
         }
         return when (state.source) {

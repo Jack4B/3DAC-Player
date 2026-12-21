@@ -75,6 +75,7 @@ class PodcastManageActions(
     val exportOpml: () -> Unit,
     val importOpml: () -> Unit,
     val importYouTube: () -> Unit,
+    val assignGroup: (Set<String>, String) -> Unit = { _, _ -> },
     val downloadSizes: suspend () -> Map<String, Long>
 )
 
@@ -98,6 +99,8 @@ fun PodcastManageSheet(
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirm by remember { mutableStateOf<Set<String>?>(null) }
+    var grouping by remember { mutableStateOf<Set<String>?>(null) }
+    val groups = pl.radiodrive.app.data.PodcastGroups.names(subscriptions, extras)
     val sizes by produceState(emptyMap<String, Long>(), library.feeds.keys, removal) { value = actions.downloadSizes() }
 
     val inactive = subscriptions.filter { PodcastLibrary.isInactive(library.feeds[it.feedUrl], nowMs) }
@@ -210,6 +213,9 @@ fun PodcastManageSheet(
                         canMoveDown = canReorder && i < shown.lastIndex,
                         onToggle = { selected = if (sub.feedUrl in selected) selected - sub.feedUrl else selected + sub.feedUrl },
                         actions = actions,
+                        group = extras.prefsFor(sub.feedUrl).group,
+                        favourite = extras.prefsFor(sub.feedUrl).autoQueue != pl.radiodrive.app.data.PodcastAutoQueue.OFF,
+                        onGroup = { grouping = setOf(sub.feedUrl) },
                         onUnsubscribe = { confirm = setOf(sub.feedUrl) }
                     )
                 }
@@ -223,10 +229,11 @@ fun PodcastManageSheet(
                 } else if (selecting) {
                     Surface(shape = RoundedCornerShape(18.dp), tonalElevation = 6.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Zaznaczono ${selected.size}", modifier = Modifier.weight(1f))
+                            Text("${selected.size}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             TextButton(onClick = {
                                 selected = if (selected.size == shown.size) emptySet() else shown.map { it.feedUrl }.toSet()
                             }) { Text(if (selected.size == shown.size && shown.isNotEmpty()) "Odznacz" else "Wszystkie") }
+                            TextButton(onClick = { grouping = selected }, enabled = selected.isNotEmpty()) { Text("Grupa") }
                             TextButton(onClick = { selected.forEach(actions.markAllPlayed) }, enabled = selected.isNotEmpty()) { Text("Wysłuchane") }
                             Button(onClick = { confirm = selected }, enabled = selected.isNotEmpty()) { Text("Wypisz") }
                         }
@@ -234,6 +241,21 @@ fun PodcastManageSheet(
                 }
             }
         }
+    }
+
+    grouping?.let { urls ->
+        GroupPickerDialog(
+            title = if (urls.size == 1) "Grupa podcastu" else "Grupa dla ${urls.size} podcastów",
+            current = urls.map { extras.prefsFor(it).group }.distinct().singleOrNull(),
+            groups = groups,
+            onPick = { name ->
+                actions.assignGroup(urls, name)
+                grouping = null
+                selecting = false
+                selected = emptySet()
+            },
+            onDismiss = { grouping = null }
+        )
     }
 
     confirm?.let { urls ->
@@ -295,11 +317,16 @@ private fun ManageRow(
     canMoveDown: Boolean,
     onToggle: () -> Unit,
     actions: PodcastManageActions,
+    group: String,
+    favourite: Boolean,
+    onGroup: () -> Unit,
     onUnsubscribe: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
     val latest = PodcastLibrary.latestPubDate(feed)
     val details = buildList {
+        if (group.isNotBlank()) add(group)
+        if (favourite) add("ulubiony")
         add(if (YouTubeChannels.isYouTubeFeed(sub.feedUrl)) "YouTube" else "RSS")
         if (feed != null) add("${feed.episodes.size} odc.")
         if (latest > 0) add("ostatni " + SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("pl-PL")).format(Date(latest)))
@@ -347,6 +374,7 @@ private fun ManageRow(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${sub.title}") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Otwórz") }, onClick = { menu = false; actions.open(sub) })
+                        DropdownMenuItem(text = { Text("Grupa…") }, onClick = { menu = false; onGroup() })
                         DropdownMenuItem(text = { Text("Odśwież") }, onClick = { menu = false; actions.refresh(sub.feedUrl) })
                         if (feed != null) {
                             DropdownMenuItem(text = { Text("Oznacz wszystko jako wysłuchane") }, onClick = { menu = false; actions.markAllPlayed(sub.feedUrl) })

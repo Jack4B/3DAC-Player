@@ -73,7 +73,7 @@ private const val PER_PODCAST_IN_GROUPS = 5
 internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     val browse = model.browse
     val actions = model.actions
-    val source = if (browse.inboxInProgress) model.inProgress else model.inbox
+    val source = (if (browse.inboxInProgress) model.inProgress else model.inbox).filter { model.inGroup(it.subscription.feedUrl) }
     val filter = browse.inboxFilter?.takeIf { f -> source.any { it.subscription.feedUrl == f } }
     val shown = if (filter == null) source else source.filter { it.subscription.feedUrl == filter }
     val sinceVisit = if (browse.inboxDividerMs > 0) shown.count { it.episode.pubDateMs > browse.inboxDividerMs } else 0
@@ -102,6 +102,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
             }
         }
     }
+    if (model.groups.isNotEmpty()) item(key = "inbox_groups") { GroupChips(model) }
     // Podcasts with something here: tap one to see only its episodes.
     val podcasts = source.groupBy { it.subscription.feedUrl }.entries.sortedByDescending { it.value.size }
     if (podcasts.size > 1) {
@@ -122,7 +123,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     }
 
     // "Wkrótce": announced premieres and live streams (not new until they start).
-    val soon = if (browse.inboxInProgress) emptyList() else model.upcoming.filter { filter == null || it.subscription.feedUrl == filter }
+    val soon = if (browse.inboxInProgress) emptyList() else model.upcoming.filter { model.inGroup(it.subscription.feedUrl) }.filter { filter == null || it.subscription.feedUrl == filter }
     if (soon.isNotEmpty()) {
         item(key = "inbox_soon_h") {
             Text(
@@ -226,6 +227,10 @@ private fun InboxHeader(model: PodcastTabModel, shown: List<FeedEpisode>, sinceV
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Akcje dla wszystkich") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Graj po kolei (${shown.size})") },
+                        onClick = { menu = false; actions.playSet(shown, model.group ?: "Nowe odcinki") }
+                    )
                     DropdownMenuItem(
                         text = { Text("Wszystkie do „Do posłuchania” (${shown.size})") },
                         onClick = { menu = false; actions.queueMany(shown) }

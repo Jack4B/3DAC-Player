@@ -194,6 +194,12 @@ fun UnifiedPlayerScreen(
     podcastInfo: PlayerPodcastInfo? = null,
     onOpenPodcast: (() -> Unit)? = null,
     onSetPodcastSpeed: (Float) -> Unit = {},
+    /** Saved moments of the episode playing now. */
+    episodeBookmarks: List<pl.radiodrive.app.data.EpisodeBookmark> = emptyList(),
+    onAddEpisodeBookmark: (String) -> Unit = {},
+    onDeleteEpisodeBookmark: (Long) -> Unit = {},
+    voiceLeveling: Boolean = false,
+    onSetVoiceLeveling: (Boolean) -> Unit = {},
     inlineSyncedLyrics: List<LyricLine> = emptyList(),
     liveSpectrum: FloatArray = FloatArray(16),
     radioLibraryMatch: RadioLibraryMatch? = null,
@@ -255,6 +261,7 @@ fun UnifiedPlayerScreen(
     var showEpisodeInfo by remember { mutableStateOf(false) }
     var showEpisodeChapters by remember { mutableStateOf(false) }
     var showEpisodeSpeed by remember { mutableStateOf(false) }
+    var showEpisodeBookmarks by remember { mutableStateOf(false) }
     val isEpisode = isMusic && podcastInfo != null && !podcastInfo.isSingleVideo
     // A video's picture is wide: show all of it instead of a square cut out of the middle.
     val isWideArt = isMusic && podcastInfo?.isYouTube == true && pl.radiodrive.app.data.YouTubeArtwork.isVideoThumbnail(state.liveArtworkPath)
@@ -1176,11 +1183,12 @@ fun UnifiedPlayerScreen(
                                     onClick = { showEpisodeInfo = true },
                                     modifier = Modifier.weight(1f)
                                 )
+                                // The podcast's page opens from its name above and from "Opis".
                                 PlayerBottomChip(
-                                    icon = Icons.Rounded.Podcasts,
-                                    label = "Podcast",
-                                    active = false,
-                                    onClick = { onOpenPodcast?.invoke() },
+                                    icon = Icons.Rounded.Bookmarks,
+                                    label = if (episodeBookmarks.isEmpty()) "Zakładki" else "Zakł. (${episodeBookmarks.size})",
+                                    active = episodeBookmarks.isNotEmpty(),
+                                    onClick = { showEpisodeBookmarks = true },
                                     modifier = Modifier.weight(1f)
                                 )
                                 PlayerBottomChip(
@@ -1417,7 +1425,16 @@ fun UnifiedPlayerScreen(
     }
 
     if (showEpisodeSpeed && isEpisode) {
-        EpisodeSpeedSheet(podcastInfo.podcastTitle, podcastInfo.speed, onSetPodcastSpeed) { showEpisodeSpeed = false }
+        EpisodeSpeedSheet(podcastInfo.podcastTitle, podcastInfo.speed, onSetPodcastSpeed, voiceLeveling, onSetVoiceLeveling) { showEpisodeSpeed = false }
+    }
+    if (showEpisodeBookmarks && isEpisode) {
+        EpisodeBookmarksSheet(
+            bookmarks = episodeBookmarks,
+            onPlay = { b -> onSeekTo((b.positionMs / podcastInfo.timeFactor).toLong()); showEpisodeBookmarks = false },
+            onDelete = onDeleteEpisodeBookmark,
+            onDismiss = { showEpisodeBookmarks = false },
+            onAdd = onAddEpisodeBookmark
+        )
     }
     if (showEpisodeChapters && episodeChapters.isNotEmpty()) {
         EpisodeChaptersSheet(episodeChapters, episodeChapterIdx, onSelect = { seekToChapter(it); showEpisodeChapters = false }) { showEpisodeChapters = false }
@@ -1927,7 +1944,14 @@ internal fun Back15Icon(modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun EpisodeSpeedSheet(podcast: String, speed: Float, onSelect: (Float) -> Unit, onDismiss: () -> Unit) {
+private fun EpisodeSpeedSheet(
+    podcast: String,
+    speed: Float,
+    onSelect: (Float) -> Unit,
+    leveling: Boolean,
+    onLeveling: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -1947,6 +1971,17 @@ private fun EpisodeSpeedSheet(podcast: String, speed: Float, onSelect: (Float) -
                         label = { Text(formatSpeed(sp)) }
                     )
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Wyrównaj głośność głosów", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Cichy i głośny rozmówca na podobnym poziomie. Dla wszystkich podcastów.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = leveling, onCheckedChange = onLeveling)
             }
         }
     }

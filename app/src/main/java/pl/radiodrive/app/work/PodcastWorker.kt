@@ -76,10 +76,16 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 }
             }
         }
+        // Favourites: their new episodes go to "Do posłuchania" (before downloads, so they are kept offline too).
+        val favourites = subs.filter { extras.prefsFor(it.feedUrl).autoQueue != pl.radiodrive.app.data.PodcastAutoQueue.OFF }
+        if (favourites.isNotEmpty()) {
+            val feeds = favourites.mapNotNull { s -> PodcastStore.loadFeed(app, s.feedUrl)?.let { s.feedUrl to it } }.toMap()
+            prefs.updateExtras { pl.radiodrive.app.data.PodcastAutoQueue.apply(it, favourites, feeds, progress, now) }
+        }
         quietly { pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(app) }
         if (extras.podcastAutoDownload) {
             // "Do posłuchania" episodes are kept offline too.
-            val queued = PodcastQueue.withoutFinished(extras.podcastQueue, progress)
+            val queued = PodcastQueue.withoutFinished(prefs.extrasFlow.first().podcastQueue, progress)
             keep += queued.map { it.audioUrl }
             if (unmetered) queued.forEach { q -> if (!isStopped) quietly { PodcastStore.download(app, q.audioUrl) } }
         }

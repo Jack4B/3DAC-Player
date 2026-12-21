@@ -77,6 +77,8 @@ interface ServiceCommandReceiver {
     fun radioGoLive() {}
     /** Radio timeshift: saves the song now audible as a file (when it has finished, if still on air). */
     fun radioSaveSong() {}
+    /** Marks the current moment of the podcast episode playing now. */
+    fun addEpisodeBookmark(note: String) {}
     fun togglePlayPause()
     /** Voice/Assistant search ("play X"): plays the best library match, or resumes on no match. */
     fun playFromSearch(query: String)

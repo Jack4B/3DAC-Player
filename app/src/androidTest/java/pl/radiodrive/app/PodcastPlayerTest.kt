@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.model.AppThemeMode
 import pl.radiodrive.app.model.PlaybackSource
@@ -32,6 +33,7 @@ class PodcastPlayerTest {
     private val deltas = mutableListOf<Long>()
     private val seeks = mutableListOf<Long>()
     private val speeds = mutableListOf<Float>()
+    private val notes = mutableListOf<String>()
     private var skips = 0
 
     @Test
@@ -56,6 +58,10 @@ class PodcastPlayerTest {
                         ),
                         onOpenPodcast = {},
                         onSetPodcastSpeed = { speeds += it },
+                        episodeBookmarks = listOf(
+                            EpisodeBookmark("ytaudio://LfKEECWV0-A", "f", "Historia Realna", "Bankructwo", positionMs = 1_500_000L, note = "ważne", createdAtMs = 1L)
+                        ),
+                        onAddEpisodeBookmark = { notes += it },
                         onCollapse = {}, onEnterCarMode = {}, onTogglePlayPause = {},
                         onSkipNext = { skips++ }, onSkipPrevious = {},
                         onSeekTo = { seeks += it }, onSeekDelta = { deltas += it },
@@ -82,6 +88,15 @@ class PodcastPlayerTest {
         compose.onNodeWithText("2/3 · Gospodarka").assertIsDisplayed()
         compose.onNodeWithContentDescription("Następny rozdział", useUnmergedTree = true).performClick()
         assertEquals(listOf(1_200_000L), seeks)
+
+        // bookmarks: save this moment, go to a saved one (25 min of video = 16:40 of playing)
+        compose.onNodeWithText("Zakł. (1)").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("25:00 · ważne")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Zapisz").performClick()
+        assertEquals(listOf(""), notes)
+        compose.onNodeWithText("25:00 · ważne").performClick()
+        assertEquals(listOf(1_200_000L, 1_000_000L), seeks)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("25:00 · ważne")).fetchSemanticsNodes().isEmpty() }
 
         compose.onNodeWithText("Prędkość 1,5×").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("2,0×")).fetchSemanticsNodes().isNotEmpty() }

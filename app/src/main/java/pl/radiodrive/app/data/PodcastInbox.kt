@@ -41,7 +41,7 @@ object PodcastInbox {
         if (ep.pubDateMs <= inboxStart(extras, feedUrl, nowMs)) return false
         if (progress.containsKey(ep.audioUrl)) return false // started or finished
         if (ep.audioUrl in queued || ep.audioUrl in dismissed) return false
-        val hideDays = extras.podcastAutoHideDays
+        val hideDays = extras.prefsFor(feedUrl).autoHideDays.takeIf { it >= 0 } ?: extras.podcastAutoHideDays
         return hideDays <= 0 || nowMs - ep.pubDateMs <= hideDays * DAY_MS
     }
 

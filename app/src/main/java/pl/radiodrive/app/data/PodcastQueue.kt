@@ -46,6 +46,7 @@ object PodcastQueue {
                     .apply {
                         if (e.chaptersUrl.isNotBlank()) put("cu", e.chaptersUrl)
                         if (e.chapters.isNotEmpty()) put("ch", PodcastCodec.encodeChapters(e.chapters))
+                        if (e.imageUrl.isNotBlank()) put("im", e.imageUrl)
                     }
             )
         }
@@ -67,7 +68,10 @@ object PodcastQueue {
                     pubDateMs = o.optLong("d"),
                     durationMs = o.optLong("l"),
                     chaptersUrl = o.optString("cu").takeIf { PodcastCodec.isHttpUrl(it) }.orEmpty(),
-                    chapters = PodcastCodec.decodeChapters(o.optJSONArray("ch"))
+                    chapters = PodcastCodec.decodeChapters(o.optJSONArray("ch")),
+                    // queued before 3.8.1: a video's own picture is known from its id, not the channel's newest one
+                    imageUrl = o.optString("im").takeIf { PodcastCodec.isHttpUrl(it) }
+                        ?: YouTubeChannels.videoIdOf(audio)?.let { YouTubeArtwork.feedThumbnail(it) }.orEmpty()
                 )
             )
         }.distinctBy { it.audioUrl }.take(MAX_SIZE)

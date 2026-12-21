@@ -8,6 +8,8 @@ object YouTubeArtwork {
     private val LETTERBOXED = Regex("""^https://i\d*\.ytimg\.com/vi(?:_webp)?/([\w-]{11})/(?:hq|sd)?default(?:_live)?\.(?:jpg|webp)""")
     private val ANY_VIDEO = Regex("""^https://i\d*\.ytimg\.com/vi(?:_webp)?/([\w-]{11})/""")
 
+    fun feedThumbnail(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
     /** The picture has black bars above and below. */
     fun isLetterboxed(url: String): Boolean = LETTERBOXED.containsMatchIn(url)
 

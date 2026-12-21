@@ -588,24 +588,26 @@ fun CarModeScreen(
                         } else if (isEpisode) {
                             // The big buttons move within the episode; changing it is a separate, smaller pair.
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                listOf(
-                                    Triple(Icons.Rounded.SkipPrevious, "POPRZEDNI", onSkipPrevious),
-                                    Triple(Icons.Rounded.SkipNext, "NASTĘPNY", onSkipNext)
-                                ).forEach { (icon, label, action) ->
-                                    FilledTonalButton(
-                                        onClick = action,
-                                        shape = RoundedCornerShape(20.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                        colors = ButtonDefaults.filledTonalButtonColors(
-                                            containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = mainTextColor
-                                        ),
-                                        modifier = Modifier.weight(1f).height(secondaryActionHeight)
-                                    ) {
-                                        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-                                    }
+                                val tonal = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = mainTextColor
+                                )
+                                FilledTonalButton(onSkipPrevious, Modifier.weight(0.6f).height(secondaryActionHeight), shape = RoundedCornerShape(20.dp), colors = tonal) {
+                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni odcinek", modifier = Modifier.size(24.dp))
+                                }
+                                FilledTonalButton(
+                                    onClick = onQuickBookmark,
+                                    shape = RoundedCornerShape(20.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    colors = tonal,
+                                    modifier = Modifier.weight(1.4f).height(secondaryActionHeight)
+                                ) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("ZAKŁADKA", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                                }
+                                FilledTonalButton(onSkipNext, Modifier.weight(0.6f).height(secondaryActionHeight), shape = RoundedCornerShape(20.dp), colors = tonal) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Następny odcinek", modifier = Modifier.size(24.dp))
                                 }
                             }
                         } else {

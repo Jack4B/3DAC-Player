@@ -55,6 +55,16 @@ object PodcastAutomation {
         return skip
     }
 
+    /**
+     * Playing has just run from [beforeMs] into the last [outroMs] of the episode. A jump there
+     * (more than a few seconds at once) is the listener's choice, and short episodes are left alone.
+     */
+    fun entersOutro(beforeMs: Long, nowMs: Long, durationMs: Long, outroMs: Long): Boolean {
+        if (outroMs <= 0L || durationMs < outroMs * 3) return false
+        val from = durationMs - outroMs
+        return beforeMs < from && nowMs >= from && nowMs - beforeMs in 0..6_000L
+    }
+
     fun fileKey(audioUrl: String): String =
         MessageDigest.getInstance("SHA-1").digest(audioUrl.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 

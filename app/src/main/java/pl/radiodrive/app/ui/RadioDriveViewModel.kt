@@ -134,6 +134,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             topArtists = pl.radiodrive.app.data.ListeningStats.top(tops, "a"),
             topAlbums = pl.radiodrive.app.data.ListeningStats.top(tops, "l"),
             topTracks = pl.radiodrive.app.data.ListeningStats.top(tops, "t"),
+            topPodcasts = pl.radiodrive.app.data.ListeningStats.podcastTimes(tops).filter { it.ms >= 60_000L }.take(5),
             completedBooks = books.count { it.isCompleted },
             booksInProgress = books.count { it.isStarted && !it.isCompleted }
         )
@@ -1224,6 +1225,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun addBookmarkAtCurrentPosition(note: String = "") {
         val snap = PlaybackEngineBridge.snapshot.value
+        if (snap.activeSource == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(snap.currentTrack)) {
+            // "Zapisano w Trybie Auta" says nothing about the moment: podcasts keep only the user's own notes
+            addEpisodeBookmark()
+            return
+        }
         val book = snap.currentAudiobook ?: return
         val chIdx = snap.currentChapterIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
         val chTitle = book.chapters.getOrNull(chIdx)?.title ?: "Rozdział ${chIdx + 1}"
@@ -1689,6 +1695,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             addPodcastByUrl(extracted)
             return
         }
+        rememberPodcastSearch(term, youTube = false)
         podcastJob?.cancel()
         _podcastBrowse.update { it.copy(searching = true, message = null, youtubeMeta = null, youtubeMatchedEpisodeIndex = null) }
         podcastJob = viewModelScope.launch {
@@ -1992,6 +1999,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                     list.map { s -> fresh[s.feedUrl]?.let { pl.radiodrive.app.data.PodcastLibrary.mergeSubscription(s, it.subscription) } ?: s }
                 }
             }
+            autoQueueFavourites()
             pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(app)
             val failedTitles = subs.filterNot { fresh.containsKey(it.feedUrl) }.map { it.title }
             if (failedTitles.isNotEmpty()) {
@@ -1999,6 +2007,63 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
             if (fresh.isEmpty() && subs.isNotEmpty()) showFeedback("Nie udało się odświeżyć podcastów. Sprawdź internet.")
         }
+    }
+
+    /** Favourite podcasts: puts their new episodes on "Do posłuchania". */
+    private suspend fun autoQueueFavourites() {
+        val subs = prefs.podcastsFlow.first()
+        val feeds = _podcastLibrary.value.feeds
+        val progress = podcastProgress.value
+        val now = System.currentTimeMillis()
+        if (pl.radiodrive.app.data.PodcastAutoQueue.apply(extras.value, subs, feeds, progress, now) === extras.value) return
+        prefs.updateExtras { pl.radiodrive.app.data.PodcastAutoQueue.apply(it, subs, feeds, progress, now) }
+    }
+
+    fun setPodcastGroup(feedUrls: Set<String>, name: String) {
+        viewModelScope.launch { prefs.updateExtras { pl.radiodrive.app.data.PodcastGroups.assign(it, feedUrls, name) } }
+    }
+
+    /** Group shown in the tab and in "Nowe" (null = all podcasts). */
+    fun setPodcastGroupFilter(group: String?) = _podcastBrowse.update { it.copy(group = group, inboxFilter = null) }
+
+    fun setPodcastLeveling(on: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastLeveling = on) } }
+    }
+
+    fun setPodcastForYou(on: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastForYou = on) } }
+    }
+
+    private fun rememberPodcastSearch(query: String, youTube: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastSearches = pl.radiodrive.app.data.PodcastSearchHistory.add(it.podcastSearches, query, youTube)) } }
+    }
+
+    fun clearPodcastSearches() {
+        viewModelScope.launch { prefs.updateExtras { it.copy(podcastSearches = emptyList()) } }
+    }
+
+    /** Listening time per followed podcast, for "Dla Ciebie". */
+    val podcastListened: StateFlow<Map<String, Long>> = combine(prefs.listeningTopsFlow, prefs.recentPlaysFlow) { tops, recent ->
+        val measured = pl.radiodrive.app.data.ListeningStats.podcastTimes(tops).associate { it.feedUrl to it.ms }
+        pl.radiodrive.app.data.PodcastRecommendations.listened(measured, recent)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    // ---------- bookmarks in episodes ----------
+
+    val episodeBookmarks: StateFlow<List<pl.radiodrive.app.data.EpisodeBookmark>> = prefs.episodeBookmarksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addEpisodeBookmark(note: String = "") = ensureServiceCommand { it.addEpisodeBookmark(note) }
+
+    fun deleteEpisodeBookmark(id: Long) {
+        viewModelScope.launch { prefs.updateEpisodeBookmarks { pl.radiodrive.app.data.EpisodeBookmarks.remove(it, id) } }
+    }
+
+    /** From the feed when it is known (so the rest of the queue follows), else just that episode. */
+    fun playEpisodeBookmark(b: pl.radiodrive.app.data.EpisodeBookmark) {
+        val feed = _podcastLibrary.value.feeds[b.feedUrl]
+        val index = feed?.episodes?.indexOfFirst { it.audioUrl == b.audioUrl } ?: -1
+        if (feed != null && index >= 0) playPodcastEpisodeAt(feed, index, b.positionMs) else playPodcastEpisodeAt(b.toFeed(), 0, b.positionMs)
     }
 
     fun subscribePodcast(sub: pl.radiodrive.app.data.PodcastSubscription) {
@@ -2022,8 +2087,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val before = extras.value.prefsFor(feedUrl)
         viewModelScope.launch {
             prefs.updateExtras {
-                val map = if (prefsValue == pl.radiodrive.app.data.PodcastPrefs()) it.podcastPrefs - feedUrl else it.podcastPrefs + (feedUrl to prefsValue)
-                it.copy(podcastPrefs = map)
+                it.withPrefs(feedUrl, prefsValue)
             }
             // Filters decide which episodes the feed holds: fetch it again with the new ones.
             if (before.ytVideos != prefsValue.ytVideos || before.ytLive != prefsValue.ytLive || before.ytShorts != prefsValue.ytShorts ||
@@ -2562,6 +2626,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun searchYouTube(query: String) {
         val q = query.trim()
         if (q.length < 2) return
+        rememberPodcastSearch(q, youTube = true)
         youTubeSearchJob?.cancel()
         _podcastBrowse.update { it.copy(ytSearching = true, message = null) }
         youTubeSearchJob = viewModelScope.launch {

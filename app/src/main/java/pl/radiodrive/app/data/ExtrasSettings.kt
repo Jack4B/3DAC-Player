@@ -16,8 +16,22 @@ data class PodcastPrefs(
     /** Comma-separated words: when set, only episodes whose title has one of them. */
     val include: String = "",
     /** Comma-separated words: episodes whose title has one of them are hidden. */
-    val exclude: String = ""
-)
+    val exclude: String = "",
+    /** User's group ("Historia"), blank = none. */
+    val group: String = "",
+    /** New episodes go to "Do posłuchania" on their own: one of [PodcastAutoQueue]'s modes. */
+    val autoQueue: Int = PodcastAutoQueue.OFF,
+    /** When that was switched on: only later episodes are queued. */
+    val autoQueueSinceMs: Long = 0L,
+    /** New episodes leave the inbox after this many days; -1 = the general setting, 0 = never. */
+    val autoHideDays: Int = AUTO_HIDE_GENERAL,
+    /** Ends an episode this much before its end (credits, adverts); 0 = plays to the end. */
+    val skipOutroSec: Int = 0
+) {
+    companion object {
+        const val AUTO_HIDE_GENERAL = -1
+    }
+}
 
 /**
  * Settings added in 2.9 (automatic backup, goals, weekly summary, podcast automation, AutoEQ),
@@ -63,6 +77,14 @@ data class ExtrasSettings(
     val podcastContinueQueue: Boolean = true,
     /** YouTube Data API key for search (optional; without one the public results page is read). */
     val youtubeApiKey: String = "",
+    /** Episodes put on "Do posłuchania" automatically, so one removed by hand does not come back. */
+    val podcastAutoQueued: List<String> = emptyList(),
+    /** Even out quiet and loud voices in podcasts. */
+    val podcastLeveling: Boolean = false,
+    /** "Dla Ciebie": suggestions from what is listened to, worked out on the phone. */
+    val podcastForYou: Boolean = true,
+    /** Last searches, see [PodcastSearchHistory]. */
+    val podcastSearches: List<String> = emptyList(),
     /** Signed in to YouTube (Google) for the subscriptions list; the token itself is not stored. */
     val ytConnected: Boolean = false,
     /** Channel ids seen in the last subscriptions check, to point out new ones. */
@@ -77,6 +99,10 @@ data class ExtrasSettings(
     val lastSyncResult: String = ""
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
+
+    /** Defaults are not stored. */
+    fun withPrefs(feedUrl: String, prefs: PodcastPrefs): ExtrasSettings =
+        copy(podcastPrefs = if (prefs == PodcastPrefs()) podcastPrefs - feedUrl else podcastPrefs + (feedUrl to prefs))
 
     fun encode(): String = JSONObject()
         .put("abOn", autoBackupEnabled)
@@ -96,6 +122,8 @@ data class ExtrasSettings(
                     JSONObject().put("s", v.speed.toDouble()).put("i", v.skipIntroSec)
                         .put("n", v.notify).put("yv", v.ytVideos).put("yl", v.ytLive).put("ys", v.ytShorts)
                         .put("in", v.include).put("ex", v.exclude)
+                        .put("gr", v.group).put("aq", v.autoQueue).put("aqs", v.autoQueueSinceMs)
+                        .put("ah", v.autoHideDays).put("o", v.skipOutroSec)
                 )
             }
         })
@@ -119,6 +147,10 @@ data class ExtrasSettings(
         .put("sbCats", org.json.JSONArray(sponsorBlockCategories))
         .put("podContQ", podcastContinueQueue)
         .put("ytApiKey", youtubeApiKey)
+        .put("podAutoQ", org.json.JSONArray(podcastAutoQueued))
+        .put("podLevel", podcastLeveling)
+        .put("podForYou", podcastForYou)
+        .put("podSearch", org.json.JSONArray(podcastSearches))
         .put("ytConn", ytConnected)
         .put("ytKnown", org.json.JSONArray(ytKnownChannels))
         .put("ytCheck", ytLastCheckMs)
@@ -158,7 +190,12 @@ data class ExtrasSettings(
                             // 3.3.0 stored only "no Shorts" ("ns")
                             ytShorts = v?.optBoolean("ys", v.optBoolean("ns", true).not()) ?: false,
                             include = v?.optString("in").orEmpty().take(200),
-                            exclude = v?.optString("ex").orEmpty().take(200)
+                            exclude = v?.optString("ex").orEmpty().take(200),
+                            group = v?.optString("gr").orEmpty().trim().take(PodcastGroups.MAX_NAME),
+                            autoQueue = (v?.optInt("aq") ?: 0).coerceIn(PodcastAutoQueue.OFF, PodcastAutoQueue.AT_FRONT),
+                            autoQueueSinceMs = v?.optLong("aqs") ?: 0L,
+                            autoHideDays = (v?.optInt("ah", PodcastPrefs.AUTO_HIDE_GENERAL) ?: PodcastPrefs.AUTO_HIDE_GENERAL).coerceIn(PodcastPrefs.AUTO_HIDE_GENERAL, 365),
+                            skipOutroSec = (v?.optInt("o") ?: 0).coerceIn(0, 600)
                         )
                     }.orEmpty(),
                     podcastLastSeenMs = seen?.keys()?.asSequence()?.associateWith { seen.optLong(it) }.orEmpty(),
@@ -183,6 +220,10 @@ data class ExtrasSettings(
                         ?: SponsorBlock.DEFAULT_CATEGORIES.toList(),
                     podcastContinueQueue = o.optBoolean("podContQ", true),
                     youtubeApiKey = o.optString("ytApiKey"),
+                    podcastAutoQueued = o.optJSONArray("podAutoQ")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                    podcastLeveling = o.optBoolean("podLevel"),
+                    podcastForYou = o.optBoolean("podForYou", true),
+                    podcastSearches = o.optJSONArray("podSearch")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().take(PodcastSearchHistory.MAX),
                     ytConnected = o.optBoolean("ytConn"),
                     ytKnownChannels = o.optJSONArray("ytKnown")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     ytLastCheckMs = o.optLong("ytCheck"),
