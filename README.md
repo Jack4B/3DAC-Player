@@ -61,7 +61,7 @@
 - **„Do posłuchania” gra dalej** — po odcinku włączonym z dowolnego miejsca odtwarzanie przechodzi na Twoją listę (można wyłączyć w ustawieniach podcastów).
 - **Widżet „Nowe odcinki”** — trzy najnowsze odcinki ze skrzynki „Nowe” z okładkami na ekranie głównym; stuknięcie odcinka go odtwarza, nagłówek otwiera całą listę.
 - **Import playlist z YouTube i YouTube Music** — z pliku CSV z Google Takeout, wklejonej listy „Wykonawca – Tytuł”, linków do filmów albo linku do playlisty. Aplikacja czyta tylko tytuły i dopasowuje je do Twoich plików FLAC/MP3 (radzi sobie z „(Official Video)”, kanałami „– Topic”, zamienioną kolejnością i brakiem polskich znaków); brakujące utwory skopiujesz jako listę. Dźwięk nie jest pobierany z YouTube.
-- **Synchronizacja postępów przez plik** — jeden plik JSON w wybranym folderze (np. Dysk Google lub Syncthing) łączy pozycje audiobooków i podcastów, ulubione stacje, subskrypcje i pominięte odcinki z „Nowe” między telefonami, bez konta i serwera.
+- **Synchronizacja postępów przez plik** — jeden plik JSON w wybranym folderze (np. Dysk Google lub Syncthing) łączy pozycje audiobooków i podcastów, ulubione stacje, subskrypcje, ustawienia podcastów (grupy, ulubione, prędkość), „Do posłuchania”, zakładki i pominięte odcinki między telefonami, bez konta i serwera. Wygrywa późniejsza zmiana, a rzeczy usunięte na jednym telefonie nie wracają z drugiego.
 - **Kasowanie z biblioteki lub trwale z dysku telefonu (Android SAF)** — bezpieczne 2-trybowe okno dla pojedynczych utworów, całych albumów i audiobooków (*Usuń tylko z biblioteki* z możliwością przywrócenia w Ustawieniach albo *Usuń pliki źródłowe z telefonu*).
 
 ### 4. Tryb Auta, gesty i opcjonalny Shizuku Pro Bridge

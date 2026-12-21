@@ -26,7 +26,8 @@ class PodcastOrganizingTest {
         assertEquals(listOf(a, b, c), PodcastGroups.inGroup(listOf(a, b, c), "Historia", e))
         e = PodcastGroups.assign(e, listOf(a.feedUrl), "")
         assertEquals(listOf(b, c), PodcastGroups.inGroup(listOf(a, b, c), "Historia", e))
-        assertFalse(a.feedUrl in e.podcastPrefs) // back to the defaults: not stored
+        assertEquals(PodcastPrefs(), e.prefsFor(a.feedUrl))
+        assertSame(since, PodcastGroups.assign(since, listOf(a.feedUrl), "")) // nothing set, nothing stored
         assertTrue(PodcastGroups.names(listOf(a), e).isEmpty()) // a group without followed podcasts disappears
     }
 

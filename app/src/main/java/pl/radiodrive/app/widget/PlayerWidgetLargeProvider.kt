@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
+import pl.radiodrive.app.data.YouTubeArtwork
 import pl.radiodrive.app.util.AppHttp
 import java.io.File
 import java.net.HttpURLConnection
@@ -34,7 +35,7 @@ object WidgetArtwork {
         if (path.isBlank()) return null
         if (path == cachedPath) return cachedBitmap
         val bytes = runCatching { readBytes(context, path) }.getOrNull()
-        val bmp = bytes?.let { decodeScaled(it) }
+        val bmp = bytes?.let { decodeScaled(it, YouTubeArtwork.isLetterboxed(path)) }
         cachedPath = path
         cachedBitmap = bmp
         return bmp
@@ -42,7 +43,7 @@ object WidgetArtwork {
 
     /** Decodes [path] without touching the single-entry cache of the player widget. */
     fun decode(context: Context, path: String): Bitmap? =
-        runCatching { readBytes(context, path) }.getOrNull()?.let { decodeScaled(it) }
+        runCatching { readBytes(context, path) }.getOrNull()?.let { decodeScaled(it, YouTubeArtwork.isLetterboxed(path)) }
 
     private fun readBytes(context: Context, path: String): ByteArray? = when {
         path.startsWith("http://") || path.startsWith("https://") -> download(path)
@@ -74,14 +75,15 @@ object WidgetArtwork {
         }
     }
 
-    private fun decodeScaled(bytes: ByteArray): Bitmap? {
+    /** The middle square; [letterboxed] pictures lose their black bars first. */
+    private fun decodeScaled(bytes: ByteArray, letterboxed: Boolean): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= TARGET_PX && bounds.outHeight / (sample * 2) >= TARGET_PX) sample *= 2
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val side = minOf(decoded.width, decoded.height)
+        val side = minOf(decoded.width, if (letterboxed) decoded.height * 3 / 4 else decoded.height)
         val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
         return if (side > TARGET_PX) square.scale(TARGET_PX, TARGET_PX) else square
     }

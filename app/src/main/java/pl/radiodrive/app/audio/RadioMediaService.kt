@@ -864,7 +864,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
                         currentQueueTitle = queueTitle
                         currentOfflineQueue = queue
-                        mediaLibrarySession?.player = localPlayer
+                        mediaLibrarySession?.player = sessionLocalPlayer
                         PlaybackEngineBridge.updateSnapshot { snap ->
                             snap.copy(
                                 activeSource = PlaybackSource.OFFLINE,
@@ -906,7 +906,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         currentAudiobookSpeed = book.playbackSpeed.coerceIn(0.6f, 2.5f)
                         currentSkipSilence = book.skipSilence
                         currentLoudnessGainDb = book.loudnessGainDb
-                        mediaLibrarySession?.player = localPlayer
+                        mediaLibrarySession?.player = sessionLocalPlayer
                         PlaybackEngineBridge.updateSnapshot { snap ->
                             snap.copy(
                                 activeSource = PlaybackSource.AUDIOBOOK,
@@ -1258,16 +1258,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     val chIdx = localPlayer.currentMediaItemIndex.coerceAtLeast(0)
                     val curTrack = if (src == PlaybackSource.OFFLINE) currentOfflineQueue.getOrNull(chIdx) else null
                     // For YouTube, hide the WAV ad-headroom slack from the UI seek bar so 0..100% maps to the video.
-                    val dur = if (isYouTubeTrack(curTrack) && curTrack != null) {
-                        val ytId = pl.radiodrive.app.data.YouTubeChannels.videoIdOf(curTrack.uriString)
-                        val exactDur = ytId?.let { pl.radiodrive.app.audio.youtube.YouTubeAudioEngine.loadedDurationMs(it) }
-                        if (exactDur != null && exactDur > 0L) (exactDur / mediaTimeFactor(curTrack)).toLong() else rawDur
-                    } else rawDur
+                    val dur = shownDurationMs(curTrack) ?: rawDur
                     // Adverts lengthen the stream, not the video: show the video's time (at the played speed).
-                    val pos = if (isYouTubeTrack(curTrack)) {
-                        val p = (currentMediaPositionMs(curTrack) / mediaTimeFactor(curTrack)).toLong()
-                        if (dur > 0L) p.coerceAtMost(dur) else p
-                    } else rawPos
+                    val pos = shownPositionMs(curTrack) ?: rawPos
 
                     // A-B Repeat Loop check (auto-loops smoothly between A and B)
                     val loopStart = abLoopStartMs
@@ -1652,6 +1645,32 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
         }
         return (localPlayer.currentPosition.coerceAtLeast(0L) * mediaTimeFactor(track)).toLong()
+    }
+
+    /**
+     * What the seek bars show for a YouTube episode (app, notification, Android Auto): the video's
+     * time at the speed it plays. Null for anything else, where the player's own time is right.
+     */
+    private fun shownPositionMs(track: OfflineTrack?): Long? {
+        if (!isYouTubeTrack(track)) return null
+        val pos = (currentMediaPositionMs(track) / mediaTimeFactor(track)).toLong()
+        return shownDurationMs(track)?.let { pos.coerceAtMost(it) } ?: pos
+    }
+
+    private fun shownDurationMs(track: OfflineTrack?): Long? =
+        if (!isYouTubeTrack(track)) null
+        else (currentMediaDurationMs(track) / mediaTimeFactor(track)).toLong().takeIf { it > 0L }
+
+    /** [localPlayer] for the media session. */
+    private val sessionLocalPlayer: Player by lazy {
+        EpisodeTimePlayer(localPlayer, object : EpisodeTime {
+            private val track: OfflineTrack?
+                get() = if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) null
+                else currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+            override fun positionMs(): Long? = shownPositionMs(track)
+            override fun durationMs(): Long? = shownDurationMs(track)
+            override fun seekTo(positionMs: Long) = this@RadioMediaService.seekTo(positionMs)
+        })
     }
 
     /** Real episode duration in media ms (for YouTube excludes the WAV container's ad headroom). */
@@ -2532,7 +2551,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         radioPlayer.stop()
         stopTimeshift()
         updateWifiLock(false)
-        mediaLibrarySession?.player = localPlayer
+        mediaLibrarySession?.player = sessionLocalPlayer
 
         currentQueueTitle = queueTitle
         currentOfflineQueue = tracks
@@ -2665,7 +2684,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         radioPlayer.stop()
         stopTimeshift()
         updateWifiLock(false)
-        mediaLibrarySession?.player = localPlayer
+        mediaLibrarySession?.player = sessionLocalPlayer
 
         var safeIdx = chapterIndex.coerceIn(0, audiobook.chapters.lastIndex)
         val rewindMs = if (applyAutoRewind && positionMs > 3000L) {

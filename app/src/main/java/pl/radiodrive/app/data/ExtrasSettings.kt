@@ -26,10 +26,39 @@ data class PodcastPrefs(
     /** New episodes leave the inbox after this many days; -1 = the general setting, 0 = never. */
     val autoHideDays: Int = AUTO_HIDE_GENERAL,
     /** Ends an episode this much before its end (credits, adverts); 0 = plays to the end. */
-    val skipOutroSec: Int = 0
+    val skipOutroSec: Int = 0,
+    /** When the user last changed any of these (for the sync between phones); 0 = before 3.8.2. */
+    val changedAtMs: Long = 0L
 ) {
+    fun encode(): JSONObject = JSONObject().put("s", speed.toDouble()).put("i", skipIntroSec)
+        .put("n", notify).put("yv", ytVideos).put("yl", ytLive).put("ys", ytShorts)
+        .put("in", include).put("ex", exclude)
+        .put("gr", group).put("aq", autoQueue).put("aqs", autoQueueSinceMs)
+        .put("ah", autoHideDays).put("o", skipOutroSec).put("at", changedAtMs)
+
     companion object {
         const val AUTO_HIDE_GENERAL = -1
+
+        fun decode(v: JSONObject?): PodcastPrefs {
+            if (v == null) return PodcastPrefs()
+            return PodcastPrefs(
+                speed = v.optDouble("s", 1.0).toFloat().coerceIn(0.5f, 3.0f),
+                skipIntroSec = v.optInt("i").coerceIn(0, 600),
+                notify = v.optBoolean("n", true),
+                ytVideos = v.optBoolean("yv", true),
+                ytLive = v.optBoolean("yl", true),
+                // 3.3.0 stored only "no Shorts" ("ns")
+                ytShorts = v.optBoolean("ys", v.optBoolean("ns", true).not()),
+                include = v.optString("in").take(200),
+                exclude = v.optString("ex").take(200),
+                group = v.optString("gr").trim().take(PodcastGroups.MAX_NAME),
+                autoQueue = v.optInt("aq").coerceIn(PodcastAutoQueue.OFF, PodcastAutoQueue.AT_FRONT),
+                autoQueueSinceMs = v.optLong("aqs"),
+                autoHideDays = v.optInt("ah", AUTO_HIDE_GENERAL).coerceIn(AUTO_HIDE_GENERAL, 365),
+                skipOutroSec = v.optInt("o").coerceIn(0, 600),
+                changedAtMs = v.optLong("at")
+            )
+        }
     }
 }
 
@@ -79,6 +108,11 @@ data class ExtrasSettings(
     val youtubeApiKey: String = "",
     /** Episodes put on "Do posłuchania" automatically, so one removed by hand does not come back. */
     val podcastAutoQueued: List<String> = emptyList(),
+    /** For the sync: when "Do posłuchania" changed, and what was taken off it when. */
+    val podcastQueueAtMs: Long = 0L,
+    val podcastQueueRemoved: Map<String, Long> = emptyMap(),
+    /** Ids of deleted episode bookmarks, so another phone does not bring them back. */
+    val podcastBookmarksDeleted: Set<Long> = emptySet(),
     /** Even out quiet and loud voices in podcasts. */
     val podcastLeveling: Boolean = false,
     /** "Dla Ciebie": suggestions from what is listened to, worked out on the phone. */
@@ -100,9 +134,12 @@ data class ExtrasSettings(
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
-    /** Defaults are not stored. */
+    /**
+     * Defaults are stored only when something was set before: "back to the defaults" is a change the
+     * other phones need to hear about, unlike settings dropped with the podcast itself.
+     */
     fun withPrefs(feedUrl: String, prefs: PodcastPrefs): ExtrasSettings =
-        copy(podcastPrefs = if (prefs == PodcastPrefs()) podcastPrefs - feedUrl else podcastPrefs + (feedUrl to prefs))
+        if (prefs == PodcastPrefs() && feedUrl !in podcastPrefs) this else copy(podcastPrefs = podcastPrefs + (feedUrl to prefs))
 
     fun encode(): String = JSONObject()
         .put("abOn", autoBackupEnabled)
@@ -117,14 +154,7 @@ data class ExtrasSettings(
         .put("podDlN", podcastAutoDownloadCount)
         .put("podPrefs", JSONObject().apply {
             podcastPrefs.forEach { (k, v) ->
-                put(
-                    k,
-                    JSONObject().put("s", v.speed.toDouble()).put("i", v.skipIntroSec)
-                        .put("n", v.notify).put("yv", v.ytVideos).put("yl", v.ytLive).put("ys", v.ytShorts)
-                        .put("in", v.include).put("ex", v.exclude)
-                        .put("gr", v.group).put("aq", v.autoQueue).put("aqs", v.autoQueueSinceMs)
-                        .put("ah", v.autoHideDays).put("o", v.skipOutroSec)
-                )
+                put(k, v.encode())
             }
         })
         .put("podSeen", JSONObject().apply { podcastLastSeenMs.forEach { (k, v) -> put(k, v) } })
@@ -148,6 +178,9 @@ data class ExtrasSettings(
         .put("podContQ", podcastContinueQueue)
         .put("ytApiKey", youtubeApiKey)
         .put("podAutoQ", org.json.JSONArray(podcastAutoQueued))
+        .put("podQAt", podcastQueueAtMs)
+        .put("podQGone", PodcastSync.encodeTimes(podcastQueueRemoved))
+        .put("podBmGone", org.json.JSONArray(podcastBookmarksDeleted.toList()))
         .put("podLevel", podcastLeveling)
         .put("podForYou", podcastForYou)
         .put("podSearch", org.json.JSONArray(podcastSearches))
@@ -180,23 +213,7 @@ data class ExtrasSettings(
                     podcastAutoDownload = o.optBoolean("podDl"),
                     podcastAutoDownloadCount = o.optInt("podDlN", 2).coerceIn(1, 10),
                     podcastPrefs = pp?.keys()?.asSequence()?.associateWith { k ->
-                        val v = pp.optJSONObject(k)
-                        PodcastPrefs(
-                            speed = (v?.optDouble("s", 1.0) ?: 1.0).toFloat().coerceIn(0.5f, 3.0f),
-                            skipIntroSec = (v?.optInt("i") ?: 0).coerceIn(0, 600),
-                            notify = v?.optBoolean("n", true) ?: true,
-                            ytVideos = v?.optBoolean("yv", true) ?: true,
-                            ytLive = v?.optBoolean("yl", true) ?: true,
-                            // 3.3.0 stored only "no Shorts" ("ns")
-                            ytShorts = v?.optBoolean("ys", v.optBoolean("ns", true).not()) ?: false,
-                            include = v?.optString("in").orEmpty().take(200),
-                            exclude = v?.optString("ex").orEmpty().take(200),
-                            group = v?.optString("gr").orEmpty().trim().take(PodcastGroups.MAX_NAME),
-                            autoQueue = (v?.optInt("aq") ?: 0).coerceIn(PodcastAutoQueue.OFF, PodcastAutoQueue.AT_FRONT),
-                            autoQueueSinceMs = v?.optLong("aqs") ?: 0L,
-                            autoHideDays = (v?.optInt("ah", PodcastPrefs.AUTO_HIDE_GENERAL) ?: PodcastPrefs.AUTO_HIDE_GENERAL).coerceIn(PodcastPrefs.AUTO_HIDE_GENERAL, 365),
-                            skipOutroSec = (v?.optInt("o") ?: 0).coerceIn(0, 600)
-                        )
+                        PodcastPrefs.decode(pp.optJSONObject(k))
                     }.orEmpty(),
                     podcastLastSeenMs = seen?.keys()?.asSequence()?.associateWith { seen.optLong(it) }.orEmpty(),
                     trueCrossfade = o.optBoolean("xfade"),
@@ -221,6 +238,9 @@ data class ExtrasSettings(
                     podcastContinueQueue = o.optBoolean("podContQ", true),
                     youtubeApiKey = o.optString("ytApiKey"),
                     podcastAutoQueued = o.optJSONArray("podAutoQ")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                    podcastQueueAtMs = o.optLong("podQAt"),
+                    podcastQueueRemoved = PodcastSync.decodeTimes(o.optJSONObject("podQGone")),
+                    podcastBookmarksDeleted = PodcastSync.decodeIds(o.optJSONArray("podBmGone")),
                     podcastLeveling = o.optBoolean("podLevel"),
                     podcastForYou = o.optBoolean("podForYou", true),
                     podcastSearches = o.optJSONArray("podSearch")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().take(PodcastSearchHistory.MAX),

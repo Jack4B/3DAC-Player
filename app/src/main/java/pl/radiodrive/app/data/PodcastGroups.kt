@@ -52,7 +52,8 @@ object PodcastAutoQueue {
         }
         if (fresh.isEmpty()) return extras
         val (front, end) = fresh.partition { extras.prefsFor(it.subscription.feedUrl).autoQueue == AT_FRONT }
-        fun items(list: List<FeedEpisode>) = list.map { QueuedEpisode(it.subscription, it.episode) }
+        // Counted as added when published: queued by two phones, it stays off once either takes it off.
+        fun items(list: List<FeedEpisode>) = list.map { QueuedEpisode(it.subscription, it.episode, addedAtMs = it.episode.pubDateMs) }
         val queue = (items(front) + extras.podcastQueue + items(end.asReversed())).take(PodcastQueue.MAX_SIZE)
         return extras.copy(
             podcastQueue = queue,

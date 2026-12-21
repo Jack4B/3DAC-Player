@@ -57,7 +57,7 @@ class ArtworkProvider : ContentProvider() {
         fun uriFor(context: Context, artwork: String?): Uri? {
             if (artwork.isNullOrBlank()) return null
             if (artwork.startsWith("http://") || artwork.startsWith("https://") || artwork.startsWith("content://")) {
-                return artwork.toUri()
+                return YouTubeArtwork.withoutBars(artwork).toUri()
             }
             val file = File(artwork.removePrefix("file://"))
             val dir = File(context.filesDir, DIR)

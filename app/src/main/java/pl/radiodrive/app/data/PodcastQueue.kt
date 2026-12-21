@@ -4,7 +4,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** One episode on the "Do posłuchania" list, with enough of its podcast to play it offline. */
-data class QueuedEpisode(val subscription: PodcastSubscription, val episode: PodcastEpisode) {
+data class QueuedEpisode(
+    val subscription: PodcastSubscription,
+    val episode: PodcastEpisode,
+    /** When it was put on the list (for the sync between phones). */
+    val addedAtMs: Long = 0L
+) {
     val audioUrl: String get() = episode.audioUrl
 }
 
@@ -47,6 +52,7 @@ object PodcastQueue {
                         if (e.chaptersUrl.isNotBlank()) put("cu", e.chaptersUrl)
                         if (e.chapters.isNotEmpty()) put("ch", PodcastCodec.encodeChapters(e.chapters))
                         if (e.imageUrl.isNotBlank()) put("im", e.imageUrl)
+                        if (q.addedAtMs > 0L) put("ad", q.addedAtMs)
                     }
             )
         }
@@ -72,7 +78,8 @@ object PodcastQueue {
                     // queued before 3.8.1: a video's own picture is known from its id, not the channel's newest one
                     imageUrl = o.optString("im").takeIf { PodcastCodec.isHttpUrl(it) }
                         ?: YouTubeChannels.videoIdOf(audio)?.let { YouTubeArtwork.feedThumbnail(it) }.orEmpty()
-                )
+                ),
+                o.optLong("ad")
             )
         }.distinctBy { it.audioUrl }.take(MAX_SIZE)
     }

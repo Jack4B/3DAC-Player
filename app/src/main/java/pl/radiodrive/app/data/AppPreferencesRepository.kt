@@ -798,7 +798,10 @@ class AppPreferencesRepository(private val context: Context) {
         .distinctUntilChanged()
 
     suspend fun updateExtras(transform: (ExtrasSettings) -> ExtrasSettings) {
-        context.radioDriveDataStore.edit { p -> p[extrasKey] = transform(ExtrasSettings.decode(p[extrasKey])).encode() }
+        context.radioDriveDataStore.edit { p ->
+            val old = ExtrasSettings.decode(p[extrasKey])
+            p[extrasKey] = PodcastSync.stamp(old, transform(old), System.currentTimeMillis()).encode()
+        }
     }
 
     private val recentPlaysKey = stringPreferencesKey("recent_plays_v1")
@@ -876,7 +879,8 @@ class AppPreferencesRepository(private val context: Context) {
             p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
             val extras = ExtrasSettings.decode(p[extrasKey])
             if (PodcastQueue.contains(extras.podcastQueue, audioUrl)) {
-                p[extrasKey] = extras.copy(podcastQueue = PodcastQueue.remove(extras.podcastQueue, audioUrl)).encode()
+                val without = extras.copy(podcastQueue = PodcastQueue.remove(extras.podcastQueue, audioUrl))
+                p[extrasKey] = PodcastSync.stamp(extras, without, System.currentTimeMillis()).encode()
             }
         }
     }
@@ -926,7 +930,15 @@ class AppPreferencesRepository(private val context: Context) {
 
     suspend fun updateEpisodeBookmarks(transform: (List<EpisodeBookmark>) -> List<EpisodeBookmark>) {
         context.radioDriveDataStore.edit { p ->
-            p[episodeBookmarksKey] = EpisodeBookmarks.encode(transform(EpisodeBookmarks.decode(p[episodeBookmarksKey])))
+            val old = EpisodeBookmarks.decode(p[episodeBookmarksKey])
+            val new = transform(old)
+            p[episodeBookmarksKey] = EpisodeBookmarks.encode(new)
+            val deleted = old.map { it.createdAtMs } - new.map { it.createdAtMs }.toSet()
+            if (deleted.isNotEmpty()) {
+                val extras = ExtrasSettings.decode(p[extrasKey])
+                val all = (extras.podcastBookmarksDeleted + deleted).sortedDescending().take(PodcastSync.MAX_REMEMBERED).toSet()
+                p[extrasKey] = extras.copy(podcastBookmarksDeleted = all).encode()
+            }
         }
     }
 

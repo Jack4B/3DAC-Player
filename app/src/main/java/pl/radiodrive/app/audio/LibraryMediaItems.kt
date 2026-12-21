@@ -136,7 +136,7 @@ class LibraryMediaItems(private val context: Context) {
                 MediaMetadata.Builder()
                     .setTitle(ep.title)
                     .setSubtitle(status)
-                    .setArtworkUri(artworkUri(feed.subscription.imageUrl))
+                    .setArtworkUri(artworkUri(ep.imageUrl.ifBlank { feed.subscription.imageUrl }))
                     .setIsBrowsable(false)
                     .setIsPlayable(!upcoming)
                     .build()
