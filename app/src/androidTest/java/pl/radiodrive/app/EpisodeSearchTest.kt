@@ -101,7 +101,7 @@ class EpisodeSearchTest {
             RadioDriveTheme(themeMode = AppThemeMode.DARK) { ListenNextCard(items, mapOf(items[0].audioUrl to hour / 2), onPlay = { plays++ }) }
         }
         compose.onNodeWithText("Odcinek 1").assertExists()
-        compose.onNodeWithText("zostało 30m 00s · potem 2 odcinki").assertExists()
+        compose.onNodeWithText("zostało 30m · potem 2 odcinki").assertExists()
         compose.onNodeWithContentDescription("Graj: Słuchaj dalej").performClick()
         assertEquals(1, plays)
     }
