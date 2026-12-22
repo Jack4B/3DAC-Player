@@ -617,12 +617,12 @@ fun CarModeScreen(
                                     Icon(Icons.Rounded.SkipNext, contentDescription = "Następny odcinek", modifier = Modifier.size(24.dp))
                                 }
                             }
-                        } else {
+                        } else if (isRadio) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Button(
+                                if (state.offersAdSkip) Button(
                                     onClick = {
                                         if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
                                     },
@@ -653,21 +653,19 @@ fun CarModeScreen(
                                     )
                                 }
 
-                                if (isRadio) {
-                                    FilledTonalButton(
-                                        onClick = onSaveRadioTrackRadar,
-                                        shape = AppShapes.large,
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                        colors = ButtonDefaults.filledTonalButtonColors(
-                                            containerColor = if (nightDimmer) NightColors.buttonActive else MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer
-                                        ),
-                                        modifier = Modifier.weight(0.95f).height(secondaryActionHeight)
-                                    ) {
-                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text("ZAPISZ", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-                                    }
+                                FilledTonalButton(
+                                    onClick = onSaveRadioTrackRadar,
+                                    shape = AppShapes.large,
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = if (nightDimmer) NightColors.buttonActive else MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    modifier = Modifier.weight(0.95f).height(secondaryActionHeight)
+                                ) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("ZAPISZ", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                                 }
                             }
                         }

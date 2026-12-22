@@ -36,6 +36,7 @@ internal object SettingsSearch {
         Entry(SettingsSection.APPEARANCE, "„Na biurko” na ładowarce", "zegar stacja dokująca ładowanie nocny stolik wygaszacz ekran"),
         Entry(SettingsSection.APPEARANCE, "Neonowe intro przy uruchomieniu", "animacja start"),
         Entry(SettingsSection.APPEARANCE, "Dolny pasek nawigacji (kolejność)", "zakładki karty menu"),
+        Entry(SettingsSection.APPEARANCE, "Zawartość ekranu Start", "sekcje kolejność ukryj kontynuuj miks dojazd strona główna"),
         Entry(SettingsSection.APPEARANCE, "Domyślne ekrany i siatka", "startowa zakładka kolumny kafelki"),
         Entry(SettingsSection.AUDIO, "Korektor i brzmienie", "eq equalizer bas preset dsp studio"),
         Entry(SettingsSection.AUDIO, "Dźwięk bez żadnych zmian", "bit-perfect pure direct flac hi-res dac usb"),

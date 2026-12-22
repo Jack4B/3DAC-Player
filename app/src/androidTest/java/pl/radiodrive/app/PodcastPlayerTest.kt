@@ -100,7 +100,9 @@ class PodcastPlayerTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Koniec odcinka")).fetchSemanticsNodes().isEmpty() }
 
         // bookmarks: save this moment, go to a saved one (25 min of video = 16:40 of playing)
-        compose.onNodeWithText("Zakł. (1)").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Więcej").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Zakładki (1)")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Zakładki (1)").performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("25:00 · ważne")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Zapisz").performClick()
         assertEquals(listOf(""), notes)

@@ -2,6 +2,9 @@ package pl.radiodrive.app.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.model.PlayerUiState
 
 /** What a "Ostatnio odtwarzane" entry is, so it can be resumed the right way. */
 enum class RecentKind { RADIO, MUSIC, AUDIOBOOK, PODCAST }
@@ -42,6 +45,29 @@ data class RecentPlay(
 
 object RecentPlays {
     const val MAX = 30
+
+    /** The entry of what is in the player now, playing or paused; null when there is nothing. */
+    fun idOf(state: PlayerUiState): String? = when (state.activeSource) {
+        PlaybackSource.RADIO -> state.currentStation?.id?.let { "radio:$it" }
+        PlaybackSource.AUDIOBOOK -> state.currentAudiobook?.id?.let { "book:$it" }
+        PlaybackSource.OFFLINE -> state.currentTrack?.let { track ->
+            if (PodcastCodec.isPodcastTrack(track)) "podcast:${track.uriString}"
+            else "music:" + state.currentQueueTitle.ifBlank { track.uriString }
+        }
+    }
+
+    /** An audiobook from the library as an entry, where it was left. */
+    fun of(book: Audiobook): RecentPlay = RecentPlay(
+        kind = RecentKind.AUDIOBOOK,
+        title = book.title,
+        subtitle = book.author,
+        artwork = book.artworkPath,
+        positionMs = book.elapsedTotalMs,
+        durationMs = book.totalDurationMs,
+        playedAtMs = book.lastPlayedAtMs.takeIf { book.isStarted } ?: 0L,
+        audiobookId = book.id,
+        chapterIndex = book.currentChapterIndex
+    )
 
     /** [entry] moves to the front; an older entry for the same thing is replaced. */
     fun upsert(list: List<RecentPlay>, entry: RecentPlay): List<RecentPlay> =

@@ -541,7 +541,7 @@ fun UniversalHeroPlayerCard(
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
-                } else {
+                } else if (state.offersAdSkip) {
                     Surface(
                         onClick = onTriggerManualAdSkip,
                         shape = AppShapes.medium,
@@ -589,7 +589,6 @@ fun UniversalHeroPlayerCard(
                         effectiveDur > 0L -> "-${TimeFormatters.formatTimestamp(remaining)}"
                         else -> null
                     },
-                    showFineNudgeButtons = false,
                     isPlaying = state.isPlaying && !state.isBuffering,
                     onSeekCommitted = onSeekTo
                 )

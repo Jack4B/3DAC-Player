@@ -159,7 +159,9 @@ data class ExtrasSettings(
     /** The hint about "Na biurko" on the start screen was closed. */
     val deskHintHidden: Boolean = false,
     /** The phone on which the battery warning was closed (a new phone has to be set up again). */
-    val batteryHintHiddenOn: String = ""
+    val batteryHintHiddenOn: String = "",
+    /** The parts of the Start screen: which ones and in what order. */
+    val home: HomeLayout = HomeLayout()
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
@@ -234,6 +236,8 @@ data class ExtrasSettings(
         .put("desk", deskOnCharger)
         .put("deskHint", deskHintHidden)
         .put("batHint", batteryHintHiddenOn)
+        .put("homeOrder", home.encodeOrder())
+        .put("homeHidden", home.encodeHidden())
         .toString()
 
     companion object {
@@ -310,7 +314,8 @@ data class ExtrasSettings(
                     musicBackground = o.optBoolean("musicBg", true),
                     deskOnCharger = o.optBoolean("desk"),
                     deskHintHidden = o.optBoolean("deskHint"),
-                    batteryHintHiddenOn = o.optString("batHint")
+                    batteryHintHiddenOn = o.optString("batHint"),
+                    home = HomeLayout.decode(o.optJSONArray("homeOrder"), o.optJSONArray("homeHidden"))
                 )
             }.getOrDefault(ExtrasSettings())
         }

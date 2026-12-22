@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.HomeLayout
 import pl.radiodrive.app.model.AppColorPalette
 import pl.radiodrive.app.model.AppThemeMode
 import pl.radiodrive.app.model.AudiobookFilter
@@ -60,7 +61,8 @@ internal fun AppearanceSettings(
     onHapticsChange: (Boolean) -> Unit,
     onMusicBackgroundChange: (Boolean) -> Unit,
     onDeskOnChargerChange: (Boolean) -> Unit,
-    onOpenDesk: () -> Unit
+    onOpenDesk: () -> Unit,
+    onHomeLayoutChange: (HomeLayout) -> Unit
 ) {
     SettingsGroupCard("Motyw i paleta barw") {
         FlowRow(
@@ -191,6 +193,10 @@ internal fun AppearanceSettings(
                 }
             }
         }
+    }
+
+    SettingsGroupCard("Zawartość ekranu Start") {
+        HomeSectionsEditor(extras.home, onHomeLayoutChange)
     }
 
     SettingsGroupCard("Domyślne ekrany i siatka") {

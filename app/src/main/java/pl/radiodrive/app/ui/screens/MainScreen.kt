@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
@@ -71,10 +72,14 @@ import pl.radiodrive.app.data.AudiobookLibraryOrganizer
 import pl.radiodrive.app.data.AudiobookSeries
 import pl.radiodrive.app.data.BookSeries
 import pl.radiodrive.app.data.FeedEpisode
+import pl.radiodrive.app.data.HomeContinue
+import pl.radiodrive.app.data.HomeLayout
+import pl.radiodrive.app.data.HomeSection
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.PodcastCommute
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.RecentPlay
+import pl.radiodrive.app.data.RecentPlays
 import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.AudiobookSortOrder
@@ -180,7 +185,10 @@ fun MainScreen(
     /** The phone is on its charger: say that there is "Na biurko". */
     showDeskHint: Boolean = false,
     onOpenDesk: () -> Unit = {},
-    onHideDeskHint: () -> Unit = {}
+    onHideDeskHint: () -> Unit = {},
+    /** The parts of the Start screen. */
+    homeLayout: HomeLayout = HomeLayout(),
+    onHomeLayoutChange: (HomeLayout) -> Unit = {}
 ) {
     val tabOrder = state.settings.tabOrder.ifEmpty { MainTab.defaultOrder }
     val resolvedStartupTab = remember(state.settings.startupTab, tabOrder) {
@@ -209,6 +217,7 @@ fun MainScreen(
     var bookFilter by bookFilterState
     val radioFilterModeState = rememberSaveable { mutableIntStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
     var radioFilterMode by radioFilterModeState
+    var showHomeEditor by rememberSaveable { mutableStateOf(false) }
     val selectedCommuteMinState = remember { mutableStateOf<Int?>(null) }
     var selectedCommuteMin by selectedCommuteMinState
     val expandedFolderUriState = remember { mutableStateOf<String?>(null) }
@@ -388,6 +397,20 @@ fun MainScreen(
     }
     val featuredAudiobook = featured?.first
     val featuredBookNote = featured?.second?.let { v -> listOf("Następny tom cyklu", v.label).filter { it.isNotBlank() }.joinToString(" · ") }.orEmpty()
+    // "Kontynuuj": everything started, once; what the player card and the next episode show is left out
+    val nextEpisode = podcastTab
+        ?.takeIf { selectedTab == MainTab.HOME && HomeSection.LISTEN_NEXT !in homeLayout.hidden }
+        ?.let { listenNextOffer(it, state).firstOrNull()?.audioUrl }
+    val inPlayer = RecentPlays.idOf(state)
+    val continueWith = remember(recentPlays, inPlayer, nextEpisode, state.audiobooks, featured) {
+        HomeContinue.entries(
+            recents = recentPlays,
+            shownElsewhere = setOfNotNull(inPlayer, nextEpisode?.let { "podcast:$it" }),
+            finishedBooks = state.audiobooks.filter { it.isCompleted }.map { it.id }.toSet(),
+            book = featuredAudiobook?.let { RecentPlays.of(it) },
+            bookNote = featuredBookNote
+        )
+    }
     val volumeLabels = remember(bookSeries) {
         bookSeries.flatMap { it.volumes }.filter { it.number != null }.associate { it.book.id to it.label }
     }
@@ -447,11 +470,46 @@ fun MainScreen(
             onSwipePrevious = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
             onSecondaryAction = {
                 when (state.activeSource) {
-                    PlaybackSource.RADIO -> if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
+                    PlaybackSource.RADIO -> when {
+                        state.adGuard.isSkippingAd -> onCancelAdSkip()
+                        state.offersAdSkip -> onTriggerManualAdSkip()
+                        else -> onSkipNext()
+                    }
                     PlaybackSource.AUDIOBOOK -> onSeekDelta(30_000L)
                     PlaybackSource.OFFLINE -> onSkipNext()
                 }
             }
+        )
+    }
+
+    val homeSections: LazyListScope.(Boolean) -> Unit = { compact ->
+        homeSectionItems(
+            layout = homeLayout,
+            compact = compact,
+            state = state,
+            continueWith = continueWith,
+            onResumeRecent = onResumeRecent,
+            onRemoveRecent = onRemoveRecent,
+            onClearRecent = onClearRecent,
+            onOpenAudiobookDetail = onOpenAudiobookDetail,
+            onPlayAudiobookQuick = onPlayAudiobookQuick,
+            podcastTab = podcastTab,
+            podcastCount = podcastCount,
+            onPlayMix = onPlayMix,
+            selectedCommuteMin = selectedCommuteMin,
+            onSelectCommuteMin = { selectedCommuteMin = it },
+            commutePlan = commutePlan,
+            podcastCommutePlan = podcastCommutePlan,
+            orderedStations = orderedStations,
+            onPlayStation = onPlayStation,
+            albumGroups = albumGroups,
+            onOpenAlbumDetail = onOpenAlbumDetail,
+            onPlayQueue = onPlayQueue,
+            onAddFolderClick = onAddFolderClick,
+            onAddAudiobookFolderClick = onAddAudiobookFolderClick,
+            onOpenRadioHistory = { showRadioHistorySheet = true },
+            onOpenTab = openTab,
+            onEditSections = { showHomeEditor = true }
         )
     }
 
@@ -488,16 +546,10 @@ fun MainScreen(
                         onExpandUnifiedPlayer = onExpandUnifiedPlayer,
                         onOpenEqualizer = onOpenEqualizer,
                         onOpenLyrics = onOpenLyrics,
-                        onOpenAlbumDetail = onOpenAlbumDetail,
                         onOpenCurrentAlbum = onOpenCurrentAlbum,
                         onQuickBookmark = onQuickBookmark,
                         onOpenCurrentPodcast = onOpenCurrentPodcast,
-                        podcastCount = podcastCount,
-                        onPlayStation = onPlayStation,
-                        onPlayQueue = onPlayQueue,
                         onPlayRadioLibraryMatch = onPlayRadioLibraryMatch,
-                        onOpenAudiobookDetail = onOpenAudiobookDetail,
-                        onPlayAudiobookQuick = onPlayAudiobookQuick,
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = onSkipNext,
                         onSkipPrevious = onSkipPrevious,
@@ -505,31 +557,20 @@ fun MainScreen(
                         onSeekDelta = onSeekDelta,
                         onTriggerManualAdSkip = onTriggerManualAdSkip,
                         onCancelAdSkip = onCancelAdSkip,
-                        podcastTab = podcastTab,
                         alarmRinging = alarmRinging,
                         onSnoozeAlarm = onSnoozeAlarm,
                         onStopAlarm = onStopAlarm,
                         showBatteryHint = showBatteryHint,
                         onHideBatteryHint = onHideBatteryHint,
                         onOpenBatteryHelp = onOpenBatteryHelp,
-                        onPlayMix = onPlayMix,
                         showDeskHint = showDeskHint,
                         onOpenDesk = onOpenDesk,
                         onHideDeskHint = onHideDeskHint,
-                        allOfflineTracks = allOfflineTracks,
-                        albumGroups = albumGroups,
-                        orderedStations = orderedStations,
                         radioLibraryMatch = radioLibraryMatch,
-                        onOpenTab = openTab,
                         hazeState = hazeState,
                         listState = listState,
-                        commutePlan = commutePlan,
-                        podcastCommutePlan = podcastCommutePlan,
-                        featuredAudiobook = featuredAudiobook,
-                        featuredBookNote = featuredBookNote,
-                        selectTab = selectTab,
-                        selectedCommuteMinState = selectedCommuteMinState,
-                        showRadioHistorySheetState = showRadioHistorySheetState
+                        showRadioHistorySheetState = showRadioHistorySheetState,
+                        sections = { homeSections(true) }
                     )
                 } else {
                     // Content draws edge-to-edge behind real GPU Haze-blurred glass bars!
@@ -608,16 +649,10 @@ fun MainScreen(
                         onExpandUnifiedPlayer = onExpandUnifiedPlayer,
                         onOpenEqualizer = onOpenEqualizer,
                         onOpenLyrics = onOpenLyrics,
-                        onOpenAlbumDetail = onOpenAlbumDetail,
                         onOpenCurrentAlbum = onOpenCurrentAlbum,
                         onQuickBookmark = onQuickBookmark,
                         onOpenCurrentPodcast = onOpenCurrentPodcast,
-                        podcastCount = podcastCount,
-                        onPlayStation = onPlayStation,
-                        onPlayQueue = onPlayQueue,
                         onPlayRadioLibraryMatch = onPlayRadioLibraryMatch,
-                        onOpenAudiobookDetail = onOpenAudiobookDetail,
-                        onPlayAudiobookQuick = onPlayAudiobookQuick,
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = onSkipNext,
                         onSkipPrevious = onSkipPrevious,
@@ -625,32 +660,15 @@ fun MainScreen(
                         onSeekDelta = onSeekDelta,
                         onTriggerManualAdSkip = onTriggerManualAdSkip,
                         onCancelAdSkip = onCancelAdSkip,
-                        onAddFolderClick = onAddFolderClick,
-                        onAddAudiobookFolderClick = onAddAudiobookFolderClick,
-                        podcastTab = podcastTab,
-                        recentPlays = recentPlays,
-                        onResumeRecent = onResumeRecent,
-                        onRemoveRecent = onRemoveRecent,
-                        onClearRecent = onClearRecent,
                         showBatteryHint = showBatteryHint,
                         onHideBatteryHint = onHideBatteryHint,
                         onOpenBatteryHelp = onOpenBatteryHelp,
-                        onPlayMix = onPlayMix,
                         showDeskHint = showDeskHint,
                         onOpenDesk = onOpenDesk,
                         onHideDeskHint = onHideDeskHint,
-                        allOfflineTracks = allOfflineTracks,
-                        albumGroups = albumGroups,
-                        orderedStations = orderedStations,
                         radioLibraryMatch = radioLibraryMatch,
-                        onOpenTab = openTab,
-                        commutePlan = commutePlan,
-                        podcastCommutePlan = podcastCommutePlan,
-                        featuredAudiobook = featuredAudiobook,
-                        featuredBookNote = featuredBookNote,
-                        selectTab = selectTab,
-                        selectedCommuteMinState = selectedCommuteMinState,
-                        showRadioHistorySheetState = showRadioHistorySheetState
+                        showRadioHistorySheetState = showRadioHistorySheetState,
+                        sections = { homeSections(false) }
                     )
                 }
 
@@ -839,6 +857,10 @@ fun MainScreen(
             onAddRemoteStation = onAddRemoteStation,
             onAddManualStation = onAddCustomStation
         )
+    }
+
+    if (showHomeEditor) {
+        HomeSectionsSheet(homeLayout, onHomeLayoutChange, onDismiss = { showHomeEditor = false })
     }
 
     if (showRadioHistorySheet) {

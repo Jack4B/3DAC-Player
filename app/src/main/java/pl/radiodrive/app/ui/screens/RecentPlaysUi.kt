@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +27,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,36 +53,31 @@ internal fun recentKindLabel(kind: RecentKind): String = when (kind) {
     RecentKind.PODCAST -> "Podcast"
 }
 
-/** "Ostatnio odtwarzane" on the Start tab: radio, music, audiobooks and podcasts in one row. */
-internal fun LazyListScope.recentPlaysItems(
+/** "Kontynuuj" on the Start tab: radio, music, audiobooks and podcasts in one row. */
+internal fun LazyListScope.continueItems(
     entries: List<RecentPlay>,
     onResume: (RecentPlay) -> Unit,
     onRemove: (String) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    /** The page of an audiobook, by its id. */
+    onOpenBook: (String) -> Unit
 ) {
     if (entries.isEmpty()) return
     item(key = "home_recent_h") {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(
-                "Ostatnio odtwarzane",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onClear) { Text("Wyczyść") }
-        }
+        HomeSectionHeader(title = "Kontynuuj", actionLabel = "Wyczyść", onAction = onClear)
     }
     item(key = "home_recent_row") {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 2.dp)) {
             items(entries.size, key = { "recent_${it}_" + entries[it].id }) { i ->
-                RecentTile(entries[i], onResume = { onResume(entries[i]) }, onRemove = { onRemove(entries[i].id) })
+                RecentTile(entries[i], onResume = { onResume(entries[i]) }, onRemove = { onRemove(entries[i].id) },
+                    onOpenBook = { onOpenBook(entries[i].audiobookId) })
             }
         }
     }
 }
 
 @Composable
-private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> Unit) {
+private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> Unit, onOpenBook: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val kindIcon = when (entry.kind) {
         RecentKind.RADIO -> Icons.Rounded.Radio
@@ -144,6 +137,9 @@ private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> 
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Wznów") }, onClick = { menu = false; onResume() })
+            if (entry.kind == RecentKind.AUDIOBOOK) {
+                DropdownMenuItem(text = { Text("Opis i rozdziały") }, onClick = { menu = false; onOpenBook() })
+            }
             DropdownMenuItem(text = { Text("Usuń z historii") }, onClick = { menu = false; onRemove() })
         }
     }

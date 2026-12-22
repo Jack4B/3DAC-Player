@@ -542,4 +542,8 @@ data class PlayerUiState(
     val settings: AppSettings = AppSettings(),
     val isCarMode: Boolean = false,
     val isBatteryUnrestricted: Boolean = false
-)
+) {
+    /** "Pomiń reklamę" on the screen: not for a station without ads, unless one is being skipped. */
+    val offersAdSkip: Boolean
+        get() = adGuard.isSkippingAd || adGuard.isStrippingPreRoll || currentStation?.isAdFree != true
+}

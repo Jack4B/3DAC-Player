@@ -1129,6 +1129,8 @@ class MainActivity : ComponentActivity() {
                         showDeskHint = power.charging && state.isPlaying && !extrasState.deskOnCharger && !extrasState.deskHintHidden,
                         onOpenDesk = { showDesk = true },
                         onHideDeskHint = viewModel.settings::hideDeskHint,
+                        homeLayout = extrasState.home,
+                        onHomeLayoutChange = viewModel.settings::setHomeLayout,
                         showBatteryHint = extrasState.batteryHintHiddenOn != Build.MODEL,
                         onHideBatteryHint = viewModel.settings::hideBatteryHint,
                         onOpenBatteryHelp = {
@@ -1352,7 +1354,11 @@ class MainActivity : ComponentActivity() {
                             onOpenBookOptions = { book -> optionsAudiobookId = book.id },
                             onOpenSettings = openSettings,
                             onRadioGoLive = viewModel::radioGoLive,
-                            onRadioSaveSong = viewModel::radioSaveSong
+                            onRadioSaveSong = viewModel::radioSaveSong,
+                            onClearRadioHistory = viewModel::clearRadioHistory,
+                            onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
+                            onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,
+                            onOpenLyricsForRawTitle = viewModel.lyrics::openLyricsForRawTitle
                         )
                         }
                     }
@@ -1405,6 +1411,7 @@ class MainActivity : ComponentActivity() {
                             onHapticsChange = viewModel.settings::setHaptics,
                             onMusicBackgroundChange = viewModel.settings::setMusicBackground,
                             onDeskOnChargerChange = viewModel.settings::setDeskOnCharger,
+                            onHomeLayoutChange = viewModel.settings::setHomeLayout,
                             onOpenDesk = { showDesk = true },
                             onOpenYearSummary = { showYearSummary = true }.takeIf { yearSummaries.isNotEmpty() },
                             onTabOrderChange = viewModel.settings::setTabOrder,

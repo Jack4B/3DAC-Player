@@ -32,11 +32,18 @@ import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 
-/** "Słuchaj dalej" on the Start tab; not shown while a podcast plays (it is in the player card then). */
+/**
+ * What the card "Słuchaj dalej" offers on the Start screen: nothing while a podcast plays, and
+ * never the paused episode that the player card already shows.
+ */
+internal fun listenNextOffer(podcasts: PodcastTabModel, state: PlayerUiState): List<QueuedEpisode> {
+    val inPlayer = state.currentTrack?.takeIf { state.activeSource == PlaybackSource.OFFLINE && PodcastCodec.isPodcastTrack(it) }
+    if (inPlayer != null && state.isPlaying) return emptyList()
+    return podcasts.listenNext.filterNot { it.audioUrl == inPlayer?.uriString }
+}
+
 internal fun LazyListScope.listenNextItem(podcasts: PodcastTabModel, state: PlayerUiState) {
-    val podcastPlaying = state.isPlaying && state.activeSource == PlaybackSource.OFFLINE && PodcastCodec.isPodcastTrack(state.currentTrack)
-    if (podcastPlaying) return
-    val items = podcasts.listenNext
+    val items = listenNextOffer(podcasts, state)
     if (items.isEmpty()) return
     item(key = "home_listen_next") {
         ListenNextCard(items, podcasts.progress, onPlay = { podcasts.actions.playListenNext(items) })

@@ -247,12 +247,16 @@ internal fun MiniPlayer(
                 IconButton(onClick = onSecondaryAction, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = when (state.activeSource) {
-                            PlaybackSource.RADIO -> Icons.Rounded.FastForward
+                            PlaybackSource.RADIO -> if (state.offersAdSkip) Icons.Rounded.FastForward else Icons.Rounded.SkipNext
                             PlaybackSource.AUDIOBOOK -> Icons.Rounded.Forward30
                             PlaybackSource.OFFLINE -> Icons.Rounded.SkipNext
                         },
                         contentDescription = when (state.activeSource) {
-                            PlaybackSource.RADIO -> if (state.adGuard.isSkippingAd) "Wróć do stacji" else "Pomiń reklamę"
+                            PlaybackSource.RADIO -> when {
+                                state.adGuard.isSkippingAd -> "Wróć do stacji"
+                                state.offersAdSkip -> "Pomiń reklamę"
+                                else -> "Następna stacja"
+                            }
                             PlaybackSource.AUDIOBOOK -> "Do przodu 30 sekund"
                             PlaybackSource.OFFLINE -> "Następny utwór"
                         },

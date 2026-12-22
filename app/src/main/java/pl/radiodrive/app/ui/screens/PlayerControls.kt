@@ -6,9 +6,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -30,9 +33,10 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
@@ -50,6 +54,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,19 +65,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import java.util.Locale
 import kotlin.math.abs
-import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.LyricLine
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.RadioLibraryMatch
@@ -89,20 +98,18 @@ import pl.radiodrive.app.ui.components.appGlass
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.TimeFormatters
 
-/** The glass bar of buttons at the bottom; what is on it depends on what plays. */
+/**
+ * Five buttons in the same places whatever plays: what belongs to it (words, description, speed),
+ * the equalizer, what comes next, the car mode and everything used less often.
+ */
 @Composable
 internal fun PlayerActionBar(
     state: PlayerUiState,
     podcastInfo: PlayerPodcastInfo?,
-    episodeBookmarks: List<EpisodeBookmark>,
     onEnterCarMode: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeatMode: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
-    onOpenSettings: () -> Unit,
-    isMusic: Boolean,
-    isBook: Boolean,
+    isRadio: Boolean,
     book: Audiobook?,
     openSheet: (PlayerSheet?) -> Unit,
     isEpisode: Boolean,
@@ -118,193 +125,37 @@ internal fun PlayerActionBar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val slot = Modifier.weight(1f)
         when {
-            isBook && book != null -> {
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Speed,
-                    label = String.format(Locale.US, "%.2gx", state.playbackSpeed),
-                    active = abs(state.playbackSpeed - 1.0f) > 0.03f || state.skipSilence || state.loudnessGainDb > 0,
-                    onClick = { openSheet(PlayerSheet.SPEED) },
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Bookmarks,
-                    label = "Zakładki (${book.bookmarks.size})",
-                    active = book.bookmarks.isNotEmpty(),
-                    onClick = { openSheet(PlayerSheet.BOOKMARKS) },
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.DirectionsCar,
-                    label = "Tryb Auta",
-                    active = false,
-                    onClick = onEnterCarMode,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            isEpisode && podcastInfo != null -> {
-                // Podcast episode: no shuffle, repeat or lyrics; its description and podcast instead.
-                if (podcastInfo.hasTranscript) {
-                    PlayerBottomChip(
-                        icon = Icons.AutoMirrored.Rounded.Article,
-                        label = "Tekst",
-                        active = false,
-                        onClick = { openSheet(PlayerSheet.TRANSCRIPT) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Info,
-                    label = "Opis",
-                    active = false,
-                    onClick = { openSheet(PlayerSheet.EPISODE_INFO) },
-                    modifier = Modifier.weight(1f)
-                )
-                // The podcast's page opens from its name above and from "Opis".
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Bookmarks,
-                    label = when {
-                        podcastInfo.hasTranscript -> "Zakł." // six chips are narrower
-                        episodeBookmarks.isEmpty() -> "Zakładki"
-                        else -> "Zakł. (${episodeBookmarks.size})"
-                    },
-                    active = episodeBookmarks.isNotEmpty(),
-                    onClick = { openSheet(PlayerSheet.EPISODE_BOOKMARKS) },
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Equalizer,
-                    label = "EQ",
-                    active = state.settings.eqEnabled,
-                    onClick = onOpenEqualizer,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    label = "Kolejka",
-                    active = false,
-                    onClick = { openSheet(PlayerSheet.QUEUE) },
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.DirectionsCar,
-                    label = "Auto",
-                    active = false,
-                    onClick = onEnterCarMode,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            isMusic && podcastInfo?.isSingleVideo == true -> {
-                // One YouTube video (e.g. a music video): lyrics make sense, shuffle and repeat do not.
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Lyrics,
-                    label = "Tekst",
-                    active = false,
-                    onClick = onOpenLyrics,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Equalizer,
-                    label = "EQ",
-                    active = state.settings.eqEnabled,
-                    onClick = onOpenEqualizer,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    label = "Kolejka",
-                    active = false,
-                    onClick = { openSheet(PlayerSheet.QUEUE) },
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.DirectionsCar,
-                    label = "Auto",
-                    active = false,
-                    onClick = onEnterCarMode,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            isMusic -> {
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Shuffle,
-                    label = "Losowo",
-                    active = state.settings.shuffleOffline,
-                    onClick = onToggleShuffle,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = if (state.settings.repeatMode == RepeatModeOption.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    label = when (state.settings.repeatMode) {
-                        RepeatModeOption.OFF -> "Powt."
-                        RepeatModeOption.ALL -> "Lista"
-                        RepeatModeOption.ONE -> "1 utw."
-                    },
-                    active = state.settings.repeatMode != RepeatModeOption.OFF,
-                    onClick = onCycleRepeatMode,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Lyrics,
-                    label = "Tekst",
-                    active = false,
-                    onClick = onOpenLyrics,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Equalizer,
-                    label = "EQ",
-                    active = state.settings.eqEnabled,
-                    onClick = onOpenEqualizer,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    label = "Kolejka",
-                    active = false,
-                    onClick = { openSheet(PlayerSheet.QUEUE) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            else -> {
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Lyrics,
-                    label = "Tekst",
-                    active = false,
-                    onClick = onOpenLyrics,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.Equalizer,
-                    label = if (state.settings.eqEnabled) "EQ · Wł." else "EQ",
-                    active = state.settings.eqEnabled,
-                    onClick = onOpenEqualizer,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.DirectionsCar,
-                    label = "Auto",
-                    active = false,
-                    onClick = onEnterCarMode,
-                    modifier = Modifier.weight(1f)
-                )
-                PlayerBottomChip(
-                    icon = Icons.Rounded.MoreVert,
-                    label = "Opcje",
-                    active = false,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            book != null -> PlayerBottomChip(
+                icon = Icons.Rounded.Speed,
+                label = String.format(Locale.US, "%.2gx", state.playbackSpeed),
+                active = abs(state.playbackSpeed - 1.0f) > 0.03f || state.skipSilence || state.loudnessGainDb > 0,
+                onClick = { openSheet(PlayerSheet.SPEED) },
+                modifier = slot,
+                description = "Prędkość i głos lektora"
+            )
+            isEpisode && podcastInfo != null ->
+                PlayerBottomChip(Icons.Rounded.Info, "Opis", active = false, onClick = { openSheet(PlayerSheet.EPISODE_INFO) }, modifier = slot)
+            else -> PlayerBottomChip(Icons.Rounded.Lyrics, "Tekst", active = false, onClick = onOpenLyrics, modifier = slot)
         }
+        PlayerBottomChip(Icons.Rounded.Equalizer, "EQ", active = state.settings.eqEnabled, onClick = onOpenEqualizer, modifier = slot, description = "Korektor")
+        when {
+            book != null -> PlayerBottomChip(
+                Icons.Rounded.Bookmarks, "Zakładki", active = book.bookmarks.isNotEmpty(), onClick = { openSheet(PlayerSheet.BOOKMARKS) }, modifier = slot
+            )
+            isRadio -> PlayerBottomChip(Icons.Rounded.History, "Historia", active = false, onClick = { openSheet(PlayerSheet.RADIO_HISTORY) }, modifier = slot)
+            else -> PlayerBottomChip(Icons.AutoMirrored.Rounded.QueueMusic, "Kolejka", active = false, onClick = { openSheet(PlayerSheet.QUEUE) }, modifier = slot)
+        }
+        PlayerBottomChip(Icons.Rounded.DirectionsCar, "Auto", active = false, onClick = onEnterCarMode, modifier = slot, description = "Tryb Auta")
+        PlayerBottomChip(Icons.Rounded.MoreHoriz, "Więcej", active = false, onClick = { openSheet(PlayerSheet.MORE) }, modifier = slot)
     }
 }
 
-/** Previous, play and next, or the skips of a book and an episode. */
+/**
+ * Previous, play and next, or the skips of a book and an episode (held down: a whole minute).
+ * On the outside: the episodes around this one, or shuffle and repeat for music.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerTransport(
@@ -313,9 +164,14 @@ internal fun PlayerTransport(
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSeekDelta: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeatMode: () -> Unit,
+    showTapFeedback: (String) -> Unit,
     isBook: Boolean,
     playShape: Shape,
     isEpisode: Boolean,
+    /** Music with a queue of its own order: not radio, an episode or one video. */
+    hasPlayOrder: Boolean,
     isLandscape: Boolean
 ) {
     val sideBtnSize = if (isLandscape) 50.dp else 58.dp
@@ -330,11 +186,15 @@ internal fun PlayerTransport(
             IconButton(onClick = onSkipPrevious) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni odcinek", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        } else if (hasPlayOrder) {
+            val on = state.settings.shuffleOffline
+            PlayOrderButton(Icons.Rounded.Shuffle, "Losowo", if (on) "Włączone" else "Wyłączone", active = on, onClick = onToggleShuffle)
         }
-        FilledTonalIconButton(
+        SkipButton(
             onClick = { if (seeks) onSeekDelta(-15_000L) else onSkipPrevious() },
-            shape = CircleShape,
-            modifier = Modifier.size(sideBtnSize)
+            onHold = if (seeks) ({ onSeekDelta(-60_000L); showTapFeedback("−1 min") }) else null,
+            holdLabel = "Cofnij o minutę",
+            size = sideBtnSize
         ) {
             val iconSize = if (isLandscape) 26.dp else 30.dp
             if (seeks) Back15Icon(Modifier.size(iconSize))
@@ -364,10 +224,11 @@ internal fun PlayerTransport(
             }
         }
 
-        FilledTonalIconButton(
+        SkipButton(
             onClick = { if (seeks) onSeekDelta(30_000L) else onSkipNext() },
-            shape = CircleShape,
-            modifier = Modifier.size(sideBtnSize)
+            onHold = if (seeks) ({ onSeekDelta(60_000L); showTapFeedback("+1 min") }) else null,
+            holdLabel = "Do przodu o minutę",
+            size = sideBtnSize
         ) {
             Icon(
                 imageVector = if (seeks) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
@@ -379,7 +240,52 @@ internal fun PlayerTransport(
             IconButton(onClick = onSkipNext) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = "Następny odcinek", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        } else if (hasPlayOrder) {
+            val mode = state.settings.repeatMode
+            PlayOrderButton(
+                icon = if (mode == RepeatModeOption.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                label = "Powtarzanie",
+                stateText = when (mode) {
+                    RepeatModeOption.OFF -> "Wyłączone"
+                    RepeatModeOption.ALL -> "Cała lista"
+                    RepeatModeOption.ONE -> "Jeden utwór"
+                },
+                active = mode != RepeatModeOption.OFF,
+                onClick = onCycleRepeatMode
+            )
         }
+    }
+}
+
+/** Shuffle or repeat, at the ends of the play buttons; filled while it is on. */
+@Composable
+private fun PlayOrderButton(icon: ImageVector, label: String, stateText: String, active: Boolean, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        modifier = Modifier.semantics { stateDescription = stateText }
+    ) {
+        Icon(icon, contentDescription = label)
+    }
+}
+
+/** A round button next to "play"; [onHold] makes the longer skip. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SkipButton(onClick: () -> Unit, onHold: (() -> Unit)?, holdLabel: String, size: Dp, content: @Composable () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .combinedClickable(role = Role.Button, onLongClickLabel = holdLabel.takeIf { onHold != null }, onLongClick = onHold, onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) { content() }
     }
 }
 
@@ -465,7 +371,8 @@ internal fun PlayerTitles(
 
         // The PCM of a YouTube stream is only how it travels inside the app, not its quality.
         val fmtLabel = if (isMusic && podcastInfo?.isYouTube == true) "Dźwięk z YouTube" else state.audioFormat.toDisplayString()
-        if (fmtLabel.isNotBlank() || !isRadio) {
+        val loopStart = state.abLoopStartMs
+        if (fmtLabel.isNotBlank() || isEpisode || loopStart != null) {
             Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 6.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -513,28 +420,20 @@ internal fun PlayerTitles(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
-                } else if (!isRadio) {
-                    val loopA = state.abLoopStartMs
-                    val loopB = state.abLoopEndMs
-                    val loopActive = loopA != null
-                    val loopText = when {
-                        loopA != null && loopB != null ->
-                            "A–B ${TimeFormatters.formatTimestamp(loopA)}–${TimeFormatters.formatTimestamp(loopB)}"
-                        loopA != null -> "A: ${TimeFormatters.formatTimestamp(loopA)} → B"
-                        else -> "Pętla A–B"
-                    }
+                } else if (!isRadio && loopStart != null) {
+                    // a loop is started from "Więcej"; the next taps set its end and take it off
+                    val loopEnd = state.abLoopEndMs
                     Surface(
                         onClick = onCycleAbLoop,
                         shape = AppShapes.pill,
-                        color = if (loopActive) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                        border = if (loopActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
                     ) {
                         Text(
-                            text = loopText,
+                            text = if (loopEnd != null) "A–B ${TimeFormatters.formatTimestamp(loopStart)}–${TimeFormatters.formatTimestamp(loopEnd)}"
+                            else "A: ${TimeFormatters.formatTimestamp(loopStart)} → B",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (loopActive) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -728,13 +627,15 @@ private fun PlayerBottomChip(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Read aloud instead of a short [label]. */
+    description: String = label
 ) {
     Surface(
         onClick = onClick,
         shape = AppShapes.large,
         color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = modifier
+        modifier = modifier.semantics { contentDescription = description }
     ) {
         Column(
             modifier = Modifier
@@ -745,7 +646,7 @@ private fun PlayerBottomChip(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = null,
                 tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(22.dp)
@@ -757,7 +658,8 @@ private fun PlayerBottomChip(
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                // a large font on a small phone: smaller letters instead of "Zakła…"
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize, stepSize = 0.5.sp)
             )
         }
     }
@@ -842,7 +744,7 @@ internal fun PlayerProgress(
     isLandscape: Boolean
 ) {
     if (isRadio) {
-        Surface(
+        if (state.offersAdSkip) Surface(
             onClick = {
                 if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
             },
@@ -883,7 +785,7 @@ internal fun PlayerProgress(
             }
         }
         if (state.radioBehindLiveMs >= 0L) {
-            Spacer(modifier = Modifier.height(6.dp))
+            if (state.offersAdSkip) Spacer(modifier = Modifier.height(6.dp))
             RadioTimeshiftRow(
                 behindMs = state.radioBehindLiveMs,
                 maxBehindMs = state.radioTimeshiftMaxMs,
@@ -899,7 +801,6 @@ internal fun PlayerProgress(
             positionMs = livePositionMs,
             durationMs = effectiveDur,
             centerLabel = if (isBook && book != null) "${(book.progressFraction * 100).toInt()}% całości" else null,
-            showFineNudgeButtons = isBook,
             isPlaying = state.isPlaying && !state.isBuffering,
             onSeekCommitted = onSeekTo
         )

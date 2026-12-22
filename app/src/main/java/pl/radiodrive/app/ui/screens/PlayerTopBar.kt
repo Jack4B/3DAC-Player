@@ -16,11 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.cast.RemotePlayback
 import pl.radiodrive.app.cast.RemotePlaybackState
-import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.heroFade
@@ -53,13 +50,10 @@ internal fun PlayerTopBar(
     state: PlayerUiState,
     podcastInfo: PlayerPodcastInfo?,
     onCollapse: () -> Unit,
-    onEnterCarMode: () -> Unit,
     onToggleCurrentFavorite: (() -> Unit)?,
-    onOpenBookOptions: (Audiobook) -> Unit,
     isRadio: Boolean,
     isMusic: Boolean,
     isBook: Boolean,
-    book: Audiobook?,
     isAdBusy: Boolean,
     isCurrentFavorite: Boolean,
     remotePlayback: RemotePlayback?,
@@ -166,16 +160,6 @@ internal fun PlayerTopBar(
                     tint = if (state.sleepTimerRemainingSec != 0) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface
                 )
-            }
-            if (isBook && book != null) {
-                IconButton(onClick = { onOpenBookOptions(book) }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje książki")
-                }
-            } else if (!isMusic || podcastInfo == null) {
-                // episodes have "Auto" in the bottom row; here it would squeeze the label
-                IconButton(onClick = onEnterCarMode) {
-                    Icon(Icons.Rounded.DirectionsCar, contentDescription = "Tryb Auta")
-                }
             }
         }
     }

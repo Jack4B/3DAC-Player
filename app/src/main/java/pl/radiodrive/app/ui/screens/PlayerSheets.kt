@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -585,6 +586,67 @@ internal fun EpisodeInfoSheet(title: String, info: PlayerPodcastInfo, onOpenPodc
     }
 }
 
+/** A line of "Więcej". */
+internal class PlayerMoreAction(val icon: ImageVector, val title: String, val about: String, val onClick: () -> Unit)
+
+/** "Więcej": what is used less often, so that the bar of the player stays the same for everything. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlayerMoreSheet(title: String, actions: List<PlayerMoreAction>, hint: String, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberExpandedSheetState()) {
+        PlayerMoreList(title, actions, hint)
+    }
+}
+
+@Composable
+internal fun PlayerMoreList(title: String, actions: List<PlayerMoreAction>, hint: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        actions.forEach { action ->
+            Surface(
+                onClick = action.onClick,
+                shape = AppShapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Icon(action.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(action.title, style = MaterialTheme.typography.titleMedium)
+                        Text(action.about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        if (hint.isNotBlank()) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
 private val UnifiedGainOptions = listOf(0 to "0 dB", 3 to "+3 dB", 6 to "+6 dB", 9 to "+9 dB")
 
 private val UnifiedSleepPresets = listOf(
@@ -598,4 +660,4 @@ private val UnifiedSleepPresets = listOf(
 )
 
 /** What can open over the player; one at a time. */
-internal enum class PlayerSheet { CHAPTERS, BOOKMARKS, SPEED, SLEEP, REMOTE, QUEUE, EPISODE_INFO, EPISODE_CHAPTERS, TRANSCRIPT, EPISODE_SPEED, EPISODE_BOOKMARKS }
+internal enum class PlayerSheet { CHAPTERS, BOOKMARKS, SPEED, SLEEP, REMOTE, QUEUE, EPISODE_INFO, EPISODE_CHAPTERS, TRANSCRIPT, EPISODE_SPEED, EPISODE_BOOKMARKS, RADIO_HISTORY, MORE }

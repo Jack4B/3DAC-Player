@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import java.util.Locale
 import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.HomeLayout
 import pl.radiodrive.app.data.ListenBrainzState
 import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppColorPalette
@@ -184,6 +185,7 @@ fun SettingsScreen(
     onHapticsChange: (Boolean) -> Unit = {},
     onMusicBackgroundChange: (Boolean) -> Unit = {},
     onDeskOnChargerChange: (Boolean) -> Unit = {},
+    onHomeLayoutChange: (HomeLayout) -> Unit = {},
     onOpenDesk: () -> Unit = {},
     onOpenYearSummary: (() -> Unit)? = null,
     initialSection: SettingsSection? = null
@@ -323,7 +325,8 @@ fun SettingsScreen(
                                 onHapticsChange = onHapticsChange,
                                 onMusicBackgroundChange = onMusicBackgroundChange,
                                 onDeskOnChargerChange = onDeskOnChargerChange,
-                                onOpenDesk = onOpenDesk
+                                onOpenDesk = onOpenDesk,
+                                onHomeLayoutChange = onHomeLayoutChange
                             )
                         }
                         SettingsSection.AUDIO -> {

@@ -26,9 +26,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,6 +60,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -79,6 +90,7 @@ import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
+import pl.radiodrive.app.model.RadioHistoryEntry
 import pl.radiodrive.app.ui.components.DynamicAmbientMeshBackground
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.PlayerGestureMath
@@ -176,7 +188,12 @@ fun UnifiedPlayerScreen(
     onOpenBookOptions: (Audiobook) -> Unit,
     onOpenSettings: () -> Unit,
     onRadioGoLive: () -> Unit = {},
-    onRadioSaveSong: () -> Unit = {}
+    onRadioSaveSong: () -> Unit = {},
+    /** "Historia" of the radio. */
+    onClearRadioHistory: () -> Unit = {},
+    onSaveHistoryEntryToRadar: (RadioHistoryEntry) -> Unit = {},
+    onRemoveSavedRadioTrack: (String) -> Unit = {},
+    onOpenLyricsForRawTitle: (String) -> Unit = {}
 ) {
     val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
@@ -356,13 +373,10 @@ fun UnifiedPlayerScreen(
                     state = state,
                     podcastInfo = podcastInfo,
                     onCollapse = onCollapse,
-                    onEnterCarMode = onEnterCarMode,
                     onToggleCurrentFavorite = onToggleCurrentFavorite,
-                    onOpenBookOptions = onOpenBookOptions,
                     isRadio = isRadio,
                     isMusic = isMusic,
                     isBook = isBook,
-                    book = book,
                     isAdBusy = isAdBusy,
                     isCurrentFavorite = isCurrentFavorite,
                     remotePlayback = remotePlayback,
@@ -483,9 +497,13 @@ fun UnifiedPlayerScreen(
                         onSkipNext = onSkipNext,
                         onSkipPrevious = onSkipPrevious,
                         onSeekDelta = onSeekDelta,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeatMode = onCycleRepeatMode,
+                        showTapFeedback = showTapFeedback,
                         isBook = isBook,
                         playShape = playShape,
                         isEpisode = isEpisode,
+                        hasPlayOrder = isMusic && podcastInfo == null,
                         isLandscape = isLandscape
                     )
 
@@ -494,16 +512,11 @@ fun UnifiedPlayerScreen(
                     PlayerActionBar(
                         state = state,
                         podcastInfo = podcastInfo,
-                        episodeBookmarks = episodeBookmarks,
                         onEnterCarMode = onEnterCarMode,
-                        onToggleShuffle = onToggleShuffle,
-                        onCycleRepeatMode = onCycleRepeatMode,
                         onOpenEqualizer = onOpenEqualizer,
                         onOpenLyrics = onOpenLyrics,
-                        onOpenSettings = onOpenSettings,
-                        isMusic = isMusic,
-                        isBook = isBook,
-                        book = book,
+                        isRadio = isRadio,
+                        book = book.takeIf { isBook },
                         openSheet = openSheet,
                         isEpisode = isEpisode,
                         hazeState = hazeState,
@@ -647,6 +660,62 @@ fun UnifiedPlayerScreen(
     }
     if (sheet == PlayerSheet.EPISODE_CHAPTERS && episodeChapters.isNotEmpty()) {
         EpisodeChaptersSheet(episodeChapters, episodeChapterIdx, onSelect = { seekToChapter(it); openSheet(null) }) { openSheet(null) }
+    }
+
+    if (sheet == PlayerSheet.RADIO_HISTORY) {
+        RadioHistorySheet(
+            entries = state.radioHistory,
+            savedTracks = state.savedRadioTracks,
+            onDismiss = { openSheet(null) },
+            onClearHistory = onClearRadioHistory,
+            onSaveEntryToRadar = onSaveHistoryEntryToRadar,
+            onRemoveSavedTrack = onRemoveSavedRadioTrack,
+            onOpenLyrics = { openSheet(null); onOpenLyricsForRawTitle(it) },
+            onCopied = { showTapFeedback("Skopiowano") }
+        )
+    }
+
+    if (sheet == PlayerSheet.MORE) {
+        fun action(icon: ImageVector, title: String, about: String, onClick: () -> Unit) =
+            PlayerMoreAction(icon, title, about) { openSheet(null); onClick() }
+        PlayerMoreSheet(
+            title = state.liveTitle,
+            actions = buildList {
+                if (isRadio && !state.offersAdSkip) {
+                    add(action(Icons.Rounded.FastForward, "Pomiń reklamę", "Gdyby się jednak trafiła: ${state.settings.adSkipAction.shortPl}", onTriggerManualAdSkip))
+                }
+                if (isEpisode) {
+                    add(PlayerMoreAction(Icons.Rounded.Bookmarks, "Zakładki (${episodeBookmarks.size})", "Zapisane miejsca w tym odcinku") { openSheet(PlayerSheet.EPISODE_BOOKMARKS) })
+                    if (podcastInfo.hasTranscript) {
+                        add(PlayerMoreAction(Icons.AutoMirrored.Rounded.Article, "Tekst odcinka", "Czytaj razem z dźwiękiem") { openSheet(PlayerSheet.TRANSCRIPT) })
+                    }
+                    if (onOpenPodcast != null) add(action(Icons.Rounded.Podcasts, "Strona podcastu", podcastInfo.podcastTitle, onOpenPodcast))
+                } else if (!isRadio) {
+                    val from = state.abLoopStartMs
+                    add(
+                        action(
+                            Icons.Rounded.Repeat, "Pętla A–B",
+                            when {
+                                from == null -> "Powtarza fragment. Zacznij go w tym miejscu"
+                                state.abLoopEndMs == null -> "Zakończ fragment w tym miejscu"
+                                else -> "Wyłącz powtarzanie fragmentu"
+                            },
+                            onCycleAbLoop
+                        )
+                    )
+                }
+                if (isMusic && podcastInfo == null && onOpenCurrentAlbum != null) {
+                    add(action(Icons.Rounded.Album, "Album", state.currentTrack?.album?.ifBlank { null } ?: "Wszystkie utwory", onOpenCurrentAlbum))
+                }
+                if (isBook && book != null) {
+                    if (onOpenCurrentBookDetail != null) add(action(Icons.AutoMirrored.Rounded.MenuBook, "Opis i rozdziały", book.author, onOpenCurrentBookDetail))
+                    add(action(Icons.Rounded.Tune, "Opcje książki", "Okładka, cykl, postęp, dzielenie na części") { onOpenBookOptions(book) })
+                }
+                add(action(Icons.Rounded.Settings, "Ustawienia", "Cała aplikacja", onOpenSettings))
+            },
+            hint = if (isBook || isEpisode) "Przytrzymaj cofanie lub przewijanie w odtwarzaczu, aby przeskoczyć o minutę." else "",
+            onDismiss = { openSheet(null) }
+        )
     }
 
     if (sheet == PlayerSheet.QUEUE && state.currentQueueTracks.isNotEmpty()) {

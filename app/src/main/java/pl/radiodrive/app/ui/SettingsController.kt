@@ -15,6 +15,7 @@ import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.ReplayGainMode
 import pl.radiodrive.app.data.AppPreferencesRepository
 import pl.radiodrive.app.data.AutoEq
+import pl.radiodrive.app.data.HomeLayout
 import pl.radiodrive.app.data.SeriesChoice
 import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppColorPalette
@@ -50,6 +51,10 @@ class SettingsController(
 
     fun setDeskOnCharger(enabled: Boolean) {
         scope.launch { prefs.updateExtras { it.copy(deskOnCharger = enabled) } }
+    }
+
+    fun setHomeLayout(layout: HomeLayout) {
+        scope.launch { prefs.updateExtras { it.copy(home = layout) } }
     }
 
     fun hideDeskHint() {

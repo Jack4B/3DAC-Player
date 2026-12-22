@@ -4,12 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -27,20 +24,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import pl.radiodrive.app.util.TimeFormatters
-import pl.radiodrive.app.ui.theme.AppShapes
-
-/**
- * Pure helper for precision scrubbing calculations (unit-testable).
- */
-internal object SeekBarMath {
-    fun clampTarget(positionMs: Long, durationMs: Long): Long {
-        val safeDur = durationMs.coerceAtLeast(0L)
-        return positionMs.coerceIn(0L, safeDur)
-    }
-
-    fun applyNudge(currentMs: Long, deltaMs: Long, durationMs: Long): Long =
-        clampTarget(currentMs + deltaMs, durationMs)
-}
 
 /**
  * Silky-smooth 120Hz seekbar with zero jump-back:
@@ -48,7 +31,6 @@ internal object SeekBarMath {
  * - Commits ONE clean seekTo() on release and holds a brief settle window so stale
  *   500ms ExoPlayer ticks never bounce the thumb backwards.
  * - Updates H:MM:SS timestamps live at full frame rate during scrubbing.
- * - For long recordings (> 15 min), provides fine-precision nudge pills (-1m, -10s, +10s, +1m).
  */
 @Composable
 fun PrecisionSeekBar(
@@ -57,7 +39,6 @@ fun PrecisionSeekBar(
     onSeekCommitted: (Long) -> Unit,
     modifier: Modifier = Modifier,
     centerLabel: String? = null,
-    showFineNudgeButtons: Boolean = false,
     /** The played part waves while this is on. */
     isPlaying: Boolean = false
 ) {
@@ -143,41 +124,6 @@ fun PrecisionSeekBar(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.clickable { showRemaining = !showRemaining }
             )
-        }
-
-        // Precision micro-step buttons for long audiobooks (> 15 min) where 1px of slider = 1-3 min
-        if (showFineNudgeButtons && durationMs >= 15L * 60_000L) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val nudges = listOf(
-                    -60_000L to "-1 min",
-                    -10_000L to "-10 s",
-                    10_000L to "+10 s",
-                    60_000L to "+1 min"
-                )
-                nudges.forEach { (delta, label) ->
-                    FilledTonalButton(
-                        onClick = {
-                            val next = SeekBarMath.applyNudge(displayedPosMs, delta, safeDuration)
-                            dragPositionMs = next
-                            settleLockUntilCommit = true
-                            haptics.step()
-                            onSeekCommitted(next)
-                        },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        shape = AppShapes.small,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                }
-            }
         }
     }
 }
