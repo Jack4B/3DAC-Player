@@ -918,13 +918,31 @@ class AppPreferencesRepository(private val context: Context) {
 
     suspend fun recordTrackPlay(artist: String, album: String, title: String) {
         context.radioDriveDataStore.edit { prefs ->
+            // first: what was counted before 3.8.9 must not include this play twice
+            val years = yearStatsOf(prefs)
             prefs[listeningTopsKey] = ListeningStats.recordPlay(prefs[listeningTopsKey].orEmpty(), artist, album, title)
+            prefs[yearStatsKey] = YearStats.recordPlay(years, java.time.LocalDate.now().year, artist, title)
         }
+    }
+
+    // ---------- "Podsumowanie roku" ----------
+
+    private val yearStatsKey = stringPreferencesKey("listening_years_v1")
+
+    private fun yearStatsOf(p: androidx.datastore.preferences.core.Preferences): String =
+        YearStats.startFrom(p[yearStatsKey].orEmpty(), p[listeningStatsKey].orEmpty(), p[listeningTopsKey].orEmpty())
+
+    val yearStatsFlow: Flow<String> = context.radioDriveDataStore.data.map(::yearStatsOf).distinctUntilChanged()
+
+    /** Listening time of one station, book ([subtitle]: its author) or podcast, in the year of [day]. */
+    suspend fun addYearTime(day: java.time.LocalDate, kind: YearStats.Kind, title: String, subtitle: String, ms: Long) {
+        context.radioDriveDataStore.edit { it[yearStatsKey] = YearStats.recordTime(yearStatsOf(it), day.year, kind, title, subtitle, ms) }
     }
 
     /** Listening time of one podcast (for the statistics and "Dla Ciebie"). */
     suspend fun addPodcastTime(feedUrl: String, title: String, ms: Long, silenceSavedMs: Long = 0L) {
         context.radioDriveDataStore.edit { prefs ->
+            prefs[yearStatsKey] = YearStats.recordTime(yearStatsOf(prefs), java.time.LocalDate.now().year, YearStats.Kind.PODCAST, title, "", ms)
             val withTime = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
             prefs[listeningTopsKey] = ListeningStats.recordSilenceSaved(withTime, feedUrl, silenceSavedMs)
         }

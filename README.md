@@ -84,6 +84,11 @@
 - **Neonowa ikona 3-segmentowego Play + animowane intro** (3 neonowe segmenty składające się w znak Play z falą akustyczną) oraz **wbudowany auto-updater GitHub Releases** w menu *Ustawienia → Aktualizacja aplikacji*, a obok **„Zgłoś problem”** — dziennik zdarzeń (błędy odtwarzania, YouTube, kanałów RSS, ostatnia awaria) do skopiowania lub udostępnienia jednym stuknięciem.
 - **Szkło i kolor okładki** — dolne menu z mini-odtwarzaczem oraz przyciski odtwarzacza to pływające, szklane paski. Odtwarzacz, mini-odtwarzacz i Tryb Auta przyjmują kolory okładki, a napisy zawsze mają wystarczający kontrast. *Ustawienia → Wygląd i interfejs → Efekty szkła*: pełne (Android 13+), lekkie (rozmycie, Android 12+) albo wyłączone.
 - **Ruch i dotyk** — okładka rośnie z mini-odtwarzacza, karty na Starcie i siatki do pełnego ekranu, albumu lub książki, a przy zamykaniu tam wraca. W odtwarzaczu przesuwasz ją palcem i widać już następny lub poprzedni utwór albo stację (także przy odtwarzaniu losowym). Pasek postępu faluje w czasie grania, a przycisk odtwarzania zmienia kształt. Gest „wstecz” pokazuje poprzedni ekran, zanim puścisz palec (Android 14+). Delikatne wibracje wyłączysz w *Ustawienia → Wygląd i interfejs → Wibracje przy dotyku*.
+- **Tło w rytm muzyki** — kolory okładki w odtwarzaczu poruszają się razem z dźwiękiem. Wyłączysz to w *Ustawienia → Wygląd i interfejs*.
+- **Tekst na cały ekran** — duże wersy podświetlane w rytm utworu jak karaoke, a gdy plik LRC ma czasy słów, także słowo po słowie. Stuknięcie w wers przenosi do tego miejsca.
+- **Na biurko** — zegar, okładka i duże przyciski na cały ekran, z najbliższym budzikiem i przyciemnieniem na noc. Może otwierać się samo, gdy telefon gra na ładowarce (*Ustawienia → Wygląd i interfejs*).
+- **Miks** — kolejka z Twojej muzyki ułożona na podstawie tego, czego słuchasz, albo z wybranego utworu (menu utworu → *Miks z tego utworu*).
+- **Podsumowanie roku** — karty z Twoimi wykonawcami, utworami, stacjami, książkami i podcastami, do udostępnienia jako obraz. Stacje i książki są liczone od wersji 3.8.9.
 - **Wyszukiwarka w ustawieniach** — wpisujesz zwykłe słowo („głośność”, „budzik”, „bateria”), także bez polskich znaków, a aplikacja otwiera właściwą opcję i ją zaznacza.
 
 ---

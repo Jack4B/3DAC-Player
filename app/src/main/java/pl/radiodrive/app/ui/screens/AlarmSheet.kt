@@ -42,6 +42,10 @@ import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.components.ValueSlider
 
+/** "7:00" when the alarm rings within a day, else null. */
+fun nextAlarmTime(config: AlarmConfig, nowMs: Long = System.currentTimeMillis()): String? =
+    AlarmConfig.nextTriggerMs(config, nowMs)?.takeIf { it - nowMs <= 24 * 3_600_000L }?.let { "%d:%02d".format(config.hour, config.minute) }
+
 /** One-line description of the alarm for the settings card. */
 fun alarmSummary(config: AlarmConfig, nowMs: Long = System.currentTimeMillis()): String {
     val next = AlarmConfig.nextTriggerMs(config, nowMs) ?: return "Wyłączony"

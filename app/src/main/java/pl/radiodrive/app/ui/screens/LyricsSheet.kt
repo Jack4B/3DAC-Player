@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
@@ -83,7 +84,9 @@ fun LyricsSheet(
     onDismiss: () -> Unit,
     onRetrySearch: (artist: String, title: String) -> Unit,
     onSeekToMs: (Long) -> Unit,
-    onCopiedNotice: (String) -> Unit
+    onCopiedNotice: (String) -> Unit,
+    /** Null when these are not the words of the song playing now. */
+    onFullScreen: (() -> Unit)? = null
 ) {
     val currentPositionMs = LocalPlaybackPositionMs.current.value
     val context = LocalContext.current
@@ -160,6 +163,11 @@ fun LyricsSheet(
                 }
 
                 Row {
+                    if (onFullScreen != null && lyricsState.canSeekToLine && syncedLines.isNotEmpty()) {
+                        IconButton(onClick = onFullScreen) {
+                            Icon(Icons.Rounded.Fullscreen, contentDescription = "Tekst na cały ekran")
+                        }
+                    }
                     if (lyricsState.result?.hasAnyLyrics == true && !lyricsState.result.isInstrumental) {
                         IconButton(onClick = {
                             val fullText = if (lyricsState.result.plainLyrics.isNotBlank()) {

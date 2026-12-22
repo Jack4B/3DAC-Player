@@ -15,6 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.ui.theme.AppShapes
@@ -49,6 +54,15 @@ fun rememberBackPreview(enabled: Boolean, onBack: () -> Unit): BackPreview {
         }
     }
     return preview
+}
+
+/** A screen over the others that comes and goes softly; the back gesture closes it. */
+@Composable
+fun FadeLayer(visible: Boolean, onBack: () -> Unit, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible = visible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
+        val back = rememberBackPreview(enabled = visible, onBack = onBack)
+        Box(Modifier.fillMaxSize().backPreview(back)) { content() }
+    }
 }
 
 /** [open] is 1 for an open screen; as it closes on its own way, the preview gives in. */

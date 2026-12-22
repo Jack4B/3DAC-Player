@@ -74,6 +74,7 @@ import pl.radiodrive.app.model.DeviceAudioProfile
 import pl.radiodrive.app.model.LastSessionState
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.data.YearStats
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.model.RepeatModeOption
@@ -1155,6 +1156,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     }
                     skippedSilenceSeenUs = skippedSilence.totalUs
                     pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + 250L
+                    val yearly = when (src) {
+                        PlaybackSource.RADIO -> radio.current?.name?.let { Triple(YearStats.Kind.STATION, it, "") }
+                        PlaybackSource.AUDIOBOOK -> currentAudiobook?.let { Triple(YearStats.Kind.BOOK, it.title, it.author) }
+                        PlaybackSource.OFFLINE -> null
+                    }
+                    if (yearly != null) pendingYearMs[yearly] = (pendingYearMs[yearly] ?: 0L) + 250L
                     if (src == PlaybackSource.OFFLINE) countTrackPlayIfDue()
                 }
                 if (tickCount % 120 == 0) flushListeningStats() // every ~30 s
@@ -1501,6 +1508,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     /** Listening time accumulated since the last flush, keyed by ListeningStats.sourceKey(). */
     private val pendingListeningMs = mutableMapOf<String, Long>()
+    /** The same per station and book (kind, title, author), for "Podsumowanie roku". */
+    private val pendingYearMs = mutableMapOf<Triple<YearStats.Kind, String, String>, Long>()
     /** The same per podcast: feed url -> title and ms. */
     private val pendingPodcastMs = mutableMapOf<String, Pair<String, Long>>()
     /** And per episode: audio url -> feed url and ms. */
@@ -1560,6 +1569,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (pendingListeningMs.isEmpty()) return
         val deltas = pendingListeningMs.toMap()
         pendingListeningMs.clear()
+        val yearly = pendingYearMs.toMap()
+        pendingYearMs.clear()
         val podcasts = pendingPodcastMs.toMap()
         pendingPodcastMs.clear()
         val heardEpisodes = pendingEpisodeMs.toMap()
@@ -1568,6 +1579,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         pendingSilenceUs.clear()
         app.applicationScope.launch {
             app.preferencesRepository.addListeningTime(java.time.LocalDate.now(), deltas)
+            yearly.forEach { (what, ms) -> app.preferencesRepository.addYearTime(java.time.LocalDate.now(), what.first, what.second, what.third, ms) }
             podcasts.forEach { (url, t) -> app.preferencesRepository.addPodcastTime(url, t.first, t.second, (saved[url] ?: 0L) / 1000) }
             app.preferencesRepository.addEpisodeTimes(heardEpisodes, java.time.LocalDate.now())
         }

@@ -102,11 +102,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,6 +167,7 @@ import pl.radiodrive.app.ui.components.ValueSlider
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 
+private val NoSpectrum = FloatArray(16)
 private val UnifiedGainOptions = listOf(0 to "0 dB", 3 to "+3 dB", 6 to "+6 dB", 9 to "+9 dB")
 private val UnifiedSleepPresets = listOf(
     0 to "Wyłącz",
@@ -227,7 +230,10 @@ fun UnifiedPlayerScreen(
     voiceLeveling: Boolean = false,
     onSetVoiceLeveling: (Boolean) -> Unit = {},
     inlineSyncedLyrics: List<LyricLine> = emptyList(),
-    liveSpectrum: FloatArray = FloatArray(16),
+    /** Read only while drawing: it changes about forty times a second. */
+    liveSpectrum: () -> FloatArray = { NoSpectrum },
+    /** The words of the song on the whole screen. */
+    onOpenFullLyrics: () -> Unit = {},
     radioLibraryMatch: RadioLibraryMatch? = null,
     onPlayRadioLibraryMatch: ((pl.radiodrive.app.model.OfflineTrack) -> Unit)? = null,
     onCycleAbLoop: () -> Unit = {},
@@ -272,6 +278,8 @@ fun UnifiedPlayerScreen(
         PlaybackSource.AUDIOBOOK -> false
     }
     val playShape = rememberPlayShape(state.isPlaying)
+    val spectrum by rememberUpdatedState(liveSpectrum)
+    val hasSpectrum by remember { derivedStateOf { spectrum().any { it > 0.005f } } }
     val openProgress = heroProgress()
 
     var showChaptersSheet by remember { mutableStateOf(false) }
@@ -694,7 +702,7 @@ fun UnifiedPlayerScreen(
                             )
 
                             // Real-time 64-bit FFT 16-Band Live Audio Spectrum overlay (FLAC, MP3, Audiobooks & Radio!)
-                            if (state.isPlaying && liveSpectrum.any { it > 0.005f }) {
+                            if (state.isPlaying && hasSpectrum) {
                                 Canvas(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
@@ -707,12 +715,13 @@ fun UnifiedPlayerScreen(
                                         )
                                         .padding(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
-                                    val count = liveSpectrum.size.coerceAtLeast(1)
+                                    val bands = liveSpectrum()
+                                    val count = bands.size.coerceAtLeast(1)
                                     val gap = 3.dp.toPx()
                                     val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
                                     val maxH = size.height
                                     for (i in 0 until count) {
-                                        val mag = liveSpectrum[i].coerceIn(0.06f, 1f)
+                                        val mag = bands[i].coerceIn(0.06f, 1f)
                                         val h = maxH * mag
                                         drawRoundRect(
                                             color = dynamicColors.primaryGlow.copy(alpha = 0.88f),
@@ -922,7 +931,7 @@ fun UnifiedPlayerScreen(
                                 ?: inlineSyncedLyrics.firstOrNull()?.text.orEmpty()
                             val nextLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx + 1)?.text.orEmpty()
                             Surface(
-                                onClick = onOpenLyrics,
+                                onClick = onOpenFullLyrics,
                                 shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.58f),
                                 border = BorderStroke(1.dp, dynamicColors.primaryGlow.copy(alpha = 0.3f)),

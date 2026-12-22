@@ -117,59 +117,68 @@ fun DynamicAmbientMeshBackground(
     val bgColor = MaterialTheme.colorScheme.background
     val isDark = bgColor.luminance() < 0.5f
     val infinite = rememberInfiniteTransition(label = "mesh_orb")
-    val drift by infinite.animateFloat(
+    // read only while drawing: it changes with every frame
+    val drift = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "orb_drift"
     )
-    val phase = if (isPlaying) drift else 0.35f
+    val pulse = LocalMusicPulse.current
 
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = bgColor)
+        val phase = if (isPlaying) drift.value else 0.35f
+        val bass = pulse?.bass ?: 0f
+        val middle = pulse?.middle ?: 0f
+        val treble = pulse?.treble ?: 0f
 
         val alphaPrimary = if (isDark) 0.34f else 0.20f
         val alphaSecondary = if (isDark) 0.24f else 0.14f
 
+        // the bass pushes the main colour, the voices and the treble move the other two
+        val orb1Radius = size.maxDimension * (0.65f + 0.14f * bass)
         val orb1Center = Offset(
-            x = size.width * (0.22f + phase * 0.24f),
-            y = size.height * (0.18f + phase * 0.08f)
+            x = size.width * (0.22f + phase * 0.24f + 0.05f * treble),
+            y = size.height * (0.18f + phase * 0.08f + 0.04f * bass)
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(colors.primaryGlow.copy(alpha = alphaPrimary), Color.Transparent),
+                colors = listOf(colors.primaryGlow.copy(alpha = alphaPrimary * (1f + 0.45f * bass)), Color.Transparent),
                 center = orb1Center,
-                radius = size.maxDimension * 0.65f
+                radius = orb1Radius
             ),
-            radius = size.maxDimension * 0.65f,
+            radius = orb1Radius,
             center = orb1Center
         )
 
+        val orb2Radius = size.maxDimension * (0.58f + 0.16f * middle)
         val orb2Center = Offset(
-            x = size.width * (0.82f - phase * 0.20f),
+            x = size.width * (0.82f - phase * 0.20f - 0.08f * middle),
             y = size.height * (0.42f - phase * 0.06f)
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(colors.secondaryGlow.copy(alpha = alphaSecondary), Color.Transparent),
+                colors = listOf(colors.secondaryGlow.copy(alpha = alphaSecondary * (1f + 0.5f * middle)), Color.Transparent),
                 center = orb2Center,
-                radius = size.maxDimension * 0.58f
+                radius = orb2Radius
             ),
-            radius = size.maxDimension * 0.58f,
+            radius = orb2Radius,
             center = orb2Center
         )
 
+        val orb3Radius = size.maxDimension * (0.50f + 0.18f * treble)
         val orb3Center = Offset(
             x = size.width * (0.48f + phase * 0.12f),
-            y = size.height * 0.82f
+            y = size.height * (0.82f - 0.06f * treble)
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(colors.deepTint.copy(alpha = alphaSecondary * 0.7f), Color.Transparent),
+                colors = listOf(colors.deepTint.copy(alpha = alphaSecondary * (0.7f + 0.5f * treble)), Color.Transparent),
                 center = orb3Center,
-                radius = size.maxDimension * 0.50f
+                radius = orb3Radius
             ),
-            radius = size.maxDimension * 0.50f,
+            radius = orb3Radius,
             center = orb3Center
         )
     }

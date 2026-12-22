@@ -22,7 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
@@ -107,7 +110,9 @@ fun StatsSheet(
     onUnsubscribePodcast: (String) -> Unit = {},
     /** Podcasts removed a moment ago ("Cofnij" is offered). */
     removal: pl.radiodrive.app.data.PodcastRemoval? = null,
-    onUndoRemoval: () -> Unit = {}
+    onUndoRemoval: () -> Unit = {},
+    /** "Podsumowanie roku"; null when there is nothing to show yet. */
+    onOpenYearSummary: (() -> Unit)? = null
 ) {
     val sheetState = rememberExpandedSheetState()
     val colors = seriesColors()
@@ -200,6 +205,7 @@ fun StatsSheet(
                     Text("Ukończone: ${details.completedBooks} · w trakcie: ${details.booksInProgress}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            if (onOpenYearSummary != null) YearSummaryRow(onOpenYearSummary)
             YearCard(details, colors)
 
             Text(
@@ -264,6 +270,25 @@ private fun GoalCard(details: ListeningStatsDetails, onSetGoal: (Int) -> Unit, o
                 }
                 Switch(checked = details.weeklySummary, onCheckedChange = onSetWeeklySummary)
             }
+        }
+    }
+}
+
+@Composable
+private fun YearSummaryRow(onOpen: () -> Unit) {
+    Surface(
+        onClick = onOpen,
+        shape = AppShapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Podsumowanie roku", style = MaterialTheme.typography.titleMedium)
+                Text("Karty z Twoimi wykonawcami, stacjami i książkami, do wysłania jako obraz", style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
         }
     }
 }

@@ -34,7 +34,19 @@ object SmartPlaylists {
         return out
     }
 
-    private fun keyOf(title: String, artist: String) =
+    /** Plays per [artistKey]. */
+    fun artistCounts(topsJson: String): Map<String, Int> {
+        val map = runCatching { JSONObject(topsJson).optJSONObject("a") }.getOrNull() ?: return emptyMap()
+        val out = HashMap<String, Int>()
+        map.keys().forEach { k -> artistKey(k).takeIf { it.isNotBlank() }?.let { out[it] = (out[it] ?: 0) + map.optInt(k) } }
+        return out
+    }
+
+    /** The artist as compared with others; blank when it is not known who plays. */
+    internal fun artistKey(artist: String): String =
+        LibrarySearch.normalize(artist).takeUnless { it == "nieznany wykonawca" || it == "<unknown>" }.orEmpty()
+
+    internal fun keyOf(title: String, artist: String) =
         LibrarySearch.normalize(title) + "\u0001" + LibrarySearch.normalize(artist)
 
     fun tracksFor(

@@ -228,6 +228,10 @@ fun SettingsScreen(
     podcastActions: PodcastActions? = null,
     onGlassEffectsChange: (GlassEffects) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
+    onMusicBackgroundChange: (Boolean) -> Unit = {},
+    onDeskOnChargerChange: (Boolean) -> Unit = {},
+    onOpenDesk: () -> Unit = {},
+    onOpenYearSummary: (() -> Unit)? = null,
     initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
@@ -492,6 +496,23 @@ fun SettingsScreen(
                                     checked = extras.haptics,
                                     onCheckedChange = onHapticsChange
                                 )
+
+                                SettingsSwitchRow(
+                                    title = "Tło w rytm muzyki",
+                                    subtitle = "Kolory okładki w odtwarzaczu poruszają się razem z dźwiękiem. Zużywa trochę więcej baterii przy włączonym ekranie.",
+                                    checked = extras.musicBackground,
+                                    onCheckedChange = onMusicBackgroundChange
+                                )
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                                SettingsSwitchRow(
+                                    title = "„Na biurko” na ładowarce",
+                                    subtitle = "Gdy telefon się ładuje i coś gra, po 20 s bez dotyku pokaże się zegar, okładka i duże przyciski. Ekran nie gaśnie.",
+                                    checked = extras.deskOnCharger,
+                                    onCheckedChange = onDeskOnChargerChange
+                                )
+                                TextButton(onClick = onOpenDesk) { Text("Otwórz „Na biurko” teraz") }
 
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
@@ -1081,6 +1102,7 @@ fun SettingsScreen(
                                 SettingsGroupCard("Statystyki słuchania") {
                                     Text(listeningStatsLabel, style = MaterialTheme.typography.bodyMedium)
                                     TextButton(onClick = onOpenListeningStats) { Text("Wykres, seria i najczęściej słuchane") }
+                                    if (onOpenYearSummary != null) TextButton(onClick = onOpenYearSummary) { Text("Podsumowanie roku") }
                                 }
                             }
                         }

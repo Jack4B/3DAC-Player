@@ -52,4 +52,23 @@ class LrcParserTest {
         assertEquals("Queen", artist2)
         assertEquals("Bohemian Rhapsody", title2)
     }
+
+    @Test
+    fun readsTheTimesOfWords() {
+        val lines = LrcParser.parseLrc("[00:12.00] <00:12.00> Arahja <00:12.80> kraj <00:13.50> podzielony <00:14.20>\n[00:15.00]Bez słów")
+        assertEquals("Arahja kraj podzielony", lines[0].text)
+        assertEquals(listOf(LyricWord(12_000L, 0), LyricWord(12_800L, 7), LyricWord(13_500L, 12)), lines[0].words)
+        assertEquals("Arahja ", lines[0].text.take(LrcParser.sungChars(lines[0], 12_500L)))
+        assertEquals(lines[0].text.length, LrcParser.sungChars(lines[0], 13_600L))
+        assertEquals(0, LrcParser.sungChars(lines[0], 11_000L))
+        assertEquals("Bez słów", lines[1].text)
+        assertEquals(8, LrcParser.sungChars(lines[1], 0L))
+    }
+
+    @Test
+    fun wordsWithoutSpacesBetweenTags() {
+        val line = LrcParser.parseLrc("[00:01.00]<00:01.00>Raz <00:01.50>dwa<00:02.00> trzy").single()
+        assertEquals("Raz dwa trzy", line.text)
+        assertEquals(listOf(0, 4, 8), line.words.map { it.start })
+    }
 }

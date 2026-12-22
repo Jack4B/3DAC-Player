@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
@@ -204,7 +205,12 @@ fun MainScreen(
     onOpenBatteryHelp: () -> Unit = {},
     /** An audiobook being divided into parts. */
     bookSplit: pl.radiodrive.app.ui.BookSplitState? = null,
-    onCancelBookSplit: () -> Unit = {}
+    onCancelBookSplit: () -> Unit = {},
+    onPlayMix: () -> Unit = {},
+    /** The phone is on its charger: say that there is "Na biurko". */
+    showDeskHint: Boolean = false,
+    onOpenDesk: () -> Unit = {},
+    onHideDeskHint: () -> Unit = {}
 ) {
     val tabOrder = state.settings.tabOrder.ifEmpty { MainTab.defaultOrder }
     val resolvedStartupTab = remember(state.settings.startupTab, tabOrder) {
@@ -546,6 +552,8 @@ fun MainScreen(
                             if (showBatteryHint && !state.isBatteryUnrestricted) {
                                 BatteryHintBar(onClick = onOpenBatteryHelp, onHide = onHideBatteryHint)
                             }
+                            if (showDeskHint) DeskHintBar(onOpen = onOpenDesk, onHide = onHideDeskHint)
+                            if (allOfflineTracks.isNotEmpty()) MixCard(onPlay = onPlayMix)
                         }
 
                         LazyColumn(
@@ -802,6 +810,10 @@ fun MainScreen(
                         }
                     }
 
+                    if (showDeskHint) {
+                        item(key = "desk_hint") { DeskHintBar(onOpen = onOpenDesk, onHide = onHideDeskHint) }
+                    }
+
                     // Everything listened to lately, to go back to a podcast, a book or an album in one tap.
                     // What is playing right now is already in the player card above.
                     val playingId = when {
@@ -818,6 +830,9 @@ fun MainScreen(
                         onRemove = onRemoveRecent,
                         onClear = onClearRecent
                     )
+                    if (allOfflineTracks.isNotEmpty()) {
+                        item(key = "home_mix") { MixCard(onPlay = onPlayMix) }
+                    }
 
                     // Radar -> Offline Library Hi-Fi Bridge (1-tap jump from radio stream to your local FLAC/MP3!)
                     if (radioLibraryMatch != null) {
@@ -1254,6 +1269,9 @@ fun MainScreen(
                             )
                         }
                     } else {
+                        if (allOfflineTracks.isNotEmpty() && searchQuery.isBlank()) {
+                            item(key = "music_mix") { MixCard(onPlay = onPlayMix) }
+                        }
                         when (offlineCategory) {
                             OfflineCategory.PLAYLISTS -> {
                                 item(key = "playlists_toolbar") {
@@ -1997,6 +2015,7 @@ internal fun TrackActionsMenu(
 ) {
     val playlistPicker = LocalPlaylistPicker.current
     val tagEditor = LocalTagEditor.current
+    val mixFromTrack = LocalMixFromTrack.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (playlistPicker != null && tracksForPlaylist.isNotEmpty()) {
             DropdownMenuItem(
@@ -2020,6 +2039,13 @@ internal fun TrackActionsMenu(
             )
         }
         val single = tracksForPlaylist.singleOrNull()
+        if (mixFromTrack != null && single != null) {
+            DropdownMenuItem(
+                text = { Text("Miks z tego utworu") },
+                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                onClick = { onDismiss(); mixFromTrack(single) }
+            )
+        }
         if (tagEditor != null && single != null && pl.radiodrive.app.data.TagEditor.isSupported(single.fileName)) {
             DropdownMenuItem(
                 text = { Text("Edytuj tagi…") },

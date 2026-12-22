@@ -27,8 +27,9 @@ import pl.radiodrive.app.ui.components.HeroScreen
 import pl.radiodrive.app.ui.components.HeroState
 import pl.radiodrive.app.ui.components.LocalHeroState
 import pl.radiodrive.app.ui.components.ScreenEdge
-import pl.radiodrive.app.ui.components.backPreview
-import pl.radiodrive.app.ui.components.rememberBackPreview
+import pl.radiodrive.app.ui.components.FadeLayer
+import pl.radiodrive.app.ui.components.LocalMusicPulse
+import pl.radiodrive.app.ui.components.rememberMusicPulse
 import pl.radiodrive.app.ui.components.rememberLast
 import pl.radiodrive.app.ui.components.step
 import pl.radiodrive.app.ui.components.toggled
@@ -43,10 +44,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalWindowInfo
 import pl.radiodrive.app.ui.isTwoPaneWindow
 import pl.radiodrive.app.ui.playerPaneWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +60,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -65,7 +69,9 @@ import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.ui.DeskMode
 import pl.radiodrive.app.ui.RadioDriveViewModel
+import pl.radiodrive.app.ui.rememberPowerState
 import pl.radiodrive.app.ui.components.LibraryDeleteConfirmDialog
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.NeonIntroOverlay
@@ -93,6 +99,14 @@ class MainActivity : ComponentActivity() {
     private val sharedPodcastUrlRequest = mutableStateOf<String?>(null)
     /** Bumped by the "Nowe odcinki" widget header: open Podcasts → Nowe. */
     private val newEpisodesRequest = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** The last touch, for "Na biurko" that opens when the phone is left alone. */
+    private var lastTouchMs = 0L
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastTouchMs = android.os.SystemClock.elapsedRealtime()
+    }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -155,7 +169,8 @@ class MainActivity : ComponentActivity() {
             val listeningStatsLabel by viewModel.listeningStatsLabel.collectAsStateWithLifecycle()
             val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
             val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
-            val liveSpectrum by viewModel.liveSpectrum.collectAsStateWithLifecycle()
+            // a State, read only while drawing: it changes about forty times a second
+            val liveSpectrum = viewModel.liveSpectrum.collectAsStateWithLifecycle()
             val masteringTelemetry by viewModel.masteringTelemetry.collectAsStateWithLifecycle()
             // Collected as a State object (not `by`) so this scope never reads it; only leaf
             // composables reading LocalPlaybackPositionMs.current.value recompose on each tick.
@@ -299,18 +314,6 @@ class MainActivity : ComponentActivity() {
                 PlaybackSource.AUDIOBOOK -> null
             }
 
-            DisposableEffect(state.isCarMode, state.settings.carModeKeepScreenOn) {
-                val keepOn = state.isCarMode && state.settings.carModeKeepScreenOn
-                if (keepOn) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-                onDispose {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
-
             val musicFolderPicker = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree()
             ) { uri ->
@@ -388,6 +391,67 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val extrasState by viewModel.extras.collectAsStateWithLifecycle()
+
+            var showFullLyrics by rememberSaveable { mutableStateOf(false) }
+
+            // ---- "Na biurko": by hand, or on its own on the charger ----
+            val power by rememberPowerState()
+            var showDesk by rememberSaveable { mutableStateOf(false) }
+            var deskOpenedByItself by rememberSaveable { mutableStateOf(false) }
+            var deskClosedHere by rememberSaveable { mutableStateOf(false) }
+            val deskWaits = DeskMode.isWaiting(
+                enabled = extrasState.deskOnCharger, charging = power.charging, playing = state.isPlaying,
+                // a dialog or a sheet is a window of its own: this one has no focus then
+                busy = showDesk || showFullLyrics || state.isCarMode || !LocalWindowInfo.current.isWindowFocused,
+                closed = deskClosedHere
+            )
+            LaunchedEffect(deskWaits) {
+                if (!deskWaits) return@LaunchedEffect
+                lastTouchMs = android.os.SystemClock.elapsedRealtime()
+                while (true) {
+                    val left = lastTouchMs + DeskMode.IDLE_MS - android.os.SystemClock.elapsedRealtime()
+                    if (left <= 0L) break
+                    delay(left)
+                }
+                deskOpenedByItself = true
+                showDesk = true
+            }
+            LaunchedEffect(power.charging) {
+                if (!power.charging) {
+                    // off the charger: what opened by itself goes by itself
+                    if (deskOpenedByItself) showDesk = false
+                    deskClosedHere = false
+                }
+            }
+            val closeDesk = {
+                showDesk = false
+                deskOpenedByItself = false
+                deskClosedHere = power.charging
+            }
+            // paused for ten minutes, the desk lets the screen go off
+            var deskScreenOn by remember { mutableStateOf(true) }
+            LaunchedEffect(showDesk, state.isPlaying) {
+                deskScreenOn = true
+                if (!state.isPlaying) {
+                    delay(DeskMode.SCREEN_ON_AFTER_PAUSE_MS)
+                    deskScreenOn = false
+                }
+            }
+
+            val keepScreenOn = (state.isCarMode && state.settings.carModeKeepScreenOn) ||
+                (showDesk && deskScreenOn) || deskWaits || (showFullLyrics && state.isPlaying)
+            DisposableEffect(keepScreenOn) {
+                val keepOn = keepScreenOn
+                if (keepOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
             val bookSeries by viewModel.bookSeries.collectAsStateWithLifecycle()
             val bookSplit by viewModel.bookSplitter.state.collectAsStateWithLifecycle()
             val alarmRinging by viewModel.alarmRinging.collectAsStateWithLifecycle()
@@ -403,6 +467,8 @@ class MainActivity : ComponentActivity() {
             var pendingPlaylistExportId by rememberSaveable { mutableStateOf<String?>(null) }
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
+            val yearSummaries by viewModel.yearSummaries.collectAsStateWithLifecycle()
+            var showYearSummary by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
             val newEpisodesAsked by newEpisodesRequest
@@ -626,7 +692,13 @@ class MainActivity : ComponentActivity() {
             val skipPrevious: () -> Unit = { haptics.step(); viewModel.skipPrevious() }
             val toggleFavourite: (() -> Unit)? = toggleCurrentFavoriteAction?.let { toggle -> { haptics.step(); toggle() } }
             val seekByDelta: (Long) -> Unit = { haptics.step(); viewModel.seekByDelta(it) }
+            val musicPulse = rememberMusicPulse(
+                active = extrasState.musicBackground && state.isPlaying && (isPlayerExpanded || showFullLyrics || showDesk),
+                spectrum = { liveSpectrum.value }
+            )
             CompositionLocalProvider(
+                LocalMusicPulse provides musicPulse.takeIf { extrasState.musicBackground },
+                pl.radiodrive.app.ui.screens.LocalMixFromTrack provides viewModel::playMix,
                 LocalPlaybackPositionMs provides playbackPositionState,
                 LocalHeroState provides heroState,
                 pl.radiodrive.app.ui.components.LocalGlassEffects provides extrasState.glassEffects,
@@ -768,7 +840,8 @@ class MainActivity : ComponentActivity() {
                     onSetWeeklySummary = viewModel::setWeeklySummary,
                     onUnsubscribePodcast = viewModel.podcastCenter::unsubscribePodcast,
                     removal = podcastRemoval,
-                    onUndoRemoval = viewModel.podcastCenter::undoPodcastRemoval
+                    onUndoRemoval = viewModel.podcastCenter::undoPodcastRemoval,
+                    onOpenYearSummary = { showListeningStats = false; showYearSummary = true }.takeIf { yearSummaries.isNotEmpty() }
                 )
             }
             playlistPickerTracks?.let { pickTracks ->
@@ -995,6 +1068,10 @@ class MainActivity : ComponentActivity() {
                         onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
                         onOpenSettings = openSettings,
                         onEnterCarMode = { viewModel.setCarMode(true) },
+                        onPlayMix = { haptics.step(); viewModel.playMix() },
+                        showDeskHint = power.charging && state.isPlaying && !extrasState.deskOnCharger && !extrasState.deskHintHidden,
+                        onOpenDesk = { showDesk = true },
+                        onHideDeskHint = viewModel::hideDeskHint,
                         showBatteryHint = extrasState.batteryHintHiddenOn != android.os.Build.MODEL,
                         onHideBatteryHint = viewModel::hideBatteryHint,
                         onOpenBatteryHelp = {
@@ -1184,7 +1261,8 @@ class MainActivity : ComponentActivity() {
                             // a single shared video has no podcast page to open
                             onOpenPodcast = openCurrentPodcastAction.takeIf { playingEpisode != null },
                             inlineSyncedLyrics = inlineSyncedLyrics,
-                            liveSpectrum = liveSpectrum,
+                            liveSpectrum = { liveSpectrum.value },
+                            onOpenFullLyrics = { showFullLyrics = true },
                             radioLibraryMatch = activeRadioLibraryMatch,
                             onPlayRadioLibraryMatch = viewModel::playOfflineTrackFromRadioMatch,
                             onCycleAbLoop = viewModel::cycleAbLoop,
@@ -1268,6 +1346,10 @@ class MainActivity : ComponentActivity() {
                             onAmoledPureBlackChange = viewModel::setAmoledPureBlack,
                             onGlassEffectsChange = viewModel::setGlassEffects,
                             onHapticsChange = viewModel::setHaptics,
+                            onMusicBackgroundChange = viewModel::setMusicBackground,
+                            onDeskOnChargerChange = viewModel::setDeskOnCharger,
+                            onOpenDesk = { showDesk = true },
+                            onOpenYearSummary = { showYearSummary = true }.takeIf { yearSummaries.isNotEmpty() },
                             onTabOrderChange = viewModel::setTabOrder,
                             onStartupTabChange = viewModel::setStartupTab,
                             onDefaultMusicCategoryChange = viewModel::setDefaultMusicCategory,
@@ -1340,14 +1422,49 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    // Layer 4a: "Podsumowanie roku"
+                    FadeLayer(visible = showYearSummary && yearSummaries.isNotEmpty(), onBack = { showYearSummary = false }) {
+                        pl.radiodrive.app.ui.screens.YearSummaryScreen(
+                            years = yearSummaries,
+                            onClose = { showYearSummary = false },
+                            onError = viewModel::showFeedback
+                        )
+                    }
+
+                    // Layer 4b: the words of the song on the whole screen
+                    FadeLayer(visible = showFullLyrics, onBack = { showFullLyrics = false }) {
+                        pl.radiodrive.app.ui.components.CoverTheme(state) {
+                            pl.radiodrive.app.ui.screens.LyricsFullScreen(
+                                state = state,
+                                lines = inlineSyncedLyrics,
+                                onClose = { showFullLyrics = false },
+                                onSeekTo = viewModel::seekTo,
+                                onTogglePlayPause = togglePlayPause,
+                                onSkipPrevious = skipPrevious,
+                                onSkipNext = skipNext
+                            )
+                        }
+                    }
+
+                    // Layer 4c: "Na biurko"
+                    FadeLayer(visible = showDesk, onBack = closeDesk) {
+                        pl.radiodrive.app.ui.components.CoverTheme(state) {
+                            pl.radiodrive.app.ui.screens.DeskModeScreen(
+                                state = state,
+                                power = power,
+                                alarmTime = pl.radiodrive.app.ui.screens.nextAlarmTime(alarmConfig),
+                                onClose = closeDesk,
+                                onTogglePlayPause = togglePlayPause,
+                                onSkipPrevious = skipPrevious,
+                                onSkipNext = skipNext,
+                                onSeekDelta = seekByDelta,
+                                banner = { if (alarmRinging) pl.radiodrive.app.ui.screens.AlarmRingingCard(viewModel::snoozeAlarm, viewModel::stopAlarm) }
+                            )
+                        }
+                    }
+
                     // Layer 5: Car Mode Cockpit (highest priority overlay)
-                    AnimatedVisibility(
-                        visible = state.isCarMode,
-                        enter = fadeIn(tween(220)),
-                        exit = fadeOut(tween(180))
-                    ) {
-                        val back = rememberBackPreview(enabled = state.isCarMode) { viewModel.setCarMode(false) }
-                        Box(Modifier.fillMaxSize().backPreview(back)) {
+                    FadeLayer(visible = state.isCarMode, onBack = { viewModel.setCarMode(false) }) {
                         pl.radiodrive.app.ui.components.CoverTheme(state) {
                         CarModeScreen(
                             state = state,
@@ -1372,7 +1489,6 @@ class MainActivity : ComponentActivity() {
                             onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
                             onCancelAdSkip = viewModel::cancelAdSkipAndReturn
                         )
-                        }
                         }
                     }
 
@@ -1552,6 +1668,7 @@ class MainActivity : ComponentActivity() {
                         lyricsState = lyricsState,
                         onDismiss = viewModel::closeLyrics,
                         onRetrySearch = viewModel::retryLyricsSearch,
+                        onFullScreen = { viewModel.closeLyrics(); showFullLyrics = true }.takeIf { inlineSyncedLyrics.isNotEmpty() },
                         onSeekToMs = viewModel::seekTo,
                         onCopiedNotice = viewModel::showFeedback
                     )

@@ -2,8 +2,13 @@ package pl.radiodrive.app.data
 
 data class LyricLine(
     val timeMs: Long,
-    val text: String
+    val text: String,
+    /** When each word is sung; empty when the file has only the times of whole lines. */
+    val words: List<LyricWord> = emptyList()
 )
+
+/** A word begins at [timeMs] and at the character [start] of its line. */
+data class LyricWord(val timeMs: Long, val start: Int)
 
 /**
  * Pure Kotlin parser for time-synced LRC files and Radio ICY "Artist - Title" strings.
@@ -11,6 +16,8 @@ data class LyricLine(
 object LrcParser {
 
     private val TIME_TAG_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    /** Times of single words ("enhanced LRC"): <01:02.50> */
+    private val WORD_TAG_REGEX = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
     private val NOISE_BRACKETS_REGEX = Regex(
         """\s*[\(\[](?:official\s+video|official\s+audio|lyrics?|radio\s+edit|remaster(?:ed)?(?:\s+\d{4})?|hd|hq|feat\.?[^)\]]*|ft\.?[^)\]]*)[\)\]]""",
         RegexOption.IGNORE_CASE
@@ -27,25 +34,58 @@ object LrcParser {
             val matches = TIME_TAG_REGEX.findAll(line).toList()
             if (matches.isEmpty()) return@forEach
 
-            val lyricText = TIME_TAG_REGEX.replace(line, "").trim()
+            val (lyricText, words) = splitWords(TIME_TAG_REGEX.replace(line, ""))
             if (lyricText.isEmpty()) return@forEach
 
             for (m in matches) {
-                val min = m.groupValues[1].toLongOrNull() ?: continue
-                val sec = m.groupValues[2].toLongOrNull() ?: continue
-                val fracRaw = m.groupValues[3]
-                val msPart = when (fracRaw.length) {
-                    0 -> 0L
-                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                    else -> fracRaw.take(3).toLongOrNull() ?: 0L
-                }
-                val totalMs = min * 60_000L + sec * 1_000L + msPart
-                result.add(LyricLine(timeMs = totalMs, text = lyricText))
+                // a line repeated at several times has word times for the first one only
+                result.add(LyricLine(timeMs = timeOf(m) ?: continue, text = lyricText, words = if (matches.size == 1) words else emptyList()))
             }
         }
 
         return result.sortedBy { it.timeMs }
+    }
+
+    private fun timeOf(m: MatchResult): Long? {
+        val min = m.groupValues[1].toLongOrNull() ?: return null
+        val sec = m.groupValues[2].toLongOrNull() ?: return null
+        val fracRaw = m.groupValues[3]
+        val msPart = when (fracRaw.length) {
+            0 -> 0L
+            1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+            2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+            else -> fracRaw.take(3).toLongOrNull() ?: 0L
+        }
+        return min * 60_000L + sec * 1_000L + msPart
+    }
+
+    /** The line without the times of words, and where each of them begins. */
+    private fun splitWords(raw: String): Pair<String, List<LyricWord>> {
+        val tags = WORD_TAG_REGEX.findAll(raw).toList()
+        if (tags.isEmpty()) return raw.trim() to emptyList()
+        val text = StringBuilder()
+        val words = mutableListOf<LyricWord>()
+        fun append(part: String) {
+            // tags stand between spaces: do not leave two in a row
+            text.append(if (text.isEmpty() || text.last() == ' ') part.trimStart() else part)
+        }
+        append(raw.substring(0, tags.first().range.first))
+        tags.forEachIndexed { i, tag ->
+            val part = raw.substring(tag.range.last + 1, tags.getOrNull(i + 1)?.range?.first ?: raw.length)
+            // the last tag often marks only the end of the line
+            if (part.isBlank()) { append(part); return@forEachIndexed }
+            if (part.first() == ' ' && text.isNotEmpty() && text.last() != ' ') text.append(' ')
+            timeOf(tag)?.let { words += LyricWord(it, text.length) }
+            append(part.trimStart())
+        }
+        return text.toString().trimEnd() to words
+    }
+
+    /** How many characters of [line] have been sung by [positionMs]: all of them when only the line has a time. */
+    fun sungChars(line: LyricLine, positionMs: Long): Int {
+        if (line.words.isEmpty()) return line.text.length
+        val next = line.words.indexOfFirst { it.timeMs > positionMs }
+        return if (next < 0) line.text.length else line.words[next].start
     }
 
     /**

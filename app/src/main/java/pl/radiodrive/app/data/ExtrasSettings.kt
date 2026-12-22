@@ -150,6 +150,12 @@ data class ExtrasSettings(
     val glassEffects: GlassEffects = GlassEffects.FULL,
     /** Short vibrations of buttons and gestures. */
     val haptics: Boolean = true,
+    /** The background of the player moves with the music. */
+    val musicBackground: Boolean = true,
+    /** "Na biurko" opens on its own on the charger. */
+    val deskOnCharger: Boolean = false,
+    /** The hint about "Na biurko" on the start screen was closed. */
+    val deskHintHidden: Boolean = false,
     /** The phone on which the battery warning was closed (a new phone has to be set up again). */
     val batteryHintHiddenOn: String = ""
 ) {
@@ -222,6 +228,9 @@ data class ExtrasSettings(
         .put("syncRes", lastSyncResult)
         .put("glass", glassEffects.name)
         .put("haptics", haptics)
+        .put("musicBg", musicBackground)
+        .put("desk", deskOnCharger)
+        .put("deskHint", deskHintHidden)
         .put("batHint", batteryHintHiddenOn)
         .toString()
 
@@ -296,6 +305,9 @@ data class ExtrasSettings(
                     lastSyncResult = o.optString("syncRes"),
                     glassEffects = GlassEffects.entries.firstOrNull { it.name == o.optString("glass") } ?: GlassEffects.FULL,
                     haptics = o.optBoolean("haptics", true),
+                    musicBackground = o.optBoolean("musicBg", true),
+                    deskOnCharger = o.optBoolean("desk"),
+                    deskHintHidden = o.optBoolean("deskHint"),
                     batteryHintHiddenOn = o.optString("batHint")
                 )
             }.getOrDefault(ExtrasSettings())

@@ -199,7 +199,9 @@ class LyricsRepository(context: Context) {
                 put("sourceLabel", result.sourceLabel)
                 val syncedArr = JSONArray()
                 result.syncedLines.forEach { line ->
-                    syncedArr.put(JSONObject().put("t", line.timeMs).put("s", line.text))
+                    val item = JSONObject().put("t", line.timeMs).put("s", line.text)
+                    if (line.words.isNotEmpty()) item.put("w", JSONArray(line.words.flatMap { listOf(it.timeMs, it.start.toLong()) }))
+                    syncedArr.put(item)
                 }
                 put("synced", syncedArr)
             }
@@ -213,7 +215,9 @@ class LyricsRepository(context: Context) {
         val lines = buildList {
             for (i in 0 until syncedArr.length()) {
                 val item = syncedArr.optJSONObject(i) ?: continue
-                add(LyricLine(item.optLong("t", 0L), item.optString("s", "")))
+                val w = item.optJSONArray("w")
+                val words = (0 until (w?.length() ?: 0) / 2).map { LyricWord(w!!.optLong(it * 2), w.optInt(it * 2 + 1)) }
+                add(LyricLine(item.optLong("t", 0L), item.optString("s", ""), words))
             }
         }
         LyricsResult(

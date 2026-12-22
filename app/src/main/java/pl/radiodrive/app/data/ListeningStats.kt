@@ -46,6 +46,12 @@ object ListeningStats {
         val totalMs: Long get() = radioMs + musicMs + booksMs + podcastsMs
     }
 
+    /** Years with any listening. */
+    fun years(json: String): List<Int> {
+        val months = runCatching { JSONObject(json).optJSONObject(MONTHS_KEY) }.getOrNull() ?: return emptyList()
+        return months.keys().asSequence().mapNotNull { it.take(4).toIntOrNull() }.distinct().sorted().toList()
+    }
+
     /** Twelve months of [year] (January first); months before tracking started are zero. */
     fun monthlySeries(json: String, year: Int): List<MonthStat> {
         val months = runCatching { JSONObject(json).optJSONObject(MONTHS_KEY) }.getOrNull()
@@ -149,7 +155,23 @@ object ListeningStats {
         bump("a", artist.trim())
         bump("l", if (album.isBlank()) "" else "${album.trim()}\u0001${artist.trim()}")
         bump("t", if (title.isBlank()) "" else "${title.trim()}\u0001${artist.trim()}")
+        if (title.isNotBlank()) {
+            val key = "${title.trim()}\u0001${artist.trim()}"
+            val before = root.optJSONArray(RECENT_KEY)
+            val recent = listOf(key) + (0 until (before?.length() ?: 0)).mapNotNull { before?.optString(it) }.filter { it != key }
+            root.put(RECENT_KEY, org.json.JSONArray(recent.take(MAX_RECENT)))
+        }
         return root.toString()
+    }
+
+    private const val RECENT_KEY = "rec"
+    private const val MAX_RECENT = 80
+
+    /** The songs played last, the latest first (so that a mix does not repeat them). */
+    fun recentTracks(json: String): List<TopEntry> {
+        val arr = runCatching { JSONObject(json).optJSONArray(RECENT_KEY) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).map { arr.optString(it) }
+            .map { TopEntry(it.substringBefore('\u0001'), it.substringAfter('\u0001', ""), 1) }
     }
 
     private const val PODCASTS_KEY = "pod"

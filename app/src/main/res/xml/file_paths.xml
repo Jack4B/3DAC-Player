@@ -3,4 +3,8 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <!-- pictures of "Podsumowanie roku" -->
+    <cache-path
+        name="share"
+        path="share/" />
 </paths>

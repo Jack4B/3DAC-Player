@@ -169,6 +169,49 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { prefs.updateExtras { it.copy(haptics = enabled) } }
     }
 
+    fun setMusicBackground(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(musicBackground = enabled) } }
+    }
+
+    fun setDeskOnCharger(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(deskOnCharger = enabled) } }
+    }
+
+    fun hideDeskHint() {
+        viewModelScope.launch { prefs.updateExtras { it.copy(deskHintHidden = true) } }
+    }
+
+    /** Years with anything to show in "Podsumowanie roku", the latest first. */
+    val yearSummaries: StateFlow<List<pl.radiodrive.app.data.YearStats.Summary>> =
+        combine(prefs.yearStatsFlow, prefs.listeningStatsFlow) { years, daily ->
+            kotlinx.coroutines.withContext(Dispatchers.Default) {
+                pl.radiodrive.app.data.YearStats.years(years, daily).map { pl.radiodrive.app.data.YearStats.summary(years, daily, it) }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * "Miks" from the whole library, or one that begins with [seed]; the song playing now goes on from
+     * where it is.
+     */
+    fun playMix(seed: OfflineTrack? = null, positionMs: Long? = null) {
+        val library = libraryTracks()
+        if (library.isEmpty()) {
+            showFeedback("Najpierw dodaj folder z muzyką.")
+            return
+        }
+        viewModelScope.launch {
+            val tops = prefs.listeningTopsFlow.first()
+            val favorites = uiState.value.settings.favoriteTrackUris.toSet()
+            val tracks = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                pl.radiodrive.app.data.MusicMix.build(library, tops, favorites, seed)
+            }
+            val playingSeed = seed != null && uiState.value.activeSource == PlaybackSource.OFFLINE && uiState.value.currentTrack?.uriString == seed.uriString
+            playOfflineQueue(pl.radiodrive.app.data.MusicMix.TITLE, tracks, 0, positionMs ?: if (playingSeed) playbackPositionMs.value else 0L)
+            val artists = pl.radiodrive.app.data.MusicMix.artistsLabel(tracks)
+            showFeedback("Miks: ${pl.radiodrive.app.util.plural(tracks.size, "utwór", "utwory", "utworów")}" + if (artists.isBlank()) "" else ", m.in. $artists")
+        }
+    }
+
     fun hideBatteryHint() {
         viewModelScope.launch { prefs.updateExtras { it.copy(batteryHintHiddenOn = android.os.Build.MODEL) } }
     }
@@ -550,6 +593,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             result = null,
             error = null
         )
+        val playing = uiState.value.currentTrack?.uriString?.takeIf { canSeek && uiState.value.activeSource == PlaybackSource.OFFLINE }
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
             val res = lyricsRepository.fetchLyrics(
@@ -559,6 +603,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 durationMs = durationMs,
                 localTrackUri = localTrackUri
             )
+            // found by hand for the song playing now: the player and the full screen use it too
+            if (playing != null && playing == lastAutoLyricsTrackUri && !res?.syncedLines.isNullOrEmpty()) {
+                _inlineSyncedLyrics.value = res.syncedLines
+            }
             _lyricsState.value = _lyricsState.value.copy(
                 isLoading = false,
                 result = res,
@@ -623,6 +671,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val track = library.firstOrNull { it.uriString == entry.trackUri }
         if (track == null) {
             showFeedback("Tego utworu nie ma już w bibliotece.")
+            return
+        }
+        // a mix is not kept: a new one, from the song it stopped at
+        if (entry.queueTitle == pl.radiodrive.app.data.MusicMix.TITLE && playlists.value.none { it.name == entry.queueTitle }) {
+            playMix(track, entry.positionMs)
             return
         }
         // The same queue as before: a playlist of that name, else the track's album, else the track alone.
