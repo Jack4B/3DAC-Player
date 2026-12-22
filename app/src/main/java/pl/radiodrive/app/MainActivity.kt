@@ -610,6 +610,7 @@ class MainActivity : ComponentActivity() {
             ) {
             CompositionLocalProvider(
                 LocalPlaybackPositionMs provides playbackPositionState,
+                pl.radiodrive.app.ui.components.LocalGlassEffects provides extrasState.glassEffects,
                 LocalPlaylists provides userPlaylists,
                 LocalSmartPlaylists provides smartPlaylists,
                 LocalPlaylistActions provides playlistActions,
@@ -968,6 +969,12 @@ class MainActivity : ComponentActivity() {
                         onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
                         onOpenSettings = openSettings,
                         onEnterCarMode = { viewModel.setCarMode(true) },
+                        showBatteryHint = extrasState.batteryHintHiddenOn != android.os.Build.MODEL,
+                        onHideBatteryHint = viewModel::hideBatteryHint,
+                        onOpenBatteryHelp = {
+                            openSettings()
+                            settingsInitialSection = pl.radiodrive.app.ui.screens.SettingsSection.CAR_BATTERY
+                        },
                         bookSortOrder = extrasState.audiobookSort,
                         onBookSortOrderChange = viewModel::setAudiobookSort,
                         alarmRinging = alarmRinging,
@@ -1114,6 +1121,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.podcastCenter.loadEpisodeDetails(playingTrack.uriString, playingEpisode.second, playingTrack.durationMs)
                             }
                         }
+                        pl.radiodrive.app.ui.components.CoverTheme(state) {
                         UnifiedPlayerScreen(
                             state = state,
                             podcastInfo = playingEpisode?.let { (sub, ep) ->
@@ -1192,6 +1200,7 @@ class MainActivity : ComponentActivity() {
                             onRadioGoLive = viewModel::radioGoLive,
                             onRadioSaveSong = viewModel::radioSaveSong
                         )
+                        }
                     }
 
                     // Layer 4: Full-Screen Categorized Settings (slides horizontally)
@@ -1238,6 +1247,7 @@ class MainActivity : ComponentActivity() {
                             onThemeModeChange = viewModel::setThemeMode,
                             onColorPaletteChange = viewModel::setColorPalette,
                             onAmoledPureBlackChange = viewModel::setAmoledPureBlack,
+                            onGlassEffectsChange = viewModel::setGlassEffects,
                             onTabOrderChange = viewModel::setTabOrder,
                             onStartupTabChange = viewModel::setStartupTab,
                             onDefaultMusicCategoryChange = viewModel::setDefaultMusicCategory,
@@ -1316,6 +1326,7 @@ class MainActivity : ComponentActivity() {
                         enter = fadeIn(tween(220)),
                         exit = fadeOut(tween(180))
                     ) {
+                        pl.radiodrive.app.ui.components.CoverTheme(state) {
                         CarModeScreen(
                             state = state,
                             feedbackMessage = userFeedback,
@@ -1339,6 +1350,7 @@ class MainActivity : ComponentActivity() {
                             onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
                             onCancelAdSkip = viewModel::cancelAdSkipAndReturn
                         )
+                        }
                     }
 
                     // Layer 6: Flagship 3-Segment Neon Play Intro Animation (non-blocking, tappable to skip)

@@ -132,7 +132,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pl.radiodrive.app.ui.components.appGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.LrcParser
@@ -154,6 +157,8 @@ import java.io.File
 import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.components.ValueSlider
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 private val UnifiedGainOptions = listOf(0 to "0 dB", 3 to "+3 dB", 6 to "+6 dB", 9 to "+9 dB")
 private val UnifiedSleepPresets = listOf(
@@ -307,6 +312,7 @@ fun UnifiedPlayerScreen(
     val hasValidBgArt = state.liveArtworkPath.isNotBlank() && (
         state.liveArtworkPath.startsWith("http") || File(state.liveArtworkPath).exists()
     )
+    val hazeState = remember { HazeState() }
     val dynamicColors = rememberDynamicArtworkColors(
         artworkPathOrUrl = state.liveArtworkPath,
         brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
@@ -384,7 +390,8 @@ fun UnifiedPlayerScreen(
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // YumaPlayer-style living dynamic color mesh gradient extracted from active cover art
+            // What the glass bar of buttons shows through: the moving colours of the cover
+            Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
             DynamicAmbientMeshBackground(
                 colors = dynamicColors,
                 isPlaying = state.isPlaying
@@ -402,8 +409,9 @@ fun UnifiedPlayerScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .blur(40.dp)
-                        .alpha(0.14f)
+                        .alpha(0.18f)
                 )
+            }
             }
 
             Column(
@@ -444,7 +452,7 @@ fun UnifiedPlayerScreen(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(50),
+                        shape = AppShapes.pill,
                         color = if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer
                         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                         border = BorderStroke(
@@ -533,7 +541,7 @@ fun UnifiedPlayerScreen(
                 if (state.sleepTimerRemainingSec != 0) {
                     Surface(
                         onClick = { showSleepSheet = true },
-                        shape = RoundedCornerShape(50),
+                        shape = AppShapes.pill,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
@@ -560,13 +568,13 @@ fun UnifiedPlayerScreen(
                         modifier = stageModifier,
                         contentAlignment = Alignment.Center
                     ) {
-                        val widthFactor = if (isLandscape) 0.92f else 0.78f
-                        val coverSize = minOf(maxWidth * widthFactor, maxHeight * 0.94f, 300.dp).coerceAtLeast(100.dp)
-                        val wideWidth = minOf(maxWidth, maxHeight * 0.94f * 16f / 9f, 520.dp).coerceAtLeast(160.dp)
+                        // as big as fits: the controls below take their height first
+                        val coverSize = minOf(maxWidth, maxHeight, 440.dp).coerceAtLeast(100.dp)
+                        val wideWidth = minOf(maxWidth, maxHeight * 16f / 9f, 600.dp).coerceAtLeast(160.dp)
                         Box(
                             modifier = Modifier
                                 .then(if (isWideArt) Modifier.size(wideWidth, wideWidth * 9f / 16f) else Modifier.size(coverSize))
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(AppShapes.large)
                                 .border(
                                     1.5.dp,
                                     Brush.linearGradient(
@@ -576,7 +584,7 @@ fun UnifiedPlayerScreen(
                                             Color.White.copy(alpha = 0.08f)
                                         )
                                     ),
-                                    RoundedCornerShape(24.dp)
+                                    AppShapes.large
                                 )
                                 .pointerInput(state.activeSource) {
                                     var totalDrag = 0f
@@ -638,7 +646,7 @@ fun UnifiedPlayerScreen(
                                     PlaybackSource.OFFLINE -> Icons.Rounded.Album
                                     PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
                                 },
-                                cornerRadius = 24.dp,
+                                cornerRadius = Corners.large,
                                 brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
                                 isLogoMode = isRadio,
                                 modifier = Modifier.fillMaxSize()
@@ -678,7 +686,7 @@ fun UnifiedPlayerScreen(
                             // Instant Double-Tap visual feedback pill
                             tapFeedbackLabel?.let { lbl ->
                                 Surface(
-                                    shape = RoundedCornerShape(50),
+                                    shape = AppShapes.pill,
                                     color = Color.Black.copy(alpha = 0.72f),
                                     modifier = Modifier.align(Alignment.Center)
                                 ) {
@@ -692,9 +700,10 @@ fun UnifiedPlayerScreen(
                                 }
                             }
 
-                            if (isBook && book != null) {
+                            // on a small screen it would cover the picture
+                            if (isBook && book != null && coverSize >= 180.dp) {
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = AppShapes.small,
                                     color = Color.Black.copy(alpha = 0.72f),
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -774,7 +783,7 @@ fun UnifiedPlayerScreen(
                                 if (fmtLabel.isNotBlank()) {
                                     Surface(
                                         onClick = onOpenEqualizer,
-                                        shape = RoundedCornerShape(50),
+                                        shape = AppShapes.pill,
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                                         modifier = Modifier.weight(1f, fill = false)
                                     ) {
@@ -798,7 +807,7 @@ fun UnifiedPlayerScreen(
                                     val changed = kotlin.math.abs(speed - 1f) > 0.01f
                                     Surface(
                                         onClick = { showEpisodeSpeed = true },
-                                        shape = RoundedCornerShape(50),
+                                        shape = AppShapes.pill,
                                         color = if (changed) MaterialTheme.colorScheme.primaryContainer
                                         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
                                     ) {
@@ -824,7 +833,7 @@ fun UnifiedPlayerScreen(
                                     }
                                     Surface(
                                         onClick = onCycleAbLoop,
-                                        shape = RoundedCornerShape(50),
+                                        shape = AppShapes.pill,
                                         color = if (loopActive) MaterialTheme.colorScheme.primaryContainer
                                         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                                         border = if (loopActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null
@@ -848,7 +857,7 @@ fun UnifiedPlayerScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Surface(
                                 onClick = { onPlayRadioLibraryMatch(radioLibraryMatch.track) },
-                                shape = RoundedCornerShape(50),
+                                shape = AppShapes.pill,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                             ) {
@@ -872,7 +881,7 @@ fun UnifiedPlayerScreen(
                             val nextLine = inlineSyncedLyrics.getOrNull(inlineLyricIdx + 1)?.text.orEmpty()
                             Surface(
                                 onClick = onOpenLyrics,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.58f),
                                 border = BorderStroke(1.dp, dynamicColors.primaryGlow.copy(alpha = 0.3f)),
                                 modifier = Modifier.fillMaxWidth()
@@ -928,7 +937,7 @@ fun UnifiedPlayerScreen(
                                 }
                                 Surface(
                                     onClick = { showEpisodeChapters = true },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.weight(1f)
                                 ) {
@@ -973,7 +982,7 @@ fun UnifiedPlayerScreen(
 
                                 Surface(
                                     onClick = { showChaptersSheet = true },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.weight(1f)
                                 ) {
@@ -1028,7 +1037,7 @@ fun UnifiedPlayerScreen(
                             onClick = {
                                 if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
                             },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = AppShapes.medium,
                             color = if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer
                             else MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
@@ -1158,9 +1167,11 @@ fun UnifiedPlayerScreen(
                     // ==================== 6. UNIFIED CONTEXTUAL BOTTOM ACTION BAR ====================
                     Row(
                         modifier = Modifier
+                            .padding(bottom = 6.dp)
                             .fillMaxWidth()
-                            .padding(bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .appGlass(hazeState, AppShapes.extraLarge)
+                            .padding(horizontal = 6.dp, vertical = if (isLandscape) 2.dp else 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         when {
@@ -1360,12 +1371,12 @@ fun UnifiedPlayerScreen(
                     ) {
                         coverStage(
                             Modifier
-                                .weight(0.38f)
+                                .weight(0.42f)
                                 .fillMaxHeight()
                         )
                         Column(
                             modifier = Modifier
-                                .weight(0.62f)
+                                .weight(0.58f)
                                 .fillMaxHeight()
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.Center,
@@ -1531,7 +1542,7 @@ private fun UnifiedMusicQueueSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(AppShapes.medium)
                             .background(
                                 if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                 else MaterialTheme.colorScheme.surfaceContainerLow
@@ -1580,20 +1591,14 @@ private fun PlayerBottomChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-        border = BorderStroke(
-            1.dp,
-            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else Color.White.copy(alpha = 0.08f)
-        ),
+        shape = AppShapes.large,
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
+                .padding(horizontal = 2.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
@@ -1601,8 +1606,8 @@ private fun PlayerBottomChip(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
             )
             Text(
                 text = label,
@@ -1646,7 +1651,7 @@ private fun UnifiedChaptersSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(AppShapes.medium)
                             .background(
                                 if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                 else MaterialTheme.colorScheme.surfaceContainerLow
@@ -1715,7 +1720,7 @@ private fun UnifiedBookmarksSheet(
                     onValueChange = { noteDraft = it },
                     placeholder = { Text("Notatka do zakładki (opcjonalnie)...") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.weight(1f)
                 )
                 Button(
@@ -1723,7 +1728,7 @@ private fun UnifiedBookmarksSheet(
                         onAddBookmark(noteDraft)
                         noteDraft = ""
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.height(54.dp)
                 ) {
                     Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Dodaj znacznik")
@@ -1746,7 +1751,7 @@ private fun UnifiedBookmarksSheet(
                     items(book.bookmarks, key = { it.id }) { bm ->
                         Surface(
                             onClick = { onJumpBookmark(bm.chapterIndex, bm.positionMs) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1897,7 +1902,7 @@ private fun UnifiedSleepTimerSheet(
                 .forEach { (mins, label) ->
                     Surface(
                         onClick = { onSelectMinutes(mins) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1938,7 +1943,7 @@ private fun RadioTimeshiftRow(
         Surface(
             onClick = onGoLive,
             enabled = !isLive,
-            shape = RoundedCornerShape(14.dp),
+            shape = AppShapes.medium,
             color = if (isLive) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.weight(1f).heightIn(min = 44.dp)
         ) {
@@ -2078,7 +2083,7 @@ private fun EpisodeChaptersSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(AppShapes.medium)
                             .background(
                                 if (i == current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                 else MaterialTheme.colorScheme.surfaceContainerLow

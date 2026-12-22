@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +42,7 @@ import pl.radiodrive.app.data.TranscriptLine
 import pl.radiodrive.app.data.Transcripts
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.ui.theme.AppShapes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,7 +115,7 @@ internal fun TranscriptContent(lines: List<TranscriptLine>?, positionMs: Long, o
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(AppShapes.small)
                         .background(if (i == current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent)
                         .clickable(enabled = line.startMs >= 0L, onClickLabel = "Graj od tego zdania") {
                             onSeek(line.startMs)

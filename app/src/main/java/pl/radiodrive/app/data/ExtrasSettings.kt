@@ -2,6 +2,7 @@ package pl.radiodrive.app.data
 
 import org.json.JSONObject
 import pl.radiodrive.app.model.AudiobookSortOrder
+import pl.radiodrive.app.model.GlassEffects
 
 /** Per-podcast preferences: playback, notifications and which episodes to show. */
 data class PodcastPrefs(
@@ -145,7 +146,10 @@ data class ExtrasSettings(
     val syncUri: String = "",
     val syncAuto: Boolean = true,
     val lastSyncMs: Long = 0L,
-    val lastSyncResult: String = ""
+    val lastSyncResult: String = "",
+    val glassEffects: GlassEffects = GlassEffects.FULL,
+    /** The phone on which the battery warning was closed (a new phone has to be set up again). */
+    val batteryHintHiddenOn: String = ""
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
@@ -214,6 +218,8 @@ data class ExtrasSettings(
         .put("syncAuto", syncAuto)
         .put("syncLast", lastSyncMs)
         .put("syncRes", lastSyncResult)
+        .put("glass", glassEffects.name)
+        .put("batHint", batteryHintHiddenOn)
         .toString()
 
     companion object {
@@ -284,7 +290,9 @@ data class ExtrasSettings(
                     syncUri = o.optString("syncUri"),
                     syncAuto = o.optBoolean("syncAuto", true),
                     lastSyncMs = o.optLong("syncLast"),
-                    lastSyncResult = o.optString("syncRes")
+                    lastSyncResult = o.optString("syncRes"),
+                    glassEffects = GlassEffects.entries.firstOrNull { it.name == o.optString("glass") } ?: GlassEffects.FULL,
+                    batteryHintHiddenOn = o.optString("batHint")
                 )
             }.getOrDefault(ExtrasSettings())
         }

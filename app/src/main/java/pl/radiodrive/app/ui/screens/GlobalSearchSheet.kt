@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
@@ -57,6 +56,7 @@ import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.quietly
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 class GlobalSearchActions(
     val playStation: (RadioStation) -> Unit,
@@ -105,7 +105,7 @@ fun GlobalSearchSheet(
                         IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, contentDescription = "Wyczyść") }
                     }
                 },
-                shape = RoundedCornerShape(18.dp),
+                shape = AppShapes.medium,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
             )
             val trimmed = query.trim()
@@ -175,7 +175,7 @@ private fun Hint(text: String) {
 
 @Composable
 private fun ResultRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {

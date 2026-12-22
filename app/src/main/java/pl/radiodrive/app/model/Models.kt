@@ -81,6 +81,13 @@ enum class AppThemeMode(val labelPl: String) {
     LIGHT("Jasny")
 }
 
+/** How the floating bars look: glass that bends light, a plain blur, or a solid colour. */
+enum class GlassEffects(val labelPl: String) {
+    FULL("Pełne"),
+    LIGHT("Lekkie"),
+    OFF("Wyłączone")
+}
+
 enum class OfflineCategory(val labelPl: String) {
     ALBUMS("Albumy"),
     ARTISTS("Artyści"),

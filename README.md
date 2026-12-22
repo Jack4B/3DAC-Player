@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Kotlin 2.5 · Jetpack Compose (Material 3 Expressive) · Haze GPU Glassmorphism · Media3 1.11 ExoPlayer · 64-bit Float DSP · SQLite WAL
+  Kotlin 2.5 · Jetpack Compose (Material 3 Expressive) · Haze 2 Glass · Coil 3 · Media3 1.11 ExoPlayer · 64-bit Float DSP · SQLite WAL
 </p>
 
 ---
@@ -82,9 +82,10 @@
 - **Intuicyjne gesty:** przesunięcie w dół zwija pełnoekranowy odtwarzacz, mini-player obsługuje gesty w górę / lewo / prawo, a okładka dwuklik (`-10/-15 s`, Play/Pauza, `+10/+30 s`).
 - **Opcjonalny Shizuku Pro Bridge:** 1-klikowa ochrona przed ubijaniem tła na Realme / Xiaomi / OPPO (`deviceidle` + `appops`) oraz podgląd aktywnego kodeka Bluetooth (`LDAC / aptX HD / AAC`) i AudioFlingera.
 - **Neonowa ikona 3-segmentowego Play + animowane intro** (3 neonowe segmenty składające się w znak Play z falą akustyczną) oraz **wbudowany auto-updater GitHub Releases** w menu *Ustawienia → Aktualizacja aplikacji*, a obok **„Zgłoś problem”** — dziennik zdarzeń (błędy odtwarzania, YouTube, kanałów RSS, ostatnia awaria) do skopiowania lub udostępnienia jednym stuknięciem.
+- **Szkło i kolor okładki** — dolne menu z mini-odtwarzaczem oraz przyciski odtwarzacza to pływające, szklane paski. Odtwarzacz, mini-odtwarzacz i Tryb Auta przyjmują kolory okładki, a napisy zawsze mają wystarczający kontrast. *Ustawienia → Wygląd i interfejs → Efekty szkła*: pełne (Android 13+), lekkie (rozmycie, Android 12+) albo wyłączone.
+- **Wyszukiwarka w ustawieniach** — wpisujesz zwykłe słowo („głośność”, „budzik”, „bateria”), także bez polskich znaków, a aplikacja otwiera właściwą opcję i ją zaznacza.
 
 ---
-- **Wyszukiwarka w ustawieniach** — wpisujesz zwykłe słowo („głośność”, „budzik”, „bateria”), także bez polskich znaków, a aplikacja otwiera właściwą opcję i ją zaznacza.
 
 ## Pobieranie (APK)
 

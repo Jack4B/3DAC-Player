@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material3.Button
@@ -22,12 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.ui.BookSplitState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /** The same two buttons as in the alarm's notification. */
 @Composable
 internal fun AlarmRingingCard(onSnooze: () -> Unit, onStop: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth()
@@ -53,7 +53,7 @@ internal fun AlarmRingingCard(onSnooze: () -> Unit, onStop: () -> Unit) {
 @Composable
 internal fun BookSplitCard(state: BookSplitState, onCancel: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
     ) {

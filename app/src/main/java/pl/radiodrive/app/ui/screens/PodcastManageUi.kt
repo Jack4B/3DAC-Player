@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
@@ -61,6 +60,8 @@ import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 /** What the "Zarządzaj podcastami" sheet can do; built in MainActivity. */
 class PodcastManageActions(
@@ -227,7 +228,7 @@ fun PodcastManageSheet(
                 if (removal != null) {
                     UndoBar(removal, actions.undo)
                 } else if (selecting) {
-                    Surface(shape = RoundedCornerShape(18.dp), tonalElevation = 6.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = AppShapes.medium, tonalElevation = 6.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${selected.size}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             TextButton(onClick = {
@@ -289,7 +290,7 @@ fun PodcastManageSheet(
 @Composable
 internal fun UndoBar(removal: PodcastRemoval, onUndo: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.inverseSurface,
         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
         shadowElevation = 6.dp,
@@ -335,7 +336,7 @@ private fun ManageRow(
     }.joinToString(" · ")
     Surface(
         onClick = { if (selecting) onToggle() else actions.open(sub) },
-        shape = RoundedCornerShape(16.dp),
+        shape = AppShapes.medium,
         color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -345,7 +346,7 @@ private fun ManageRow(
                 artworkPathOrUrl = sub.imageUrl,
                 fallbackLabel = sub.title,
                 modifier = Modifier.size(48.dp),
-                cornerRadius = 10.dp
+                cornerRadius = Corners.small
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

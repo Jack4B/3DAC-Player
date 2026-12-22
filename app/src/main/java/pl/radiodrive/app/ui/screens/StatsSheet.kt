@@ -56,6 +56,7 @@ import pl.radiodrive.app.data.PodcastAdvice
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 data class ListeningStatsDetails(
     val days: List<ListeningStats.DayStat> = emptyList(),
@@ -130,7 +131,7 @@ fun StatsSheet(
                 StatTile("Seria", if (details.streakDays == 1) "1 dzień" else "${details.streakDays} dni", Modifier.weight(1f))
             }
 
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Ostatnie 30 dni", style = MaterialTheme.typography.titleMedium)
                     val day = details.days.getOrNull(selected)
@@ -193,7 +194,7 @@ fun StatsSheet(
             TopList("Najczęściej słuchane albumy", details.topAlbums)
             TopList("Najczęściej słuchane utwory", details.topTracks)
 
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Audiobooki", style = MaterialTheme.typography.titleMedium)
                     Text("Ukończone: ${details.completedBooks} · w trakcie: ${details.booksInProgress}", style = MaterialTheme.typography.bodyMedium)
@@ -216,7 +217,7 @@ private val goalOptions = listOf(0, 15, 30, 60, 90, 120)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoalCard(details: ListeningStatsDetails, onSetGoal: (Int) -> Unit, onSetWeeklySummary: (Boolean) -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Cel dzienny", style = MaterialTheme.typography.titleMedium)
             val fraction = details.goalFraction
@@ -272,7 +273,7 @@ private val monthLetters = listOf("S", "L", "M", "K", "M", "C", "L", "S", "W", "
 @Composable
 private fun YearCard(details: ListeningStatsDetails, colors: SeriesColors) {
     if (details.months.none { it.totalMs > 0 }) return
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Rok ${details.year}: ${ListeningStats.fmt(details.yearMs)}", style = MaterialTheme.typography.titleMedium)
             val best = details.months.maxByOrNull { it.totalMs }
@@ -315,7 +316,7 @@ private fun YearCard(details: ListeningStatsDetails, colors: SeriesColors) {
 
 @Composable
 private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -326,7 +327,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun LegendItem(color: Color, label: String, totalMs: Long) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))
+        Box(Modifier.size(10.dp).background(color, AppShapes.bar))
         Spacer(Modifier.width(6.dp))
         Column {
             Text(label, style = MaterialTheme.typography.labelMedium)
@@ -338,7 +339,7 @@ private fun LegendItem(color: Color, label: String, totalMs: Long) {
 @Composable
 private fun TopList(title: String, entries: List<ListeningStats.TopEntry>) {
     if (entries.isEmpty()) return
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             entries.forEachIndexed { i, e ->
@@ -363,7 +364,7 @@ internal fun PodcastStatsCard(details: ListeningStatsDetails, barColor: Color) {
     val weeks = details.podcastWeeks
     if (weeks.none { it.podcastsMs > 0L }) return
     var selected by remember(weeks.size) { mutableIntStateOf(weeks.lastIndex) }
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Podcasty tydzień po tygodniu", style = MaterialTheme.typography.titleMedium)
             weeks.getOrNull(selected)?.let { w ->
@@ -377,7 +378,7 @@ internal fun PodcastStatsCard(details: ListeningStatsDetails, barColor: Color) {
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(if (i == selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent, RoundedCornerShape(6.dp))
+                            .background(if (i == selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent, AppShapes.bar)
                             .clickable { selected = i }
                             .semantics { contentDescription = "Tydzień od ${w.monday.format(dayLabelFormat)}: ${ListeningStats.fmt(w.podcastsMs)}" },
                         verticalArrangement = Arrangement.Bottom,
@@ -411,7 +412,7 @@ internal fun PodcastStatsCard(details: ListeningStatsDetails, barColor: Color) {
 @Composable
 internal fun PodcastHints(hints: List<PodcastAdvice.Hint>, onUnsubscribe: (String) -> Unit) {
     if (hints.isEmpty()) return
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Może warto odpuścić", style = MaterialTheme.typography.titleMedium)
             hints.forEach { h ->
@@ -431,7 +432,7 @@ internal fun PodcastHints(hints: List<PodcastAdvice.Hint>, onUnsubscribe: (Strin
 @Composable
 private fun PodcastTimeList(entries: List<ListeningStats.PodcastTime>) {
     if (entries.isEmpty()) return
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Najdłużej słuchane podcasty", style = MaterialTheme.typography.titleMedium)
             entries.forEachIndexed { i, e ->

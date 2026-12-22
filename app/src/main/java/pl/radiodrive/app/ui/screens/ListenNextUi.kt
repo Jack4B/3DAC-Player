@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
@@ -30,6 +29,8 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 /** "Słuchaj dalej" on the Start tab; not shown while a podcast plays (it is in the player card then). */
 internal fun LazyListScope.listenNextItem(podcasts: PodcastTabModel, state: PlayerUiState) {
@@ -48,7 +49,7 @@ internal fun ListenNextCard(items: List<QueuedEpisode>, progress: Map<String, Lo
     val first = items.first()
     val left = ListenNext.remainingMs(items.take(1), progress)
     val started = (progress[first.audioUrl] ?: 0L) > 0L
-    Surface(onClick = onPlay, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onPlay, shape = AppShapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -58,7 +59,7 @@ internal fun ListenNextCard(items: List<QueuedEpisode>, progress: Map<String, Lo
                 artworkPathOrUrl = first.episode.coverFor(first.subscription),
                 fallbackLabel = first.subscription.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 12.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(64.dp)
             )
             Column(modifier = Modifier.weight(1f)) {

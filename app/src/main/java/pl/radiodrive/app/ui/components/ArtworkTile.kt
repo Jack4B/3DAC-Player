@@ -42,9 +42,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import java.io.File
 import kotlin.math.absoluteValue
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 private val TileGradients = listOf(
     listOf(Color(0xFF0F766E), Color(0xFF134E4A)),
@@ -67,7 +69,7 @@ fun CoverArtworkBox(
     fallbackLabel: String,
     modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.Album,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = Corners.medium,
     brandColorHex: Long? = null,
     isLogoMode: Boolean = false,
     /** Shown when [artworkPathOrUrl] cannot be loaded (e.g. no sharper picture of an old video). */
@@ -115,6 +117,7 @@ fun CoverArtworkBox(
         } else {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // a small cover has room for the icon only
+            val iconSize = if (isLogoMode && maxHeight < 100.dp) 18.dp else (maxHeight * 0.2f).coerceIn(28.dp, 84.dp)
             val withLabel = maxHeight >= 52.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -124,12 +127,12 @@ fun CoverArtworkBox(
                     imageVector = fallbackIcon,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(if (isLogoMode) 18.dp else 28.dp)
+                    modifier = Modifier.size(iconSize)
                 )
                 if (withLabel) Spacer(modifier = Modifier.height(2.dp))
                 if (withLabel) Text(
                     text = fallbackLabel.take(4).trim().uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (iconSize > 48.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.labelMedium,
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
@@ -172,8 +175,8 @@ fun MediaCoverTileCard(
     badgeText: String? = null,
     onLongClick: (() -> Unit)? = null
 ) {
-    val cardRadius = if (compact) 16.dp else 22.dp
-    val artRadius = if (compact) 12.dp else 16.dp
+    val cardRadius = if (compact) Corners.medium else Corners.large
+    val artRadius = if (compact) Corners.small else Corners.medium
     val innerPad = if (compact) 7.dp else 10.dp
 
     Surface(
@@ -207,7 +210,7 @@ fun MediaCoverTileCard(
 
                 if (!badgeText.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(if (compact) 8.dp else 10.dp),
+                        shape = AppShapes.small,
                         color = Color.Black.copy(alpha = 0.68f),
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -285,7 +288,7 @@ fun MediaCoverTileCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .clip(AppShapes.bar),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 )

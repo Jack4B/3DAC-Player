@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -41,11 +40,12 @@ import pl.radiodrive.app.data.SeriesChoice
 import pl.radiodrive.app.data.SeriesPlace
 import pl.radiodrive.app.data.SeriesVolume
 import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /** All volumes of the series on a book's page; the shown one is marked. */
 @Composable
 internal fun BookSeriesCard(series: BookSeries, bookId: String, onOpenBook: (Audiobook) -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(10.dp)) {
             Text(
                 "Cykl „${series.title}” · przeczytane ${series.volumes.count { it.book.isCompleted }} z ${series.volumes.size}",
@@ -59,7 +59,7 @@ internal fun BookSeriesCard(series: BookSeries, bookId: String, onOpenBook: (Aud
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(AppShapes.small)
                         .background(if (shown) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else Color.Transparent)
                         .clickable(enabled = !shown) { onOpenBook(v.book) }
                         .padding(horizontal = 8.dp, vertical = 10.dp),

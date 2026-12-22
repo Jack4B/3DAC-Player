@@ -150,7 +150,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.ui.screens.ListeningStatsDetails()) }
 
     val extras: StateFlow<pl.radiodrive.app.data.ExtrasSettings> = prefs.extrasFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.data.ExtrasSettings())
+        // until they are read: no battery warning that would vanish a moment later
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), pl.radiodrive.app.data.ExtrasSettings(batteryHintHiddenOn = android.os.Build.MODEL))
 
     /** Series of audiobooks: from titles and folders, corrected by hand. */
     val bookSeries: StateFlow<List<pl.radiodrive.app.data.BookSeries>> by lazy {
@@ -160,6 +161,14 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Null [choice]: worked out from the title and folder again. */
+    fun setGlassEffects(choice: pl.radiodrive.app.model.GlassEffects) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(glassEffects = choice) } }
+    }
+
+    fun hideBatteryHint() {
+        viewModelScope.launch { prefs.updateExtras { it.copy(batteryHintHiddenOn = android.os.Build.MODEL) } }
+    }
+
     fun setAudiobookSort(order: pl.radiodrive.app.model.AudiobookSortOrder) {
         viewModelScope.launch { prefs.updateExtras { it.copy(audiobookSort = order) } }
     }

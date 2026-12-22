@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -82,7 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import pl.radiodrive.app.data.AudiobookLibraryOrganizer
 import pl.radiodrive.app.data.BookRichInfo
 import pl.radiodrive.app.data.BookSeries
@@ -94,6 +93,8 @@ import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import java.util.Locale
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 /**
  * Full-screen Audioteka / Audible-inspired Audiobook Detail View.
@@ -223,7 +224,7 @@ fun AudiobookDetailScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
                             onClick = onOpenFullPlayer,
-                            shape = RoundedCornerShape(50),
+                            shape = AppShapes.pill,
                             color = if (isDark) Color.White.copy(alpha = 0.10f)
                             else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.16f else 0.6f))
@@ -265,7 +266,7 @@ fun AudiobookDetailScreen(
                     Box(
                         modifier = Modifier
                             .size(coverDp)
-                            .clip(RoundedCornerShape(if (isLandscape) 20.dp else 26.dp))
+                            .clip((if (isLandscape) AppShapes.large else AppShapes.extraLarge))
                             .border(
                                 1.5.dp,
                                 Brush.linearGradient(
@@ -275,7 +276,7 @@ fun AudiobookDetailScreen(
                                         Color.White.copy(alpha = 0.08f)
                                     )
                                 ),
-                                RoundedCornerShape(if (isLandscape) 20.dp else 26.dp)
+                                (if (isLandscape) AppShapes.large else AppShapes.extraLarge)
                             )
                             .clickable(onClick = onOpenBookOptions)
                     ) {
@@ -283,7 +284,7 @@ fun AudiobookDetailScreen(
                             artworkPathOrUrl = book.artworkPath,
                             fallbackLabel = book.title,
                             fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                            cornerRadius = if (isLandscape) 20.dp else 26.dp,
+                            cornerRadius = if (isLandscape) Corners.large else Corners.extraLarge,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -337,7 +338,7 @@ fun AudiobookDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
+                                    .clip(AppShapes.bar),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
@@ -373,7 +374,7 @@ fun AudiobookDetailScreen(
                     ) {
                         Button(
                             onClick = onPlayOrResume,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.medium,
                             contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -400,7 +401,7 @@ fun AudiobookDetailScreen(
 
                         FilledTonalButton(
                             onClick = onOpenBookOptions,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.medium,
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.height(if (isLandscape) 44.dp else 52.dp)
                         ) {
@@ -412,7 +413,7 @@ fun AudiobookDetailScreen(
 
             val bookDescriptionCard: @Composable () -> Unit = {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.large,
                     color = if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
                     else MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(
@@ -531,7 +532,7 @@ fun AudiobookDetailScreen(
                     items(book.bookmarks, key = { "bm_${it.id}" }) { bm ->
                         Surface(
                             onClick = { onPlayChapter(bm.chapterIndex, bm.positionMs) },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -614,7 +615,7 @@ fun AudiobookDetailScreen(
                             val startPos = if (isActiveChapter) book.currentPositionMs else 0L
                             onPlayChapter(idx, startPos)
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         color = if (isActiveChapter) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                         else MaterialTheme.colorScheme.surfaceContainer,
                         border = if (isActiveChapter) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
@@ -737,7 +738,7 @@ fun AudiobookDetailScreen(
 private fun BookMetaPill(text: String, highlight: Boolean = false) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = AppShapes.pill,
         color = if (highlight) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
         else if (isDark) Color.White.copy(alpha = 0.08f)
         else MaterialTheme.colorScheme.surfaceContainerHigh,

@@ -74,12 +74,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import java.util.Locale
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 /**
  * Smooth 4-bar animated audio visualizer that dances organically during playback
@@ -131,7 +133,7 @@ fun AnimatedAudioBars(
                 modifier = Modifier
                     .width(barWidth)
                     .height((maxHeight * level).coerceAtLeast(3.dp))
-                    .clip(RoundedCornerShape(50))
+                    .clip(AppShapes.pill)
                     .background(color)
             )
         }
@@ -164,7 +166,7 @@ fun GlassActionPill(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = AppShapes.medium,
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
@@ -283,7 +285,7 @@ fun UniversalHeroPlayerCard(
     }
 
     val formatText = state.audioFormat.toCompactBadgeString()
-    val cardShape = RoundedCornerShape(28.dp)
+    val cardShape = AppShapes.extraLarge
     val baseGlassColor = when {
         isAdBusy -> MaterialTheme.colorScheme.tertiaryContainer
         isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f)
@@ -346,7 +348,7 @@ fun UniversalHeroPlayerCard(
             ) {
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     Surface(
-                        shape = RoundedCornerShape(50),
+                        shape = AppShapes.pill,
                         color = when {
                             isAdBusy -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
                             state.isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
@@ -398,7 +400,7 @@ fun UniversalHeroPlayerCard(
                     if (formatText.isNotBlank() || state.settings.eqEnabled) {
                         Surface(
                             onClick = onOpenEqualizer,
-                            shape = RoundedCornerShape(50),
+                            shape = AppShapes.pill,
                             color = if (state.settings.eqEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                             else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
@@ -455,11 +457,11 @@ fun UniversalHeroPlayerCard(
                     Box(
                         modifier = Modifier
                             .size(76.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(AppShapes.large)
                             .border(
                                 1.dp,
                                 Color.White.copy(alpha = if (isDark) 0.22f else 0.7f),
-                                RoundedCornerShape(20.dp)
+                                AppShapes.large
                             )
                     ) {
                         CoverArtworkBox(
@@ -474,7 +476,7 @@ fun UniversalHeroPlayerCard(
                                 PlaybackSource.OFFLINE -> Icons.Rounded.Album
                                 PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
                             },
-                            cornerRadius = 20.dp,
+                            cornerRadius = Corners.large,
                             brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
                             isLogoMode = isRadio,
                             modifier = Modifier.fillMaxSize()
@@ -511,7 +513,7 @@ fun UniversalHeroPlayerCard(
                 if (state.adGuard.isSkippingAd) {
                     Button(
                         onClick = onCancelAdSkip,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.tertiary,
                             contentColor = MaterialTheme.colorScheme.onTertiary
@@ -528,7 +530,7 @@ fun UniversalHeroPlayerCard(
                 } else {
                     Surface(
                         onClick = onTriggerManualAdSkip,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth()
@@ -586,7 +588,7 @@ fun UniversalHeroPlayerCard(
             ) {
                 Surface(
                     onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.medium,
                     color = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
                     modifier = Modifier.size(50.dp)
@@ -635,7 +637,7 @@ fun UniversalHeroPlayerCard(
 
                 Surface(
                     onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.medium,
                     color = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
                     modifier = Modifier.size(50.dp)

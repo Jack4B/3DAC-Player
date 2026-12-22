@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
@@ -79,11 +78,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
+import pl.radiodrive.app.ui.theme.NightColors
 import kotlinx.coroutines.delay
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.model.Audiobook
@@ -100,6 +101,8 @@ import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 @Composable
 fun CarModeScreen(
@@ -165,12 +168,12 @@ fun CarModeScreen(
     )
 
     // Night Dimmer uses aviation-style pure AMOLED black + warm amber-red zero-glare palette
-    val bgColor = if (nightDimmer) Color(0xFF000000) else MaterialTheme.colorScheme.background
-    val cardColor = if (nightDimmer) Color(0xFF0E0907) else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
-    val accentColor = if (nightDimmer) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-    val onAccentColor = if (nightDimmer) Color(0xFF1A0D00) else MaterialTheme.colorScheme.onPrimary
-    val mainTextColor = if (nightDimmer) Color(0xFFFDE68A) else MaterialTheme.colorScheme.onSurface
-    val subTextColor = if (nightDimmer) Color(0xFFB45309) else MaterialTheme.colorScheme.onSurfaceVariant
+    val bgColor = if (nightDimmer) NightColors.background else MaterialTheme.colorScheme.background
+    val cardColor = if (nightDimmer) NightColors.card else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
+    val accentColor = if (nightDimmer) NightColors.accent else MaterialTheme.colorScheme.primary
+    val onAccentColor = if (nightDimmer) NightColors.onAccent else MaterialTheme.colorScheme.onPrimary
+    val mainTextColor = if (nightDimmer) NightColors.text else MaterialTheme.colorScheme.onSurface
+    val subTextColor = if (nightDimmer) NightColors.textDim else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         color = bgColor,
@@ -224,10 +227,10 @@ fun CarModeScreen(
                 ) {
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             color = when {
                                 isAdBusy -> MaterialTheme.colorScheme.tertiaryContainer
-                                nightDimmer -> Color(0xFF1C1207)
+                                nightDimmer -> NightColors.button
                                 else -> MaterialTheme.colorScheme.primaryContainer
                             },
                             border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)) else null,
@@ -290,7 +293,7 @@ fun CarModeScreen(
                         Surface(
                             onClick = { showTilesEditor = true },
                             shape = CircleShape,
-                            color = if (nightDimmer) Color(0xFF1C1207) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = if (nightDimmer) NightColors.button else MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)) else null,
                             modifier = Modifier.size(44.dp)
                         ) {
@@ -306,8 +309,8 @@ fun CarModeScreen(
                         // Exit Car Mode
                         Surface(
                             onClick = onExitCarMode,
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (nightDimmer) Color(0xFF1C1207) else MaterialTheme.colorScheme.secondaryContainer,
+                            shape = AppShapes.medium,
+                            color = if (nightDimmer) NightColors.button else MaterialTheme.colorScheme.secondaryContainer,
                             border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)) else null,
                             modifier = Modifier.height(44.dp)
                         ) {
@@ -325,7 +328,7 @@ fun CarModeScreen(
 
                 AnimatedVisibility(visible = !bannerText.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.medium,
                         color = accentColor,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     ) {
@@ -360,7 +363,7 @@ fun CarModeScreen(
                 // ==================== 2. GLANCEABLE NOW PLAYING STAGE ====================
                 val nowPlayingCard: @Composable (Modifier) -> Unit = { cardModifier ->
                     Surface(
-                        shape = RoundedCornerShape(if (isLandscape) 24.dp else 30.dp),
+                        shape = (if (isLandscape) AppShapes.large else AppShapes.extraLarge),
                         color = cardColor,
                         border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)) else null,
                         modifier = cardModifier
@@ -389,7 +392,7 @@ fun CarModeScreen(
                             }
 
                             if (isLandscape) {
-                                val artSize = minOf(maxHeight * 0.86f, 108.dp).coerceAtLeast(60.dp)
+                                val artSize = minOf(maxHeight, maxWidth * 0.42f, 220.dp).coerceAtLeast(60.dp)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +411,7 @@ fun CarModeScreen(
                                                 PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
                                                 PlaybackSource.OFFLINE -> Icons.Rounded.Album
                                             },
-                                            cornerRadius = 18.dp,
+                                            cornerRadius = Corners.medium,
                                             brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
                                             isLogoMode = isRadio,
                                             modifier = Modifier.size(artSize)
@@ -446,7 +449,9 @@ fun CarModeScreen(
                                     }
                                 }
                             } else {
-                                val artSize = minOf(maxHeight * 0.42f, maxWidth * 0.46f, 132.dp).coerceAtLeast(64.dp)
+                                // the cover takes what the five lines of text leave
+                                val textHeight = 150.dp * LocalDensity.current.fontScale
+                                val artSize = minOf(maxHeight - textHeight, maxWidth, 360.dp).coerceAtLeast(64.dp)
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.Center,
@@ -465,7 +470,7 @@ fun CarModeScreen(
                                                 PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
                                                 PlaybackSource.OFFLINE -> Icons.Rounded.Album
                                             },
-                                            cornerRadius = 22.dp,
+                                            cornerRadius = Corners.large,
                                             brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
                                             isLogoMode = isRadio,
                                             modifier = Modifier.size(artSize)
@@ -517,9 +522,9 @@ fun CarModeScreen(
                         ) {
                             FilledTonalButton(
                                 onClick = { if (seeks) onSeekDelta(-15_000L) else onSkipPrevious() },
-                                shape = RoundedCornerShape(22.dp),
+                                shape = AppShapes.large,
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    containerColor = if (nightDimmer) NightColors.button else MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = mainTextColor
                                 ),
                                 modifier = Modifier.weight(1f).height(mainTransportHeight)
@@ -531,7 +536,7 @@ fun CarModeScreen(
 
                             Button(
                                 onClick = onTogglePlayPause,
-                                shape = RoundedCornerShape(24.dp),
+                                shape = AppShapes.large,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = accentColor,
                                     contentColor = onAccentColor
@@ -555,9 +560,9 @@ fun CarModeScreen(
 
                             FilledTonalButton(
                                 onClick = { if (seeks) onSeekDelta(30_000L) else onSkipNext() },
-                                shape = RoundedCornerShape(22.dp),
+                                shape = AppShapes.large,
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    containerColor = if (nightDimmer) NightColors.button else MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = mainTextColor
                                 ),
                                 modifier = Modifier.weight(1f).height(mainTransportHeight)
@@ -573,9 +578,9 @@ fun CarModeScreen(
                         if (isBook) {
                             Button(
                                 onClick = onQuickBookmark,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = AppShapes.large,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    containerColor = if (nightDimmer) NightColors.button else MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = mainTextColor
                                 ),
                                 modifier = Modifier.fillMaxWidth().height(secondaryActionHeight)
@@ -588,15 +593,15 @@ fun CarModeScreen(
                             // The big buttons move within the episode; changing it is a separate, smaller pair.
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val tonal = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (nightDimmer) Color(0xFF1A1108) else MaterialTheme.colorScheme.secondaryContainer,
+                                    containerColor = if (nightDimmer) NightColors.button else MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = mainTextColor
                                 )
-                                FilledTonalButton(onSkipPrevious, Modifier.weight(0.6f).height(secondaryActionHeight), shape = RoundedCornerShape(20.dp), colors = tonal) {
+                                FilledTonalButton(onSkipPrevious, Modifier.weight(0.6f).height(secondaryActionHeight), shape = AppShapes.large, colors = tonal) {
                                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni odcinek", modifier = Modifier.size(24.dp))
                                 }
                                 FilledTonalButton(
                                     onClick = onQuickBookmark,
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = AppShapes.large,
                                     contentPadding = PaddingValues(horizontal = 10.dp),
                                     colors = tonal,
                                     modifier = Modifier.weight(1.4f).height(secondaryActionHeight)
@@ -605,7 +610,7 @@ fun CarModeScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("ZAKŁADKA", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                                 }
-                                FilledTonalButton(onSkipNext, Modifier.weight(0.6f).height(secondaryActionHeight), shape = RoundedCornerShape(20.dp), colors = tonal) {
+                                FilledTonalButton(onSkipNext, Modifier.weight(0.6f).height(secondaryActionHeight), shape = AppShapes.large, colors = tonal) {
                                     Icon(Icons.Rounded.SkipNext, contentDescription = "Następny odcinek", modifier = Modifier.size(24.dp))
                                 }
                             }
@@ -618,12 +623,12 @@ fun CarModeScreen(
                                     onClick = {
                                         if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
                                     },
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = AppShapes.large,
                                     contentPadding = PaddingValues(horizontal = 10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = when {
                                             isAdBusy -> MaterialTheme.colorScheme.tertiary
-                                            nightDimmer -> Color(0xFF1A1108)
+                                            nightDimmer -> NightColors.button
                                             else -> MaterialTheme.colorScheme.secondaryContainer
                                         },
                                         contentColor = if (isAdBusy) MaterialTheme.colorScheme.onTertiary else mainTextColor
@@ -648,10 +653,10 @@ fun CarModeScreen(
                                 if (isRadio) {
                                     FilledTonalButton(
                                         onClick = onSaveRadioTrackRadar,
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = AppShapes.large,
                                         contentPadding = PaddingValues(horizontal = 10.dp),
                                         colors = ButtonDefaults.filledTonalButtonColors(
-                                            containerColor = if (nightDimmer) Color(0xFF241608) else MaterialTheme.colorScheme.primaryContainer,
+                                            containerColor = if (nightDimmer) NightColors.buttonActive else MaterialTheme.colorScheme.primaryContainer,
                                             contentColor = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer
                                         ),
                                         modifier = Modifier.weight(0.95f).height(secondaryActionHeight)
@@ -721,8 +726,8 @@ fun CarModeScreen(
                             item(key = "car_grid_edit") {
                                 Surface(
                                     onClick = { showTilesEditor = true },
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = if (nightDimmer) Color(0xFF140D06) else MaterialTheme.colorScheme.surfaceContainer,
+                                    shape = AppShapes.medium,
+                                    color = if (nightDimmer) NightColors.tile else MaterialTheme.colorScheme.surfaceContainer,
                                     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -772,8 +777,8 @@ fun CarModeScreen(
                         item(key = "car_edit_shortcut") {
                             Surface(
                                 onClick = { showTilesEditor = true },
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (nightDimmer) Color(0xFF140D06) else MaterialTheme.colorScheme.surfaceContainer,
+                                shape = AppShapes.medium,
+                                color = if (nightDimmer) NightColors.tile else MaterialTheme.colorScheme.surfaceContainer,
                                 border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
                                 modifier = Modifier.height(58.dp)
                             ) {
@@ -857,10 +862,10 @@ private fun CarCustomTileChip(
     }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = when {
             active -> accentColor
-            nightDimmer -> Color(0xFF1A1108)
+            nightDimmer -> NightColors.button
             else -> MaterialTheme.colorScheme.surfaceContainerHigh
         },
         border = if (!active && nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)) else null,
@@ -948,7 +953,7 @@ private fun CarTilesEditorSheet(
                 ) {
                     itemsIndexed(draftTiles, key = { idx, t -> "draft_${t.type.id}_${t.targetId}_$idx" }) { idx, tile ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1028,7 +1033,7 @@ private fun CarTilesEditorSheet(
                         onClick = {
                             if (!alreadyAdded) draftTiles = draftTiles + cand
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.medium,
                         color = if (alreadyAdded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                         else MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
@@ -1055,13 +1060,13 @@ private fun CarTilesEditorSheet(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.weight(1f)
                 ) { Text("Anuluj") }
 
                 Button(
                     onClick = { onSave(draftTiles) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.weight(1.3f)
                 ) { Text("Zapisz kafle") }
             }

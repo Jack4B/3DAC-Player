@@ -1,7 +1,7 @@
 package pl.radiodrive.app.ui.components
 
+import android.content.Context
 import android.graphics.BitmapFactory
-import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -25,12 +25,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 data class DynamicArtworkColors(
     val primaryGlow: Color,
@@ -53,10 +54,39 @@ private object PaletteMemoryCache {
     }
 }
 
+/** The colours of a cover; null until they are known and for a picture that cannot be read. */
+@Composable
+fun rememberExtractedColors(artworkPathOrUrl: String): DynamicArtworkColors? {
+    val context = LocalContext.current
+    var colors by remember(artworkPathOrUrl) { mutableStateOf(PaletteMemoryCache.get(artworkPathOrUrl)) }
+    LaunchedEffect(artworkPathOrUrl) {
+        if (colors != null || artworkPathOrUrl.isBlank()) return@LaunchedEffect
+        val extracted = withContext(Dispatchers.IO) { runCatching { extractColors(context, artworkPathOrUrl) }.getOrNull() } ?: return@LaunchedEffect
+        PaletteMemoryCache.put(artworkPathOrUrl, extracted)
+        colors = extracted
+    }
+    return colors
+}
+
+private suspend fun extractColors(context: Context, artworkPathOrUrl: String): DynamicArtworkColors? {
+    val bmp = if (artworkPathOrUrl.startsWith("http")) {
+        // the app's own loader: the cover on the screen is already in its cache
+        val request = ImageRequest.Builder(context).data(artworkPathOrUrl).size(128).allowHardware(false).build()
+        (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
+    } else {
+        BitmapFactory.decodeFile(artworkPathOrUrl, BitmapFactory.Options().apply { inSampleSize = 4 })
+    } ?: return null
+
+    val palette = Palette.from(bmp).maximumColorCount(12).generate()
+    val primary = palette.vibrantSwatch?.rgb ?: palette.lightVibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb ?: return null
+    val secondary = palette.mutedSwatch?.rgb ?: palette.darkVibrantSwatch?.rgb ?: palette.lightMutedSwatch?.rgb ?: primary
+    val deep = palette.darkVibrantSwatch?.rgb ?: palette.darkMutedSwatch?.rgb ?: primary
+    return DynamicArtworkColors(Color(primary), Color(secondary), Color(deep))
+}
+
 /**
- * Extracts vibrant & dominant palette colors asynchronously from the active cover artwork
- * or station logo (YumaPlayer / Apple Music style), with LRU memory caching and silky
- * 650ms animated color transitions between tracks/stations/books.
+ * [rememberExtractedColors] for backgrounds: the station's colour or [defaultPrimary] until the
+ * cover is read, and a slow change from one cover to the next.
  */
 @Composable
 fun rememberDynamicArtworkColors(
@@ -64,85 +94,14 @@ fun rememberDynamicArtworkColors(
     brandColorHex: Long? = null,
     defaultPrimary: Color = MaterialTheme.colorScheme.primary
 ): DynamicArtworkColors {
-    val context = LocalContext.current
-    val fallback = remember(brandColorHex, defaultPrimary) {
+    val target = rememberExtractedColors(artworkPathOrUrl) ?: remember(brandColorHex, defaultPrimary) {
         val base = brandColorHex?.let { Color(it) } ?: defaultPrimary
-        DynamicArtworkColors(
-            primaryGlow = base,
-            secondaryGlow = base.copy(alpha = 0.7f),
-            deepTint = base
-        )
+        DynamicArtworkColors(primaryGlow = base, secondaryGlow = base.copy(alpha = 0.7f), deepTint = base)
     }
-
-    var targetColors by remember(artworkPathOrUrl, brandColorHex) {
-        mutableStateOf(PaletteMemoryCache.get(artworkPathOrUrl) ?: fallback)
-    }
-
-    LaunchedEffect(artworkPathOrUrl, brandColorHex) {
-        if (artworkPathOrUrl.isBlank()) {
-            targetColors = fallback
-            return@LaunchedEffect
-        }
-        PaletteMemoryCache.get(artworkPathOrUrl)?.let {
-            targetColors = it
-            return@LaunchedEffect
-        }
-
-        val extracted = withContext(Dispatchers.IO) {
-            runCatching {
-                val bmp = if (artworkPathOrUrl.startsWith("http")) {
-                    val loader = ImageLoader(context)
-                    val req = ImageRequest.Builder(context)
-                        .data(artworkPathOrUrl)
-                        .size(128)
-                        .allowHardware(false)
-                        .build()
-                    val result = loader.execute(req)
-                    ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-                } else {
-                    val file = File(artworkPathOrUrl)
-                    if (!file.exists()) null
-                    else {
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                        BitmapFactory.decodeFile(file.absolutePath, opts)
-                    }
-                } ?: return@runCatching null
-
-                val palette = Palette.from(bmp).maximumColorCount(12).generate()
-                val primaryInt = palette.vibrantSwatch?.rgb
-                    ?: palette.lightVibrantSwatch?.rgb
-                    ?: palette.dominantSwatch?.rgb
-                val secondaryInt = palette.mutedSwatch?.rgb
-                    ?: palette.darkVibrantSwatch?.rgb
-                    ?: palette.lightMutedSwatch?.rgb
-                    ?: primaryInt
-                val deepInt = palette.darkVibrantSwatch?.rgb
-                    ?: palette.darkMutedSwatch?.rgb
-                    ?: primaryInt
-
-                if (primaryInt != null) {
-                    DynamicArtworkColors(
-                        primaryGlow = Color(primaryInt),
-                        secondaryGlow = Color(secondaryInt ?: primaryInt),
-                        deepTint = Color(deepInt ?: primaryInt)
-                    )
-                } else null
-            }.getOrNull()
-        }
-
-        if (extracted != null) {
-            PaletteMemoryCache.put(artworkPathOrUrl, extracted)
-            targetColors = extracted
-        } else {
-            targetColors = fallback
-        }
-    }
-
-    val animPrimary by animateColorAsState(targetColors.primaryGlow, tween(650), label = "pal_primary")
-    val animSecondary by animateColorAsState(targetColors.secondaryGlow, tween(650), label = "pal_secondary")
-    val animDeep by animateColorAsState(targetColors.deepTint, tween(650), label = "pal_deep")
-
-    return DynamicArtworkColors(animPrimary, animSecondary, animDeep)
+    val primary by animateColorAsState(target.primaryGlow, tween(650), label = "pal_primary")
+    val secondary by animateColorAsState(target.secondaryGlow, tween(650), label = "pal_secondary")
+    val deep by animateColorAsState(target.deepTint, tween(650), label = "pal_deep")
+    return DynamicArtworkColors(primary, secondary, deep)
 }
 
 /**

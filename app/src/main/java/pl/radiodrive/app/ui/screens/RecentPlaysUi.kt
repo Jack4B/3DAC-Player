@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -46,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.RecentKind
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 internal fun recentKindLabel(kind: RecentKind): String = when (kind) {
     RecentKind.RADIO -> "Radio"
@@ -93,11 +94,11 @@ private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> 
     }
     Box {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = AppShapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .width(140.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(AppShapes.medium)
                 .combinedClickable(onClick = onResume, onLongClick = { menu = true })
                 .semantics { contentDescription = "${recentKindLabel(entry.kind)}: ${entry.title}. Wznów" }
         ) {
@@ -108,7 +109,7 @@ private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> 
                         fallbackLabel = entry.title,
                         fallbackIcon = kindIcon,
                         modifier = Modifier.size(124.dp),
-                        cornerRadius = 12.dp
+                        cornerRadius = Corners.small
                     )
                     // what kind of thing it is, at a glance
                     Surface(

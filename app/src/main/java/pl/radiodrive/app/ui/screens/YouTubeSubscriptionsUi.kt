@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -47,6 +46,8 @@ import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.data.YouTubeSubsImportState
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 /**
  * "Subskrypcje YouTube": the channels from a Google Takeout `subscriptions.csv`, to pick which
@@ -150,7 +151,7 @@ fun YouTubeSubscriptionsSheet(
             }
             if (state.rows.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = AppShapes.medium,
                     tonalElevation = 6.dp,
                     shadowElevation = 6.dp,
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).fillMaxWidth()
@@ -205,7 +206,7 @@ private fun PickSource(
 @Composable
 private fun PickCsv(error: String, onPickCsv: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Text(
@@ -228,7 +229,7 @@ private fun PickCsv(error: String, onPickCsv: () -> Unit) {
 
 @Composable
 private fun RssCheckCard(state: YouTubeSubsImportState, onCheckRss: () -> Unit) {
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 "Część twórców ma też zwykły podcast audio (RSS): pełna jakość silnika 3DAC, bez reklam YouTube, z pobieraniem na później.",
@@ -264,7 +265,7 @@ private fun ChannelRow(
 ) {
     Surface(
         onClick = { if (!already) onToggle() },
-        shape = RoundedCornerShape(14.dp),
+        shape = AppShapes.medium,
         color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -272,7 +273,7 @@ private fun ChannelRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = checked || already, enabled = !already, onCheckedChange = { onToggle() })
                 if (imageUrl.isNotBlank()) {
-                    CoverArtworkBox(artworkPathOrUrl = imageUrl, fallbackLabel = title, modifier = Modifier.size(36.dp), cornerRadius = 18.dp)
+                    CoverArtworkBox(artworkPathOrUrl = imageUrl, fallbackLabel = title, modifier = Modifier.size(36.dp), cornerRadius = Corners.medium)
                     Spacer(Modifier.size(10.dp))
                 }
                 Column(Modifier.weight(1f)) {

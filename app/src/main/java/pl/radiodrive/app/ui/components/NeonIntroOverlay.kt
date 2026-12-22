@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import pl.radiodrive.app.ui.theme.AppShapes
 
 private val NeonCyan = Color(0xFF00F0FF)
 private val NeonMagenta = Color(0xFFD946EF)
@@ -280,21 +280,21 @@ fun NeonIntroOverlay(
                         modifier = Modifier
                             .width(34.dp)
                             .height(3.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(AppShapes.pill)
                             .background(NeonCyan)
                     )
                     Box(
                         modifier = Modifier
                             .width(34.dp)
                             .height(3.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(AppShapes.pill)
                             .background(NeonMagenta)
                     )
                     Box(
                         modifier = Modifier
                             .width(34.dp)
                             .height(3.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(AppShapes.pill)
                             .background(NeonAmber)
                     )
                 }

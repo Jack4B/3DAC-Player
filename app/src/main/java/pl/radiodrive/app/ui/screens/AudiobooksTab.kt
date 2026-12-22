@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -72,6 +71,8 @@ import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 private val SpeedOptions = listOf(0.8f, 1.0f, 1.15f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f)
 private val SleepOptions = listOf(0 to "Wył", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m")
@@ -123,7 +124,7 @@ fun AudiobookOptionsSheet(
                     artworkPathOrUrl = book.artworkPath,
                     fallbackLabel = book.title,
                     fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                    cornerRadius = 14.dp,
+                    cornerRadius = Corners.medium,
                     modifier = Modifier.size(56.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -297,7 +298,7 @@ private fun BookMenuActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(AppShapes.medium)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -371,7 +372,7 @@ fun AudiobookDetailSheet(
                     artworkPathOrUrl = book.artworkPath,
                     fallbackLabel = book.title,
                     fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                    cornerRadius = 18.dp,
+                    cornerRadius = Corners.medium,
                     modifier = Modifier
                         .size(86.dp)
                         .clickable(onClick = onOpenBookOptions)
@@ -402,7 +403,7 @@ fun AudiobookDetailSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(5.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(AppShapes.bar)
                     )
                 }
                 IconButton(onClick = onOpenBookOptions) {
@@ -420,7 +421,7 @@ fun AudiobookDetailSheet(
                         if (isThisBookPlaying) onSeekDelta(-15_000L)
                         else onPlayBook(book.currentChapterIndex, (book.currentPositionMs - 15_000L).coerceAtLeast(0L), false)
                     },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.weight(1f).height(50.dp)
                 ) {
                     Icon(Icons.Rounded.Replay10, contentDescription = null)
@@ -433,7 +434,7 @@ fun AudiobookDetailSheet(
                         if (isThisBookPlaying) onTogglePlayPause()
                         else onPlayBook(book.currentChapterIndex, book.currentPositionMs, true)
                     },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.weight(1.5f).height(50.dp)
                 ) {
                     Icon(
@@ -453,7 +454,7 @@ fun AudiobookDetailSheet(
                         if (isThisBookPlaying) onSeekDelta(30_000L)
                         else onPlayBook(book.currentChapterIndex, book.currentPositionMs + 30_000L, false)
                     },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.weight(1f).height(50.dp)
                 ) {
                     Text("+30s")
@@ -493,7 +494,7 @@ fun AudiobookDetailSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(AppShapes.medium)
                                     .background(
                                         if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                                         else MaterialTheme.colorScheme.surfaceContainerLow
@@ -541,7 +542,7 @@ fun AudiobookDetailSheet(
                             onValueChange = { bookmarkNote = it },
                             placeholder = { Text("Notatka do znacznika (opcjonalnie)...") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             modifier = Modifier.weight(1f)
                         )
                         Button(
@@ -552,7 +553,7 @@ fun AudiobookDetailSheet(
                                 onAddBookmark(bookmarkNote)
                                 bookmarkNote = ""
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             modifier = Modifier.height(54.dp)
                         ) {
                             Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Dodaj znacznik")
@@ -583,7 +584,7 @@ fun AudiobookDetailSheet(
                             items(book.bookmarks, key = { it.id }) { bm ->
                                 Surface(
                                     onClick = { onPlayBook(bm.chapterIndex, bm.positionMs, false) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {

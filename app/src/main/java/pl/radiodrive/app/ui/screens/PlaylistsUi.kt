@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -65,6 +64,7 @@ import pl.radiodrive.app.data.UserPlaylist
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /** Everything the playlist UI can do; built once in MainActivity and provided via [LocalPlaylistActions]. */
 class PlaylistActions(
@@ -186,17 +186,17 @@ fun PlaylistsToolbar(onCreate: () -> Unit, onImport: () -> Unit, onImportYouTube
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.horizontalScroll(rememberScrollState())
     ) {
-        FilledTonalButton(onClick = onCreate, shape = RoundedCornerShape(14.dp)) {
+        FilledTonalButton(onClick = onCreate, shape = AppShapes.medium) {
             Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Nowa playlista")
         }
-        FilledTonalButton(onClick = onImport, shape = RoundedCornerShape(14.dp)) {
+        FilledTonalButton(onClick = onImport, shape = AppShapes.medium) {
             Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Import M3U")
         }
-        FilledTonalButton(onClick = onImportYouTube, shape = RoundedCornerShape(14.dp)) {
+        FilledTonalButton(onClick = onImportYouTube, shape = AppShapes.medium) {
             Icon(Icons.Rounded.SmartDisplay, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Z YouTube")
@@ -224,7 +224,7 @@ fun PlaylistRowCard(
 ) {
     Surface(
         onClick = onOpen,
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()

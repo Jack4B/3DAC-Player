@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -59,6 +58,7 @@ import pl.radiodrive.app.data.LyricsResult
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.quietly
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 data class LyricsUiState(
     val isOpen: Boolean = false,
@@ -194,7 +194,7 @@ fun LyricsSheet(
                             onValueChange = { artistDraft = it },
                             label = { Text("Artysta") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -202,7 +202,7 @@ fun LyricsSheet(
                             onValueChange = { titleDraft = it },
                             label = { Text("Tytuł") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.medium,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -211,7 +211,7 @@ fun LyricsSheet(
                             onRetrySearch(artistDraft.trim(), titleDraft.trim())
                             showSearchEditor = false
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Szukaj tekstu w LRCLIB")
@@ -243,7 +243,7 @@ fun LyricsSheet(
 
                 lyricsState.result?.isInstrumental == true -> {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = AppShapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -346,7 +346,7 @@ fun LyricsSheet(
 
                 else -> {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = AppShapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -363,7 +363,7 @@ fun LyricsSheet(
                             )
                             Button(
                                 onClick = { showSearchEditor = true },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = AppShapes.medium
                             ) {
                                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))

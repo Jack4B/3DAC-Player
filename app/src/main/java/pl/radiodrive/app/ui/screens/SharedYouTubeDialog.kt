@@ -27,6 +27,7 @@ import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.SharedYouTubeState
 import pl.radiodrive.app.data.YouTubeLinkMeta
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.theme.Corners
 
 /** "Udostępnij → 3DAC" from the YouTube app: follow the channel, or play just this video, in one tap. */
 @Composable
@@ -66,7 +67,7 @@ fun SharedYouTubeDialog(
                                     artworkPathOrUrl = channel.imageUrl,
                                     fallbackLabel = channel.title,
                                     modifier = Modifier.size(56.dp),
-                                    cornerRadius = 28.dp
+                                    cornerRadius = Corners.extraLarge
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text(channel.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)

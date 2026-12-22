@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -56,6 +55,7 @@ import java.util.Date
 import java.util.Locale
 import pl.radiodrive.app.util.quietly
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 // ==================== RADIO HISTORY SHEET ====================
 
@@ -108,7 +108,7 @@ internal fun RadioHistorySheet(
                     )
                 }
                 if (selectedTab == 0 && entries.isNotEmpty()) {
-                    OutlinedButton(onClick = onClearHistory, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(onClick = onClearHistory, shape = AppShapes.small) {
                         Text("Wyczyść")
                     }
                 } else if (selectedTab == 1 && savedTracks.isNotEmpty()) {
@@ -119,7 +119,7 @@ internal fun RadioHistorySheet(
                             clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player Radar", exported))
                             onCopied("Lista Radar (${plural(savedTracks.size, "utwór", "utwory", "utworów")})")
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.small,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -145,7 +145,7 @@ internal fun RadioHistorySheet(
             if (selectedTab == 0) {
                 if (entries.isEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = AppShapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -213,7 +213,7 @@ internal fun RadioHistorySheet(
                                             clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", entry.trackTitle))
                                             onCopied(entry.trackTitle)
                                         },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = AppShapes.medium,
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -253,7 +253,7 @@ internal fun RadioHistorySheet(
             } else {
                 if (savedTracks.isEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = AppShapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -278,7 +278,7 @@ internal fun RadioHistorySheet(
                                     clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", saved.trackTitle))
                                     onCopied(saved.trackTitle)
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth()
                             ) {

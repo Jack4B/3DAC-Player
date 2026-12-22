@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,7 +38,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -92,9 +92,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import pl.radiodrive.app.ui.components.appGlass
+import pl.radiodrive.app.ui.components.CoverTheme
+import androidx.compose.material.icons.rounded.Close
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.AudiobookLibraryOrganizer
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
@@ -118,6 +122,7 @@ import pl.radiodrive.app.ui.RemoteSearchUiState
 import pl.radiodrive.app.ui.components.MediaCoverTileCard
 import pl.radiodrive.app.ui.components.UniversalHeroPlayerCard
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.ui.theme.AppShapes
 
 @Composable
 fun MainScreen(
@@ -189,6 +194,10 @@ fun MainScreen(
     alarmRinging: Boolean = false,
     onSnoozeAlarm: () -> Unit = {},
     onStopAlarm: () -> Unit = {},
+    /** False once the battery warning was closed on this phone. */
+    showBatteryHint: Boolean = true,
+    onHideBatteryHint: () -> Unit = {},
+    onOpenBatteryHelp: () -> Unit = {},
     /** An audiobook being divided into parts. */
     bookSplit: pl.radiodrive.app.ui.BookSplitState? = null,
     onCancelBookSplit: () -> Unit = {}
@@ -422,6 +431,34 @@ fun MainScreen(
         } ?: "Podcasty"
     }
 
+    val miniPlayer: @Composable () -> Unit = {
+        val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
+        MiniPlayer(
+            state = state,
+            onExpand = onExpandUnifiedPlayer,
+            onTogglePlayPause = onTogglePlayPause,
+            onSwipeNext = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
+            onSwipePrevious = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
+            onSecondaryAction = {
+                when (state.activeSource) {
+                    PlaybackSource.RADIO -> if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
+                    PlaybackSource.AUDIOBOOK -> onSeekDelta(30_000L)
+                    PlaybackSource.OFFLINE -> onSkipNext()
+                }
+            }
+        )
+    }
+
+    // How much of the bottom the floating bar covers (measured: it grows with the font size).
+    var miniPlayerPx by remember { mutableIntStateOf(0) }
+    var tabsPx by remember { mutableIntStateOf(0) }
+    val bottomBarHeight = with(LocalDensity.current) {
+        val mini = if (miniPlayerPx > 0) miniPlayerPx.toDp() else 67.dp
+        val tabs = if (tabsPx > 0) tabsPx.toDp() else 66.dp
+        val systemBar = WindowInsets.navigationBars.getBottom(this).toDp()
+        systemBar + 8.dp + if (isLandscape) mini else if (showFloatingMiniPlayer) mini + tabs else tabs
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         // Insets are handled by the content itself (edge-to-edge glass UI); with no Scaffold bars
@@ -431,10 +468,8 @@ fun MainScreen(
             // Lift snackbars above the custom floating mini-player / bottom nav, which are drawn
             // inside the content (not as Scaffold bars) and would otherwise be covered.
             val snackbarLift = when {
-                isLandscape && showFloatingMiniPlayer -> 72.dp
-                isLandscape -> 0.dp
-                showFloatingMiniPlayer -> 140.dp
-                else -> 76.dp
+                isLandscape && !showFloatingMiniPlayer -> 0.dp
+                else -> bottomBarHeight
             }
             SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = snackbarLift))
         }
@@ -463,7 +498,7 @@ fun MainScreen(
                             if (alarmRinging) AlarmRingingCard(onSnoozeAlarm, onStopAlarm)
                             if (!state.errorMessage.isNullOrBlank()) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -475,7 +510,7 @@ fun MainScreen(
                                     )
                                 }
                             }
-                            UniversalHeroPlayerCard(
+                            CoverTheme(state) { UniversalHeroPlayerCard(
                                 state = state,
                                 onExpandPlayer = onExpandUnifiedPlayer,
                                 onTogglePlayPause = onTogglePlayPause,
@@ -490,15 +525,15 @@ fun MainScreen(
                                 onOpenCurrentAlbum = onOpenCurrentAlbum,
                                 onOpenRadioHistory = { showRadioHistorySheet = true },
                                 onQuickBookmark = onQuickBookmark
-                            )
+                            ) }
                             if (radioLibraryMatch != null) {
                                 RadioToHiFiBridgeBanner(
                                     match = radioLibraryMatch,
                                     onPlayHiFi = { onPlayRadioLibraryMatch(radioLibraryMatch.track) }
                                 )
                             }
-                            if (!state.isBatteryUnrestricted) {
-                                BatteryGuardCompactBanner(onClick = onOpenSettings)
+                            if (showBatteryHint && !state.isBatteryUnrestricted) {
+                                BatteryHintBar(onClick = onOpenBatteryHelp, onHide = onHideBatteryHint)
                             }
                         }
 
@@ -628,7 +663,7 @@ fun MainScreen(
                                             onAction = { showRadioHistorySheet = true }
                                         )
                                         Surface(
-                                            shape = RoundedCornerShape(18.dp),
+                                            shape = AppShapes.medium,
                                             color = MaterialTheme.colorScheme.surfaceContainer,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
@@ -673,10 +708,8 @@ fun MainScreen(
                         contentPadding = PaddingValues(
                             top = if (isLandscape) 8.dp else listTopPadding,
                             bottom = when {
-                                isLandscape && showFloatingMiniPlayer -> 82.dp
-                                isLandscape -> 16.dp
-                                showFloatingMiniPlayer -> 156.dp
-                                else -> 94.dp
+                                isLandscape && !showFloatingMiniPlayer -> 16.dp
+                                else -> bottomBarHeight + 16.dp
                             }
                         ),
                         verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 14.dp)
@@ -714,7 +747,7 @@ fun MainScreen(
             if (!state.errorMessage.isNullOrBlank()) {
                 item(key = "error_banner") {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -732,7 +765,7 @@ fun MainScreen(
                 // ==================== TAB: START (SPOTIFY / AUDIOTEKA HUB) ====================
                 MainTab.HOME -> {
                     item(key = "universal_hero_player") {
-                        UniversalHeroPlayerCard(
+                        CoverTheme(state) { UniversalHeroPlayerCard(
                             state = state,
                             onExpandPlayer = onExpandUnifiedPlayer,
                             onTogglePlayPause = onTogglePlayPause,
@@ -747,12 +780,12 @@ fun MainScreen(
                             onOpenCurrentAlbum = onOpenCurrentAlbum,
                             onOpenRadioHistory = { showRadioHistorySheet = true },
                             onQuickBookmark = onQuickBookmark
-                        )
+                        ) }
                     }
 
-                    if (!state.isBatteryUnrestricted) {
+                    if (showBatteryHint && !state.isBatteryUnrestricted) {
                         item(key = "battery_banner") {
-                            BatteryGuardCompactBanner(onClick = onOpenSettings)
+                            BatteryHintBar(onClick = onOpenBatteryHelp, onHide = onHideBatteryHint)
                         }
                     }
 
@@ -898,7 +931,7 @@ fun MainScreen(
                     } else if (state.offlineFolders.isEmpty()) {
                         item(key = "home_setup_libraries") {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
+                                shape = AppShapes.large,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -915,7 +948,7 @@ fun MainScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilledTonalButton(
                                             onClick = onAddFolderClick,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -924,7 +957,7 @@ fun MainScreen(
                                         }
                                         FilledTonalButton(
                                             onClick = onAddAudiobookFolderClick,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -947,7 +980,7 @@ fun MainScreen(
                                     onAction = { showRadioHistorySheet = true }
                                 )
                                 Surface(
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = AppShapes.large,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -992,7 +1025,7 @@ fun MainScreen(
                                 FilledTonalButton(
                                     onClick = { showRadioHistorySheet = true },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1007,7 +1040,7 @@ fun MainScreen(
                                 Button(
                                     onClick = { showAddStationSheet = true },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1157,7 +1190,7 @@ fun MainScreen(
                                     FilledTonalButton(
                                         onClick = onAddFolderClick,
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = AppShapes.medium
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(3.dp))
@@ -1347,7 +1380,7 @@ fun MainScreen(
                                     item(key = "play_all_favs") {
                                         Button(
                                             onClick = { onPlayQueue("Ulubione utwory", favoriteTracks, 0) },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
@@ -1378,7 +1411,7 @@ fun MainScreen(
                                     item(key = "play_all_singles") {
                                         FilledTonalButton(
                                             onClick = { onPlayQueue("Single", singleTracks, 0) },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
@@ -1409,7 +1442,7 @@ fun MainScreen(
                                     item(key = "play_all_tracks") {
                                         FilledTonalButton(
                                             onClick = { onPlayQueue("Wszystkie utwory", sortedAllTracks, 0) },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
@@ -1522,7 +1555,7 @@ fun MainScreen(
                                     FilledTonalButton(
                                         onClick = onAddAudiobookFolderClick,
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = AppShapes.medium
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -1694,29 +1727,7 @@ fun MainScreen(
                         .navigationBarsPadding()
                         .widthIn(max = 560.dp)
                 ) {
-                    FloatingGlassMiniPlayer(
-                        state = state,
-                        hazeState = hazeState,
-                        onExpand = onExpandUnifiedPlayer,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSwipeNext = {
-                            if (state.activeSource == PlaybackSource.AUDIOBOOK) onSeekDelta(30_000L)
-                            else onSkipNext()
-                        },
-                        onSwipePrevious = {
-                            if (state.activeSource == PlaybackSource.AUDIOBOOK) onSeekDelta(-15_000L)
-                            else onSkipPrevious()
-                        },
-                        onSecondaryAction = {
-                            when (state.activeSource) {
-                                PlaybackSource.RADIO -> {
-                                    if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
-                                }
-                                PlaybackSource.AUDIOBOOK -> onSeekDelta(30_000L)
-                                PlaybackSource.OFFLINE -> onSkipNext()
-                            }
-                        }
-                    )
+                    Box(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).appGlass(hazeState, AppShapes.large)) { miniPlayer() }
                 }
             } else {
                 // Live GPU Haze-blurred Top Header Bar (Portrait)
@@ -1733,50 +1744,20 @@ fun MainScreen(
                         .onSizeChanged { topBarHeightPx = it.height }
                 )
 
-                // Live GPU Haze-blurred Bottom Stack (Floating Glass Mini-Player + Bottom Nav — Portrait)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                ) {
-                    AnimatedVisibility(
-                        visible = showFloatingMiniPlayer,
-                        enter = slideInVertically { it / 2 } + fadeIn(),
-                        exit = slideOutVertically { it / 2 } + fadeOut()
-                    ) {
-                        FloatingGlassMiniPlayer(
-                            state = state,
-                            hazeState = hazeState,
-                            onExpand = onExpandUnifiedPlayer,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onSwipeNext = {
-                                if (state.activeSource == PlaybackSource.AUDIOBOOK) onSeekDelta(30_000L)
-                                else onSkipNext()
-                            },
-                            onSwipePrevious = {
-                                if (state.activeSource == PlaybackSource.AUDIOBOOK) onSeekDelta(-15_000L)
-                                else onSkipPrevious()
-                            },
-                            onSecondaryAction = {
-                                when (state.activeSource) {
-                                    PlaybackSource.RADIO -> {
-                                        if (state.adGuard.isSkippingAd) onCancelAdSkip() else onTriggerManualAdSkip()
-                                    }
-                                    PlaybackSource.AUDIOBOOK -> onSeekDelta(30_000L)
-                                    PlaybackSource.OFFLINE -> onSkipNext()
-                                }
-                            }
-                        )
-                    }
-
-                    RadioDriveBottomNavBar(
-                        tabOrder = tabOrder,
-                        selectedTab = selectedTab,
-                        hazeState = hazeState,
-                        onSelectTab = selectTab,
-                        badges = tabBadges
-                    )
-                }
+                FloatingBottomBar(
+                    tabOrder = tabOrder,
+                    selectedTab = selectedTab,
+                    hazeState = hazeState,
+                    onSelectTab = selectTab,
+                    showMiniPlayer = showFloatingMiniPlayer,
+                    onHeights = { mini, tabs ->
+                        if (mini != null && mini > 0) miniPlayerPx = mini
+                        if (tabs != null) tabsPx = tabs
+                    },
+                    badges = tabBadges,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    miniPlayer = miniPlayer
+                )
             }
         }
         }
@@ -1792,7 +1773,6 @@ fun MainScreen(
                     tabOrder = tabOrder,
                     selectedTab = selectedTab,
                     isBatteryUnrestricted = state.isBatteryUnrestricted,
-                    hazeState = hazeState,
                     onSelectTab = selectTab,
                     onEnterCarMode = onEnterCarMode,
                     onOpenSettings = onOpenSettings,
@@ -1915,42 +1895,37 @@ private fun HomeSectionHeader(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(AppShapes.small)
                 .clickable(onClick = onAction)
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
 
+/** One line, and closed for good with the cross; the dot on the settings button stays. */
 @Composable
-private fun BatteryGuardCompactBanner(onClick: () -> Unit) {
+internal fun BatteryHintBar(onClick: () -> Unit, onHide: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = AppShapes.medium,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Shield,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiaryContainer
+            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(
+                text = "Telefon może przerywać granie w tle",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f)
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Chroń granie w tle (Realme / Xiaomi)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-                Text(
-                    text = "Dotknij, aby skonfigurować w dziale Samochód i praca w tle.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                )
+            Text("Ustaw", style = MaterialTheme.typography.labelLarge)
+            IconButton(onClick = onHide) {
+                Icon(Icons.Rounded.Close, contentDescription = "Ukryj ostrzeżenie o baterii", modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -1966,7 +1941,7 @@ private fun EmptyLibraryCard(
     buttonLabel: String,
     onClick: () -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1976,14 +1951,14 @@ private fun EmptyLibraryCard(
             Text(text = title, style = MaterialTheme.typography.titleMedium)
             Text(text = description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(4.dp))
-            Button(onClick = onClick, shape = RoundedCornerShape(16.dp)) { Text(buttonLabel) }
+            Button(onClick = onClick, shape = AppShapes.medium) { Text(buttonLabel) }
         }
     }
 }
 
 @Composable
 private fun EmptyFilterNotice(message: String) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Text(text = message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(18.dp))
     }
 }
@@ -2047,7 +2022,7 @@ private fun HomePodcastsCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -2059,7 +2034,7 @@ private fun HomePodcastsCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(44.dp)
             ) {
@@ -2090,7 +2065,7 @@ private fun HomePodcastsCard(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = AppShapes.small,
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
             ) {
                 Text(

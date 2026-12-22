@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Delete
@@ -40,6 +39,7 @@ import pl.radiodrive.app.data.EpisodeBookmarks
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /**
  * Saved moments: of the episode in the player (with [onAdd]) or of all episodes, newest first.
@@ -98,7 +98,7 @@ fun EpisodeBookmarksSheet(
 @Composable
 private fun BookmarkRow(b: EpisodeBookmark, showEpisode: Boolean, onPlay: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val time = TimeFormatters.formatTimestamp(b.positionMs)
-    Surface(onClick = onPlay, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(

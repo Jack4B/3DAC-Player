@@ -58,6 +58,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /** Everything the hearing correction settings need from the ViewModel. */
 class HearingActions(
@@ -231,7 +232,7 @@ private fun EarBar(db: Double, color: Color) {
 @Composable
 private fun EarLegend(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Box(Modifier.size(10.dp).clip(AppShapes.bar).background(color))
         Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -272,7 +273,7 @@ private fun HearingTestSheet(st: HearingTestState, hearing: HearingSettings, act
                 HearingTestStep.TONES -> {
                     LinearProgressIndicator(progress = { st.progress }, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(12.dp).clip(RoundedCornerShape(6.dp)).background(if (st.rightEar) RightEarColor else LeftEarColor))
+                        Box(Modifier.size(12.dp).clip(AppShapes.bar).background(if (st.rightEar) RightEarColor else LeftEarColor))
                         Text(
                             (if (st.rightEar) "Prawe ucho" else "Lewe ucho") +
                                 " · pasmo ${st.band + 1} z ${SalonMode.BAND_COUNT}: ${SalonMode.bandLabel(st.band)}",

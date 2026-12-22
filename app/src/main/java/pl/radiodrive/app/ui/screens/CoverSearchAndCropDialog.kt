@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
@@ -76,11 +75,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.CoverImageCandidate
 import pl.radiodrive.app.ui.CoverSearchUiState
 import java.net.URLDecoder
+import pl.radiodrive.app.ui.theme.AppShapes
 
 data class NormalizedCropRect(
     val left: Float,
@@ -263,7 +263,7 @@ fun CoverSearchAndCropDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = AppShapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth(0.95f)
@@ -292,7 +292,7 @@ fun CoverSearchAndCropDialog(
 
                 if (!searchState.errorMessage.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.small,
                         color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -351,7 +351,7 @@ fun CoverSearchAndCropDialog(
                             FilledTonalButton(
                                 onClick = onPickGallery,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = AppShapes.small
                             ) {
                                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.width(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -369,7 +369,7 @@ fun CoverSearchAndCropDialog(
                                 placeholder = { Text(searchPlaceholder) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.medium,
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
@@ -380,7 +380,7 @@ fun CoverSearchAndCropDialog(
                                         submittedGoogleQuery = query
                                     }
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.medium,
                                 modifier = Modifier.height(54.dp)
                             ) {
                                 Text("Szukaj")
@@ -442,7 +442,7 @@ private fun GoogleImagesWebViewPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(410.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(AppShapes.medium)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
             AndroidView(
@@ -604,7 +604,7 @@ private fun ApiCoverGrid(
                 items(searchState.candidates, key = { it.url }) { candidate ->
                     Surface(
                         onClick = { onSelectCandidate(candidate) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.aspectRatio(0.75f)
                     ) {
@@ -616,7 +616,7 @@ private fun ApiCoverGrid(
                                 modifier = Modifier.fillMaxSize()
                             )
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = AppShapes.bar,
                                 color = Color.Black.copy(alpha = 0.68f),
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
@@ -665,7 +665,7 @@ private fun SquareCoverCropperView(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(AppShapes.medium)
                 .background(Color.Black)
                 .clipToBounds()
                 .onSizeChanged { viewportSize = it }
@@ -740,7 +740,7 @@ private fun SquareCoverCropperView(
         ) {
             OutlinedButton(
                 onClick = onBack,
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.medium,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Inny obraz")
@@ -757,7 +757,7 @@ private fun SquareCoverCropperView(
                     )
                     onConfirm(rect)
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.medium,
                 modifier = Modifier.weight(1.4f)
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = null)

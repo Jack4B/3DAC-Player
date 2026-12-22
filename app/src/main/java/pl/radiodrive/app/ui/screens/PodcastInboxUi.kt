@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -62,6 +61,8 @@ import pl.radiodrive.app.util.TimeFormatters
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 /** Episodes shown per podcast in the "Według podcastu" view before "Pokaż wszystkie". */
 private const val PER_PODCAST_IN_GROUPS = 5
@@ -261,7 +262,7 @@ private fun PodcastFilterAvatar(cover: String, title: String, count: Int, select
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(68.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(AppShapes.small)
             .combinedClickable(onClick = onClick)
             .padding(vertical = 4.dp)
     ) {
@@ -275,7 +276,7 @@ private fun PodcastFilterAvatar(cover: String, title: String, count: Int, select
                     artworkPathOrUrl = cover,
                     fallbackLabel = title,
                     fallbackIcon = Icons.Rounded.Podcasts,
-                    cornerRadius = 26.dp,
+                    cornerRadius = Corners.extraLarge,
                     modifier = Modifier.padding(if (selected) 3.dp else 0.dp).fillMaxSize()
                 )
             }
@@ -334,7 +335,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
                 horizontalArrangement = if (toRight) Arrangement.Start else Arrangement.End,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(AppShapes.medium)
                     .background(if (toRight) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)
                     .padding(horizontal = 20.dp)
             ) {
@@ -346,11 +347,11 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
     ) {
         Box {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = AppShapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(AppShapes.medium)
                     .combinedClickable(onClick = { actions.play(fe.feed, fe.index) }, onLongClick = { menu = true })
                     // the same actions without swiping (TalkBack)
                     .semantics {
@@ -366,7 +367,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
                         artworkPathOrUrl = ep.coverFor(fe.subscription),
                         fallbackLabel = fe.subscription.title,
                         fallbackIcon = Icons.Rounded.Podcasts,
-                        cornerRadius = 12.dp,
+                        cornerRadius = Corners.small,
                         modifier = Modifier.size(56.dp)
                     )
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
@@ -84,6 +83,9 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.ui.theme.StatusColors
 
 @Composable
 internal fun StationRowCard(
@@ -101,12 +103,11 @@ internal fun StationRowCard(
     val badge = when {
         onRow != null -> onRow
         !station.isAdFree -> MaterialTheme.colorScheme.primary
-        MaterialTheme.colorScheme.background.luminance() < 0.5f -> Color(0xFF34D399)
-        else -> Color(0xFF047857)
+        else -> StatusColors.good
     }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = AppShapes.large,
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         else MaterialTheme.colorScheme.surfaceContainer,
         border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
@@ -121,7 +122,7 @@ internal fun StationRowCard(
                 artworkPathOrUrl = station.faviconUrl,
                 fallbackLabel = station.code,
                 fallbackIcon = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
-                cornerRadius = 13.dp,
+                cornerRadius = Corners.small,
                 brandColorHex = station.brandColorHex,
                 isLogoMode = true,
                 modifier = Modifier.size(48.dp)
@@ -154,7 +155,7 @@ internal fun StationRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = AppShapes.bar,
                         color = badge.copy(alpha = 0.14f)
                     ) {
                         Text(
@@ -226,7 +227,7 @@ internal fun TrackListItemCard(
     var showMenu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
         else MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
@@ -241,14 +242,14 @@ internal fun TrackListItemCard(
                     artworkPathOrUrl = track.artworkPath,
                     fallbackLabel = track.title,
                     fallbackIcon = if (isActive) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                    cornerRadius = 11.dp,
+                    cornerRadius = Corners.small,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (isActive && isPlaying) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(11.dp))
+                            .clip(AppShapes.small)
                             .background(Color.Black.copy(alpha = 0.55f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -331,7 +332,7 @@ internal fun FolderRowCard(
     val totalDur = remember(folder.tracks) { folder.tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         else MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
@@ -346,7 +347,7 @@ internal fun FolderRowCard(
                     artworkPathOrUrl = folder.artworkPath,
                     fallbackLabel = folder.displayName,
                     fallbackIcon = Icons.Rounded.Folder,
-                    cornerRadius = 14.dp,
+                    cornerRadius = Corners.medium,
                     modifier = Modifier.size(46.dp)
                 )
 
@@ -418,7 +419,7 @@ internal fun FeaturedAudiobookResumeCard(
 
     Surface(
         onClick = onCardClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
@@ -437,7 +438,7 @@ internal fun FeaturedAudiobookResumeCard(
                 artworkPathOrUrl = book.artworkPath,
                 fallbackLabel = book.title,
                 fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                cornerRadius = 15.dp,
+                cornerRadius = Corners.medium,
                 modifier = Modifier.size(68.dp)
             )
             Column(
@@ -464,7 +465,7 @@ internal fun FeaturedAudiobookResumeCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .clip(AppShapes.bar),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
@@ -505,7 +506,7 @@ internal fun HomeStationSquareCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = AppShapes.large,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         else MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
@@ -526,7 +527,7 @@ internal fun HomeStationSquareCard(
                     artworkPathOrUrl = station.faviconUrl,
                     fallbackLabel = station.code,
                     fallbackIcon = Icons.Rounded.Radio,
-                    cornerRadius = 16.dp,
+                    cornerRadius = Corners.medium,
                     brandColorHex = station.brandColorHex,
                     isLogoMode = true,
                     modifier = Modifier.fillMaxSize()
@@ -588,7 +589,7 @@ internal fun SmartCommuteCard(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
@@ -667,7 +668,7 @@ internal fun SmartCommuteCard(
                         plan.books.forEach { match ->
                             Surface(
                                 onClick = { onPlayBook(match.book) },
-                                shape = RoundedCornerShape(15.dp),
+                                shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -680,7 +681,7 @@ internal fun SmartCommuteCard(
                                         artworkPathOrUrl = match.book.artworkPath,
                                         fallbackLabel = match.book.title,
                                         fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                                        cornerRadius = 10.dp,
+                                        cornerRadius = Corners.small,
                                         modifier = Modifier.size(40.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -707,7 +708,7 @@ internal fun SmartCommuteCard(
                         plan.albums.forEach { match ->
                             Surface(
                                 onClick = { onPlayAlbum(match.group) },
-                                shape = RoundedCornerShape(15.dp),
+                                shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -720,7 +721,7 @@ internal fun SmartCommuteCard(
                                         artworkPathOrUrl = match.group.artworkPath,
                                         fallbackLabel = match.group.title,
                                         fallbackIcon = Icons.Rounded.Album,
-                                        cornerRadius = 10.dp,
+                                        cornerRadius = Corners.small,
                                         modifier = Modifier.size(40.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -757,7 +758,7 @@ internal fun SmartCommuteCard(
 private fun CommutePodcastRow(cover: String, title: String, subtitle: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(15.dp),
+        shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -770,7 +771,7 @@ private fun CommutePodcastRow(cover: String, title: String, subtitle: String, on
                 artworkPathOrUrl = cover,
                 fallbackLabel = title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 10.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(40.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -797,7 +798,7 @@ internal fun SonoraPillSearchBar(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = AppShapes.pill,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
@@ -873,7 +874,7 @@ internal fun RadioToHiFiBridgeBanner(
 ) {
     Surface(
         onClick = onPlayHiFi,
-        shape = RoundedCornerShape(20.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
@@ -907,7 +908,7 @@ internal fun RadioToHiFiBridgeBanner(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = AppShapes.small,
                 color = MaterialTheme.colorScheme.primary
             ) {
                 Text(

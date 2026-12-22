@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.text.Normalizer
 import kotlinx.coroutines.delay
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /** What can be found by typing in the settings. Titles are the same as on the screens. */
 internal object SettingsSearch {
@@ -30,6 +30,7 @@ internal object SettingsSearch {
     val entries = listOf(
         Entry(SettingsSection.APPEARANCE, "Motyw i paleta barw", "ciemny jasny kolor akcent wygląd dark"),
         Entry(SettingsSection.APPEARANCE, "Czarne tło", "amoled oled czerń ciemny bateria"),
+        Entry(SettingsSection.APPEARANCE, "Efekty szkła", "glass rozmycie blur przezroczystość dolny pasek płynność"),
         Entry(SettingsSection.APPEARANCE, "Neonowe intro przy uruchomieniu", "animacja start"),
         Entry(SettingsSection.APPEARANCE, "Dolny pasek nawigacji (kolejność)", "zakładki karty menu"),
         Entry(SettingsSection.APPEARANCE, "Domyślne ekrany i siatka", "startowa zakładka kolumny kafelki"),
@@ -117,7 +118,7 @@ internal fun Modifier.settingsTarget(title: String): Modifier {
         requester.bringIntoView()
     }
     return bringIntoViewRequester(requester)
-        .border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), RoundedCornerShape(16.dp))
+        .border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), AppShapes.medium)
         .padding(6.dp)
 }
 
@@ -132,7 +133,7 @@ internal fun SettingsSearchResults(found: List<SettingsSearch.Entry>, onOpen: (S
         )
         return
     }
-    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 6.dp)) {
             found.forEach { entry ->
                 Column(

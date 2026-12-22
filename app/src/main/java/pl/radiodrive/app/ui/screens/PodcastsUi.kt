@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import pl.radiodrive.app.data.PodcastInbox
@@ -121,6 +120,8 @@ import pl.radiodrive.app.util.quietly
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 data class PodcastBrowseState(
     val loadingFeed: Boolean = false,
@@ -552,7 +553,7 @@ internal fun GroupPickerDialog(title: String, current: String?, groups: List<Str
 
 @Composable
 private fun NewYouTubeChannelsBanner(channels: List<YouTubeChannelRow>, onReview: () -> Unit, onDismiss: () -> Unit) {
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
@@ -603,13 +604,13 @@ private fun LazyListScope.youTubeResultItems(model: PodcastTabModel, yt: pl.radi
 
 @Composable
 private fun YouTubeVideoRow(v: pl.radiodrive.app.data.YouTubeVideoHit, queued: Boolean, onPlay: () -> Unit, onQueue: () -> Unit) {
-    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = v.thumbnailUrl,
                 fallbackLabel = v.title,
                 fallbackIcon = Icons.Rounded.SmartDisplay,
-                cornerRadius = 10.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.width(96.dp).height(54.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -661,7 +662,7 @@ private fun LazyListScope.catalogItems(model: PodcastTabModel) {
 private fun ChannelSuggestionTile(channel: CatalogChannel, onOpen: () -> Unit) {
     Surface(
         onClick = onOpen,
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.width(132.dp)
     ) {
@@ -716,7 +717,7 @@ private fun SearchCard(model: PodcastTabModel) {
     }
     val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
     val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = query,
@@ -737,7 +738,7 @@ private fun SearchCard(model: PodcastTabModel) {
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = AppShapes.medium,
                 modifier = Modifier.fillMaxWidth()
             )
             val recent = PodcastSearchHistory.entries(model.extras.podcastSearches).filter { it.mode == mode }.take(5)
@@ -792,7 +793,7 @@ private fun SearchCard(model: PodcastTabModel) {
 @Composable
 private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean, onFollow: () -> Unit, onPlayVideo: (() -> Unit)?) {
     val context = LocalContext.current
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Rozpoznano link YouTube", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(yt.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -827,7 +828,7 @@ private fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean, onFollow: () -
 
 @Composable
 private fun EmptyPodcastsCard(onBrowse: () -> Unit, onImport: () -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -873,18 +874,18 @@ private fun PodcastCoverTile(
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
-            Surface(onClick = onOpen, shape = RoundedCornerShape(20.dp), color = Color.Transparent) {
+            Surface(onClick = onOpen, shape = AppShapes.large, color = Color.Transparent) {
                 CoverArtworkBox(
                     artworkPathOrUrl = sub.imageUrl,
                     fallbackLabel = sub.title,
                     fallbackIcon = Icons.Rounded.Podcasts,
-                    cornerRadius = 20.dp,
+                    cornerRadius = Corners.large,
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f)
                 )
             }
             if (newCount > 0) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.small,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                 ) {
@@ -923,13 +924,13 @@ private fun NewEpisodeRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = ep.coverFor(item.subscription),
                 fallbackLabel = item.subscription.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 12.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(60.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -961,7 +962,7 @@ private fun NewEpisodeRow(
 
 @Composable
 private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, rank: Int = 0) {
-    Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onOpen, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (rank > 0) {
                 Text(
@@ -975,7 +976,7 @@ private fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: ()
                 artworkPathOrUrl = sub.imageUrl,
                 fallbackLabel = sub.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 12.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(56.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -1055,7 +1056,7 @@ private fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podca
         item(key = "det_yt_match") {
             Surface(
                 onClick = { actions.play(feed, matchedIdx) },
-                shape = RoundedCornerShape(16.dp),
+                shape = AppShapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1112,7 +1113,7 @@ private fun FeedFilterField(feedUrl: String, onFilter: (String) -> Unit) {
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
+        shape = AppShapes.medium,
         modifier = Modifier.fillMaxWidth()
     )
 }
@@ -1137,7 +1138,7 @@ private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPod
     val queued = PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)
     Surface(
         onClick = { actions.play(found.feed, found.index) },
-        shape = RoundedCornerShape(16.dp),
+        shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1146,7 +1147,7 @@ private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPod
                 artworkPathOrUrl = ep.coverFor(sub),
                 fallbackLabel = sub.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 12.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(60.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -1233,7 +1234,7 @@ private fun PodcastHeader(
                 artworkPathOrUrl = sub.imageUrl,
                 fallbackLabel = sub.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 24.dp,
+                cornerRadius = Corners.large,
                 modifier = Modifier.size(140.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1301,13 +1302,13 @@ internal fun QueueRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = ep.coverFor(item.subscription),
                 fallbackLabel = item.subscription.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 12.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(52.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -1341,7 +1342,7 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AutomationCard(extras, actions)
         SponsorBlockCard(extras, actions)
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Nowe odcinki", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -1361,7 +1362,7 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
                 }
             }
         }
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Odtwarzanie", style = MaterialTheme.typography.titleMedium)
                 SwitchRow(
@@ -1398,7 +1399,7 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
 private fun YouTubeSearchKeyCard(saved: String, onSave: (String) -> Unit) {
     var key by rememberSaveable(saved) { mutableStateOf(saved) }
     val builtIn = pl.radiodrive.app.BuildConfig.YOUTUBE_API_KEY.isNotBlank()
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("YouTube: wyszukiwanie", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -1428,7 +1429,7 @@ private fun YouTubeSearchKeyCard(saved: String, onSave: (String) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SponsorBlockCard(extras: ExtrasSettings, actions: PodcastActions) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("YouTube: SponsorBlock", style = MaterialTheme.typography.titleMedium)
             SwitchRow(
@@ -1460,7 +1461,7 @@ private fun SponsorBlockCard(extras: ExtrasSettings, actions: PodcastActions) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Automatycznie", style = MaterialTheme.typography.titleMedium)
             SwitchRow(
@@ -1514,7 +1515,7 @@ internal fun DownloadsCard(extras: ExtrasSettings, actions: PodcastActions) {
     var confirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(extras.podcastDownloadLimitMb, extras.podcastDownloadsKept) { used = actions.downloadsUsed() }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Pobrane odcinki", style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1614,7 +1615,7 @@ internal fun PodcastPrefsRow(
         if (prefs.include.isNotBlank() || prefs.exclude.isNotBlank()) append(" · filtr tytułów")
         if (!prefs.notify) append(" · bez powiadomień")
     }
-    Surface(onClick = { open = !open }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = { open = !open }, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1812,13 +1813,13 @@ internal fun EpisodeRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = cover,
                 fallbackLabel = podcastTitle,
                 fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = 12.dp,
+                cornerRadius = Corners.small,
                 modifier = Modifier.size(56.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -1873,7 +1874,7 @@ internal fun EpisodeRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 else -> chapters.forEach { ch ->
-                    Surface(onClick = { onPlayChapter(ch.startMs) }, shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Surface(onClick = { onPlayChapter(ch.startMs) }, shape = AppShapes.small, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                             Text(
                                 TimeFormatters.formatTimestamp(ch.startMs),

@@ -13,8 +13,8 @@ android {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 44
-        versionName = "3.8.6"
+        versionCode = 45
+        versionName = "3.8.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Optional YouTube Data API key for search (-PyoutubeApiKey=… or gradle.properties); the
@@ -111,8 +111,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.coil.compose)
+    // Coil 3 loads pictures from the internet only with this one
+    implementation(libs.coil.network.okhttp)
     implementation(libs.haze)
-    implementation(libs.haze.materials)
+    implementation(libs.haze.blur)
+    implementation(libs.haze.glass)
     implementation(libs.androidx.palette)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)

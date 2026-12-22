@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Podcasts
@@ -97,6 +96,7 @@ import pl.radiodrive.app.BuildConfig
 import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppColorPalette
 import pl.radiodrive.app.model.AppThemeMode
+import pl.radiodrive.app.model.GlassEffects
 import pl.radiodrive.app.model.AudiobookFilter
 import pl.radiodrive.app.model.CarCabinProfile
 import pl.radiodrive.app.model.EqPreset
@@ -116,6 +116,8 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.material3.OutlinedSecureTextField
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.StatusColors
 
 enum class SettingsSection(val titlePl: String) {
     APPEARANCE("Wygląd i interfejs"),
@@ -221,6 +223,7 @@ fun SettingsScreen(
     salonActions: SalonActions? = null,
     hearingActions: HearingActions? = null,
     podcastActions: PodcastActions? = null,
+    onGlassEffectsChange: (GlassEffects) -> Unit = {},
     initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
@@ -405,7 +408,7 @@ fun SettingsScreen(
                                 subtitle = "${brand.displayName} · " + if (state.isBatteryUnrestricted) {
                                     "Ochrona w tle OK"
                                 } else "Wymaga wyłączenia ubijania baterii",
-                                accentColor = if (state.isBatteryUnrestricted) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                accentColor = if (state.isBatteryUnrestricted) StatusColors.good else StatusColors.warning,
                                 alertBadge = !state.isBatteryUnrestricted,
                                 onClick = { activeSection = SettingsSection.CAR_BATTERY }
                             )
@@ -423,7 +426,7 @@ fun SettingsScreen(
                                     is AppUpdateUiState.Checking -> "Sprawdzanie wydań na GitHub..."
                                     else -> "Zainstalowana wersja v${BuildConfig.VERSION_NAME} · Sprawdź wydania GitHub"
                                 },
-                                accentColor = if (hasNewUpdate) Color(0xFF00C2D1) else Color(0xFF06B6D4),
+                                accentColor = if (hasNewUpdate) StatusColors.info else Color(0xFF06B6D4),
                                 alertBadge = hasNewUpdate,
                                 onClick = { activeSection = SettingsSection.UPDATES }
                             )
@@ -475,6 +478,8 @@ fun SettingsScreen(
                                     onCheckedChange = onAmoledPureBlackChange
                                 )
 
+                                GlassEffectsRow(onGlassEffectsChange)
+
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                                 SettingsSwitchRow(
@@ -486,7 +491,7 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onReplayIntroNow,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -600,7 +605,7 @@ fun SettingsScreen(
                                 }
                                 Button(
                                     onClick = onOpenEqualizer,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth().height(50.dp)
                                 ) {
                                     Icon(Icons.Rounded.Equalizer, contentDescription = null)
@@ -681,7 +686,7 @@ fun SettingsScreen(
                                 )
                                 FilledTonalButton(
                                     onClick = onCycleRepeatMode,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text("Tryb powtarzania: ${state.settings.repeatMode.labelPl}")
@@ -835,7 +840,7 @@ fun SettingsScreen(
                                 if (state.settings.hiddenDefaultStationIds.isNotEmpty()) {
                                     FilledTonalButton(
                                         onClick = onRestoreDefaultStations,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -855,7 +860,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                FilledTonalButton(onClick = onOpenLibraryAudit, shape = RoundedCornerShape(14.dp)) { Text("Sprawdź bibliotekę") }
+                                FilledTonalButton(onClick = onOpenLibraryAudit, shape = AppShapes.medium) { Text("Sprawdź bibliotekę") }
                             }
 
                             SettingsGroupCard("Zawartość biblioteki") {
@@ -878,7 +883,7 @@ fun SettingsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilledTonalButton(
                                         onClick = onAddMusicFolder,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -887,7 +892,7 @@ fun SettingsScreen(
                                     }
                                     FilledTonalButton(
                                         onClick = onAddAudiobookFolder,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -898,7 +903,7 @@ fun SettingsScreen(
 
                                 Button(
                                     onClick = onRefreshAllLibraries,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -979,7 +984,7 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onResetMusicCoversAndRescan,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -989,7 +994,7 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onClearMetadataCache,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1000,7 +1005,7 @@ fun SettingsScreen(
                                 if (hiddenLibraryCount > 0) {
                                     FilledTonalButton(
                                         onClick = onRestoreHiddenLibraryItems,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1020,7 +1025,7 @@ fun SettingsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     FilledTonalButton(
                                         onClick = onExportBackup,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1029,7 +1034,7 @@ fun SettingsScreen(
                                     }
                                     OutlinedButton(
                                         onClick = onImportBackup,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1144,14 +1149,14 @@ fun SettingsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Terminal,
                                             contentDescription = null,
-                                            tint = if (isReady) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+                                            tint = if (isReady) StatusColors.good else MaterialTheme.colorScheme.primary
                                         )
                                         Column {
                                             Text(
                                                 text = shizukuStatus.state.labelPl,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isReady) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface
+                                                color = if (isReady) StatusColors.good else MaterialTheme.colorScheme.onSurface
                                             )
                                             if (shizukuStatus.shizukuVersion.isNotBlank()) {
                                                 Text(
@@ -1174,7 +1179,7 @@ fun SettingsScreen(
                                 )
 
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -1209,7 +1214,7 @@ fun SettingsScreen(
                                     Text(
                                         text = shizukuStatus.lastGuardSummary,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = Color(0xFF10B981)
+                                        color = StatusColors.good
                                     )
                                 }
 
@@ -1217,7 +1222,7 @@ fun SettingsScreen(
                                     ShizukuConnectionState.READY -> {
                                         Button(
                                             onClick = onApplyShizukuOemGuard,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.Shield, contentDescription = null)
@@ -1226,7 +1231,7 @@ fun SettingsScreen(
                                         }
                                         FilledTonalButton(
                                             onClick = onInspectShizukuAudio,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.BluetoothAudio, contentDescription = null)
@@ -1237,7 +1242,7 @@ fun SettingsScreen(
                                     ShizukuConnectionState.PERMISSION_REQUIRED -> {
                                         Button(
                                             onClick = onRequestShizukuPermission,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text("Przyznaj dostęp Shizuku dla 3DAC Player")
@@ -1246,7 +1251,7 @@ fun SettingsScreen(
                                     else -> {
                                         OutlinedButton(
                                             onClick = onInspectShizukuAudio,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text("Sprawdź aktywne wyjście audio (natywnie)")
@@ -1281,7 +1286,7 @@ fun SettingsScreen(
                                         BatteryGuardHelper.openIgnoreBatteryOptimizationDialog(context)
                                         onRefreshBatteryStatus()
                                     },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null)
@@ -1292,13 +1297,13 @@ fun SettingsScreen(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilledTonalButton(
                                         onClick = { BatteryGuardHelper.openOemAutostartSettings(context) },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.weight(1f)
                                     ) { Text("2. Autostart OEM", maxLines = 1) }
 
                                     OutlinedButton(
                                         onClick = { BatteryGuardHelper.openOemBatterySettings(context) },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = AppShapes.medium,
                                         modifier = Modifier.weight(1f)
                                     ) { Text("3. Bateria OEM", maxLines = 1) }
                                 }
@@ -1338,7 +1343,7 @@ fun SettingsScreen(
                                         )
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(50),
+                                        shape = AppShapes.pill,
                                         color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
                                         Text(
@@ -1362,7 +1367,7 @@ fun SettingsScreen(
                                         )
                                         Button(
                                             onClick = onCheckForUpdates,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth().height(48.dp)
                                         ) {
                                             Icon(Icons.Rounded.Refresh, contentDescription = null)
@@ -1384,17 +1389,17 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusColors.good)
                                             Text(
                                                 text = "Aplikacja jest aktualna (najnowsze wydanie: ${upd.latestTag}).",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = Color(0xFF10B981),
+                                                color = StatusColors.good,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                         FilledTonalButton(
                                             onClick = onCheckForUpdates,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.Refresh, contentDescription = null)
@@ -1408,7 +1413,7 @@ fun SettingsScreen(
                                             text = "Nowa wersja dostępna: ${rel.releaseTitle} (${rel.tagName})",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF00C2D1)
+                                            color = StatusColors.info
                                         )
                                         if (rel.apkSizeBytes > 0L) {
                                             Text(
@@ -1419,7 +1424,7 @@ fun SettingsScreen(
                                         }
                                         if (rel.changelog.isNotBlank()) {
                                             Surface(
-                                                shape = RoundedCornerShape(14.dp),
+                                                shape = AppShapes.medium,
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
@@ -1433,7 +1438,7 @@ fun SettingsScreen(
                                         }
                                         Button(
                                             onClick = { onDownloadUpdate(rel) },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth().height(48.dp)
                                         ) {
                                             Icon(Icons.Rounded.Download, contentDescription = null)
@@ -1450,7 +1455,7 @@ fun SettingsScreen(
                                         )
                                         LinearProgressIndicator(
                                             progress = { upd.progress.coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50))
+                                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(AppShapes.pill)
                                         )
                                         Text(
                                             text = "${formatCacheSize(upd.downloadedBytes)} / ${formatCacheSize(upd.totalBytes)}",
@@ -1463,17 +1468,17 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusColors.good)
                                             Text(
                                                 text = "Pobrano ${upd.release.tagName} (${formatCacheSize(upd.apkFile.length())}) — gotowe do instalacji!",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = Color(0xFF10B981),
+                                                color = StatusColors.good,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                         Button(
                                             onClick = { onInstallUpdate(upd.apkFile) },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth().height(48.dp)
                                         ) {
                                             Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
@@ -1489,7 +1494,7 @@ fun SettingsScreen(
                                         )
                                         FilledTonalButton(
                                             onClick = onCheckForUpdates,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = AppShapes.medium,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.Refresh, contentDescription = null)
@@ -1501,7 +1506,7 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onOpenGitHubReleases,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1533,7 +1538,7 @@ internal fun SettingsHubCategoryCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
@@ -1553,7 +1558,7 @@ internal fun SettingsHubCategoryCard(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(AppShapes.medium)
                     .background(accentColor.copy(alpha = if (isDark) 0.22f else 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1593,7 +1598,7 @@ internal fun SettingsGroupCard(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = AppShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
@@ -1732,13 +1737,13 @@ private fun ProgressSyncSettings(extras: pl.radiodrive.app.data.ExtrasSettings, 
             onCheckedChange = actions.setAuto
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            FilledTonalButton(onClick = actions.syncNow, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) { Text("Synchronizuj teraz") }
+            FilledTonalButton(onClick = actions.syncNow, shape = AppShapes.medium, modifier = Modifier.weight(1f)) { Text("Synchronizuj teraz") }
             TextButton(onClick = actions.disconnect) { Text("Odłącz") }
         }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = actions.createFile, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) { Text("Utwórz plik") }
-            OutlinedButton(onClick = actions.pickFile, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) { Text("Wskaż istniejący") }
+            OutlinedButton(onClick = actions.createFile, shape = AppShapes.medium, modifier = Modifier.weight(1f)) { Text("Utwórz plik") }
+            OutlinedButton(onClick = actions.pickFile, shape = AppShapes.medium, modifier = Modifier.weight(1f)) { Text("Wskaż istniejący") }
         }
     }
 }
@@ -1779,11 +1784,11 @@ private fun AutoBackupSettings(
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = onPickFolder, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+        OutlinedButton(onClick = onPickFolder, shape = AppShapes.medium, modifier = Modifier.weight(1f)) {
             Text(if (hasFolder) "Zmień folder" else "Wybierz folder")
         }
         if (hasFolder) {
-            OutlinedButton(onClick = onBackupNow, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = onBackupNow, shape = AppShapes.medium, modifier = Modifier.weight(1f)) {
                 Text("Kopia teraz")
             }
         }

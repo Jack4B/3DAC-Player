@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -50,6 +49,8 @@ import pl.radiodrive.app.model.RemoteStationResult
 import pl.radiodrive.app.ui.RemoteSearchUiState
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
 
 private data class QuickDirectoryFilter(
     val label: String,
@@ -138,14 +139,14 @@ fun AddStationSheet(
                         placeholder = { Text("Nazwa stacji (np. Chillizet, Eska, BBC)...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = {
                             onSearchRemote(query, selectedFilter.country, selectedFilter.tag)
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         modifier = Modifier.height(54.dp)
                     ) {
                         Text("Szukaj")
@@ -187,7 +188,7 @@ fun AddStationSheet(
 
                     !remoteSearch.error.isNullOrBlank() -> {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.medium,
                             color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -226,7 +227,7 @@ fun AddStationSheet(
                             items(remoteSearch.results, key = { it.stationUuid }) { remote ->
                                 val alreadyAdded = remote.streamUrl.trim().lowercase() in existingUrls
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
+                                    shape = AppShapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -239,7 +240,7 @@ fun AddStationSheet(
                                             artworkPathOrUrl = remote.faviconUrl,
                                             fallbackLabel = remote.name,
                                             fallbackIcon = Icons.Rounded.Radio,
-                                            cornerRadius = 12.dp,
+                                            cornerRadius = Corners.small,
                                             modifier = Modifier.size(46.dp)
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
@@ -267,7 +268,7 @@ fun AddStationSheet(
                                                 onClick = {},
                                                 enabled = false,
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                                shape = RoundedCornerShape(12.dp)
+                                                shape = AppShapes.small
                                             ) {
                                                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
@@ -277,7 +278,7 @@ fun AddStationSheet(
                                             Button(
                                                 onClick = { onAddRemoteStation(remote) },
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                                shape = RoundedCornerShape(12.dp)
+                                                shape = AppShapes.small
                                             ) {
                                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
@@ -329,7 +330,7 @@ fun AddStationSheet(
                             onDismiss()
                         },
                         enabled = manualName.isNotBlank() && manualUrl.startsWith("http"),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Zapisz własną stację")

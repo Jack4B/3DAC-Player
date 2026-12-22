@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -69,6 +68,8 @@ import pl.radiodrive.app.system.AudioOutputRouteInfo
 import java.util.Locale
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.components.ValueSlider
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.StatusColors
 
 private val BandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
 
@@ -164,7 +165,7 @@ fun EqualizerSheet(
                             else -> "64-bit Float · Korektor wyłączony (Flat)"
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (pureDirect) Color(0xFF10B981)
+                        color = if (pureDirect) StatusColors.good
                         else if (settings.eqEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -204,12 +205,12 @@ fun EqualizerSheet(
 
             // 2. Bit-Perfect Pure Direct Master Switch
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = if (pureDirect) Color(0xFF10B981).copy(alpha = 0.14f)
+                shape = AppShapes.large,
+                color = if (pureDirect) StatusColors.good.copy(alpha = 0.14f)
                 else MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(
                     1.dp,
-                    if (pureDirect) Color(0xFF10B981).copy(alpha = 0.55f)
+                    if (pureDirect) StatusColors.good.copy(alpha = 0.55f)
                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -224,7 +225,7 @@ fun EqualizerSheet(
                     Icon(
                         imageVector = Icons.Rounded.HighQuality,
                         contentDescription = null,
-                        tint = if (pureDirect) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                        tint = if (pureDirect) StatusColors.good else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -232,7 +233,7 @@ fun EqualizerSheet(
                             text = "Bit-Perfect Pure Direct",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (pureDirect) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
+                            color = if (pureDirect) StatusColors.good else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -253,7 +254,7 @@ fun EqualizerSheet(
             ) {
                 // 3. Live Interactive EQ Frequency Curve
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
@@ -307,7 +308,7 @@ fun EqualizerSheet(
 
                 // 5. 5-band manual sliders (-6 dB .. +6 dB) -> fixed-width non-wrapping labels
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -356,7 +357,7 @@ fun EqualizerSheet(
 
                 // 6. Autorski Silnik Sceny 3D, Lampy i Crossfeedu (FLAC Mastering 64-bit)
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -488,13 +489,13 @@ fun EqualizerSheet(
 
                 // 6B. Akustyka Jazdy GPS (Speed-Adaptive Road-Noise Car DSP)
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.large,
                     color = if (settings.roadNoiseDspEnabled && !pureDirect) {
-                        Color(0xFF00F0FF).copy(alpha = 0.08f)
+                        StatusColors.info.copy(alpha = 0.08f)
                     } else MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(
                         1.dp,
-                        if (settings.roadNoiseDspEnabled && !pureDirect) Color(0xFF00F0FF).copy(alpha = 0.42f)
+                        if (settings.roadNoiseDspEnabled && !pureDirect) StatusColors.info.copy(alpha = 0.42f)
                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -511,7 +512,7 @@ fun EqualizerSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Speed,
                                 contentDescription = null,
-                                tint = Color(0xFF00C2D1),
+                                tint = StatusColors.info,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -519,7 +520,7 @@ fun EqualizerSheet(
                                     text = "Akustyka Jazdy GPS (Road-Noise DSP)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (settings.roadNoiseDspEnabled) Color(0xFF00C2D1) else MaterialTheme.colorScheme.onSurface
+                                    color = if (settings.roadNoiseDspEnabled) StatusColors.info else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Powyżej 35 km/h płynnie kompensuje w 64-bit szum opon (62 Hz) i wiatru (2.8 kHz), nie zmieniając presetu EQ.",
@@ -550,7 +551,7 @@ fun EqualizerSheet(
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -565,7 +566,7 @@ fun EqualizerSheet(
                                         text = "Prędkość: ${activeVehicleSpeedKmh.toInt()} km/h",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00C2D1)
+                                        color = StatusColors.info
                                     )
                                     Text(
                                         text = String.format(
@@ -598,7 +599,7 @@ fun EqualizerSheet(
 
                 // 7. Dynamika, Auto-Headroom, Sub-Bass Shelf & Limiter
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -670,7 +671,7 @@ private fun DspValuePill(
     highlighted: Boolean
 ) {
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = AppShapes.pill,
         color = if (highlighted) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
@@ -780,13 +781,13 @@ private fun SignalPathCard(
         outputRoute.bluetoothCodec.isNotBlank()
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = if (audioFormat.isHiRes || settings.bitPerfectDirect) {
-            Color(0xFF10B981).copy(alpha = 0.14f)
+            StatusColors.good.copy(alpha = 0.14f)
         } else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
         border = BorderStroke(
             1.dp,
-            if (audioFormat.isHiRes || settings.bitPerfectDirect) Color(0xFF10B981).copy(alpha = 0.45f)
+            if (audioFormat.isHiRes || settings.bitPerfectDirect) StatusColors.good.copy(alpha = 0.45f)
             else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
         ),
         modifier = Modifier.fillMaxWidth()
@@ -808,13 +809,13 @@ private fun SignalPathCard(
                     Icon(
                         imageVector = if (isBt) Icons.Rounded.BluetoothAudio else Icons.Rounded.Speaker,
                         contentDescription = null,
-                        tint = if (audioFormat.isHiRes || settings.bitPerfectDirect) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                        tint = if (audioFormat.isHiRes || settings.bitPerfectDirect) StatusColors.good else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = if (audioFormat.isHiRes) "Ścieżka sygnału · HI-RES" else "Ścieżka sygnału (Signal Path)",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (audioFormat.isHiRes || settings.bitPerfectDirect) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                        color = if (audioFormat.isHiRes || settings.bitPerfectDirect) StatusColors.good else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -874,22 +875,22 @@ private fun MasteringAuditHudCard(
     audioFormat: AudioFormatBadge
 ) {
     val verdictColor = when (telemetry.auditVerdict) {
-        LosslessAuditVerdict.VERIFIED_LOSSLESS -> Color(0xFF10B981)
-        LosslessAuditVerdict.POSSIBLE_TRANSCODE_320K -> Color(0xFFF59E0B)
-        LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K -> Color(0xFFEF4444)
+        LosslessAuditVerdict.VERIFIED_LOSSLESS -> StatusColors.good
+        LosslessAuditVerdict.POSSIBLE_TRANSCODE_320K -> StatusColors.warning
+        LosslessAuditVerdict.SUSPECT_FAKE_FLAC_128K -> StatusColors.bad
         LosslessAuditVerdict.LOSSY_SOURCE -> MaterialTheme.colorScheme.onSurfaceVariant
-        LosslessAuditVerdict.ANALYZING -> Color(0xFF00C2D1)
+        LosslessAuditVerdict.ANALYZING -> StatusColors.info
     }
 
     val drColor = when {
-        telemetry.dynamicRangeDr >= 12 -> Color(0xFF10B981)
-        telemetry.dynamicRangeDr >= 8 -> Color(0xFF00C2D1)
-        telemetry.dynamicRangeDr > 0 -> Color(0xFFF59E0B)
+        telemetry.dynamicRangeDr >= 12 -> StatusColors.good
+        telemetry.dynamicRangeDr >= 8 -> StatusColors.info
+        telemetry.dynamicRangeDr > 0 -> StatusColors.warning
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, verdictColor.copy(alpha = 0.38f)),
         modifier = Modifier.fillMaxWidth()
@@ -940,7 +941,7 @@ private fun MasteringAuditHudCard(
                     label = "True Peak",
                     value = if (telemetry.truePeakDbfs <= -58f) "-- dB"
                     else String.format(Locale.US, "%.1f dB", telemetry.truePeakDbfs),
-                    accent = if (telemetry.isClippingRisk) Color(0xFFEF4444) else Color(0xFF10B981),
+                    accent = if (telemetry.isClippingRisk) StatusColors.bad else StatusColors.good,
                     modifier = Modifier.weight(1f)
                 )
                 MasteringMetricTile(
@@ -968,16 +969,17 @@ private fun MasteringAuditHudCard(
                         text = String.format(Locale.US, "%+.2f", telemetry.phaseCorrelation),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (telemetry.phaseCorrelation < 0f) Color(0xFFEF4444) else Color(0xFF10B981)
+                        color = if (telemetry.phaseCorrelation < 0f) StatusColors.bad else StatusColors.good
                     )
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
-                        .clip(RoundedCornerShape(50))
+                        .clip(AppShapes.pill)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
+                    val barColor = if (telemetry.phaseCorrelation < 0f) StatusColors.bad else StatusColors.good
                     Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
                         val midX = size.width * 0.5f
                         val norm = telemetry.phaseCorrelation.coerceIn(-1f, 1f)
@@ -985,7 +987,7 @@ private fun MasteringAuditHudCard(
                         val left = minOf(midX, barEnd)
                         val width = kotlin.math.abs(barEnd - midX).coerceAtLeast(3.dp.toPx())
                         drawRect(
-                            color = if (norm < 0f) Color(0xFFEF4444) else Color(0xFF10B981),
+                            color = barColor,
                             topLeft = Offset(left, 0f),
                             size = androidx.compose.ui.geometry.Size(width, size.height)
                         )
@@ -1032,7 +1034,7 @@ private fun MasteringMetricTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = AppShapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
     ) {
@@ -1153,7 +1155,7 @@ private fun AutoEqCard(
     val others = remember(profiles, activeDeviceKey) {
         profiles.filterKeys { it != activeDeviceKey }.mapNotNull { (k, v) -> pl.radiodrive.app.data.AutoEq.decode(v)?.let { k to it } }
     }
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("AutoEQ · korekcja słuchawek", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(

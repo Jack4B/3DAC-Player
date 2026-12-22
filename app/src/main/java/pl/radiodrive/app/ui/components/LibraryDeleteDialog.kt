@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.LibraryDeleteScope
 import pl.radiodrive.app.data.LibraryDeleteTarget
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /**
  * Unified, safe 2-choice deletion confirmation dialog for Music Tracks, Albums/Groups, and Audiobooks:
@@ -70,7 +70,7 @@ fun LibraryDeleteConfirmDialog(
 
                 FilledTonalButton(
                     onClick = { onConfirm(LibraryDeleteScope.LIBRARY_ONLY) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -80,7 +80,7 @@ fun LibraryDeleteConfirmDialog(
 
                 Button(
                     onClick = { onConfirm(LibraryDeleteScope.LIBRARY_AND_SOURCE_FILES) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.medium,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError

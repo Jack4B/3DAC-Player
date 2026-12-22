@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -55,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.radiodrive.app.cast.RemoteKind
 import pl.radiodrive.app.cast.RemotePlayback
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
@@ -115,7 +115,7 @@ fun RemotePlaybackSheet(remote: RemotePlayback, onDismiss: () -> Unit) {
 
             val connected = st.connected
             if (connected != null) {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             if (st.connecting) "Łączę z: ${connected.name}…" else "Gra na: ${connected.name}",
@@ -179,7 +179,7 @@ fun RemotePlaybackSheet(remote: RemotePlayback, onDismiss: () -> Unit) {
                 val isCurrent = d.id == connected?.id
                 Surface(
                     onClick = { remote.playOn(d) },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.medium,
                     color = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {

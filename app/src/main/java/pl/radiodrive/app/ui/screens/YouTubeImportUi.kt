@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.TrackMatch
 import pl.radiodrive.app.data.YouTubeImportState
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /**
  * "Import z YouTube": turns a YouTube / YouTube Music playlist into a playlist of the user's own
@@ -206,7 +206,7 @@ private fun InputForm(
             }
         }
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = AppShapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -257,7 +257,7 @@ private fun FoundRow(match: TrackMatch, checked: Boolean, onToggle: () -> Unit) 
     val track = match.track ?: return
     Surface(
         onClick = onToggle,
-        shape = RoundedCornerShape(14.dp),
+        shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
     ) {

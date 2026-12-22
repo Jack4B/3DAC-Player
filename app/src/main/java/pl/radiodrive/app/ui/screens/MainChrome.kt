@@ -5,9 +5,13 @@ import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
@@ -60,15 +64,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -76,11 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.model.MainTab
 import pl.radiodrive.app.model.PlaybackSource
@@ -89,17 +85,21 @@ import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.components.MiniPlayerSwipeAction
 import pl.radiodrive.app.ui.components.PlayerGestureMath
+import pl.radiodrive.app.ui.components.CoverTheme
+import pl.radiodrive.app.ui.components.appGlass
+import pl.radiodrive.app.ui.components.appGlassBar
+import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.ui.theme.isDark
 import pl.radiodrive.app.util.TimeFormatters
-import java.io.File
 
 /**
- * Floating Glass Mini-Player docked smoothly above the Bottom Navigation Bar.
+ * What is playing now, in the colours of its cover. It has no background of its own: it sits on the
+ * glass of [FloatingBottomBar], or of its own bar in landscape. Swipe up opens the player, sideways skips.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-internal fun FloatingGlassMiniPlayer(
+internal fun MiniPlayer(
     state: PlayerUiState,
-    hazeState: HazeState,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSwipeNext: () -> Unit,
@@ -110,7 +110,6 @@ internal fun FloatingGlassMiniPlayer(
     val isRadio = state.activeSource == PlaybackSource.RADIO
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
     val isAdBusy = state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val density = LocalDensity.current
     val expandThresholdPx = with(density) { 42.dp.toPx() }
@@ -124,36 +123,15 @@ internal fun FloatingGlassMiniPlayer(
         (livePositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else null
 
-    val hasArt = state.liveArtworkPath.isNotBlank() && (
-        state.liveArtworkPath.startsWith("http") || File(state.liveArtworkPath).exists()
-    )
-    val shape = RoundedCornerShape(20.dp)
-
+    CoverTheme(state) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .background(if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f) else Color.Transparent)
             .graphicsLayer {
                 translationX = shiftX.value
                 translationY = shiftY.value
             }
-            .clip(shape)
-            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin())
-            .background(
-                if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f)
-                else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.68f else 0.80f)
-            )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.8f),
-                        MaterialTheme.colorScheme.primary.copy(alpha = if (state.isPlaying) 0.4f else 0.14f),
-                        if (isDark) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.outlineVariant
-                    )
-                ),
-                shape
-            )
             .pointerInput(state.activeSource) {
                 var totalX = 0f
                 var totalY = 0f
@@ -199,24 +177,11 @@ internal fun FloatingGlassMiniPlayer(
             }
             .clickable(onClick = onExpand)
     ) {
-        if (hasArt && !isAdBusy) {
-            val model: Any = if (state.liveArtworkPath.startsWith("http")) state.liveArtworkPath else File(state.liveArtworkPath)
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .blur(26.dp)
-                    .alpha(if (isDark) 0.22f else 0.12f)
-            )
-        }
-
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -232,10 +197,10 @@ internal fun FloatingGlassMiniPlayer(
                         PlaybackSource.OFFLINE -> Icons.Rounded.Album
                         PlaybackSource.AUDIOBOOK -> Icons.AutoMirrored.Rounded.MenuBook
                     },
-                    cornerRadius = 12.dp,
+                    cornerRadius = Corners.small,
                     brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
                     isLogoMode = isRadio,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(46.dp)
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -267,7 +232,7 @@ internal fun FloatingGlassMiniPlayer(
                             else -> state.liveSubtitle
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), // readable on glass over a white cover
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -292,7 +257,7 @@ internal fun FloatingGlassMiniPlayer(
 
                 FilledTonalIconButton(
                     onClick = onTogglePlayPause,
-                    shape = RoundedCornerShape(13.dp),
+                    shape = AppShapes.medium,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -322,31 +287,32 @@ internal fun FloatingGlassMiniPlayer(
                         .fillMaxWidth()
                         .height(2.5.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
                 )
             }
         }
     }
+    }
 }
 
 /**
- * Right-edge Glass Navigation Rail for Landscape mode (thumb-friendly on wide 20:9 displays like Realme GT 7T).
+ * Right-edge Navigation Rail for Landscape mode (thumb-friendly on wide 20:9 displays like Realme GT 7T).
  * Replaces both the bulky Top Bar and Bottom Nav Bar in landscape so content gets 2x more vertical height!
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 internal fun RightSideNavRail(
     tabOrder: List<MainTab>,
     selectedTab: MainTab,
     isBatteryUnrestricted: Boolean,
-    hazeState: HazeState,
     onSelectTab: (MainTab) -> Unit,
     onEnterCarMode: () -> Unit,
     onOpenSettings: () -> Unit,
     /** Counters on tab icons (e.g. new podcast episodes). */
     badges: Map<MainTab, Int> = emptyMap()
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     Surface(
         color = Color.Transparent,
         border = BorderStroke(
@@ -355,8 +321,8 @@ internal fun RightSideNavRail(
         ),
         modifier = Modifier
             .fillMaxHeight()
-            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin())
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.72f else 0.86f))
+            // solid: the content is next to it, not behind it
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .statusBarsPadding()
             .navigationBarsPadding()
             .displayCutoutPadding()
@@ -372,7 +338,7 @@ internal fun RightSideNavRail(
             // Top: 1-tap Car Mode launcher
             Surface(
                 onClick = onEnterCarMode,
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.medium,
                 color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
                 modifier = Modifier.fillMaxWidth()
@@ -410,7 +376,7 @@ internal fun RightSideNavRail(
                     Surface(
                         selected = isSelected,
                         onClick = { onSelectTab(tab) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.medium,
                         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
                         else Color.Transparent,
                         border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
@@ -481,33 +447,46 @@ internal fun RightSideNavRail(
     }
 }
 
-@OptIn(ExperimentalHazeMaterialsApi::class)
+/**
+ * The bottom of the screen: one floating piece of glass with the mini-player on top (when
+ * [showMiniPlayer]) and the tabs below it. The list scrolls behind it, so its bottom padding comes
+ * from [onHeights]: the height of the mini-player and of the tabs, in pixels.
+ */
 @Composable
-internal fun RadioDriveBottomNavBar(
+internal fun FloatingBottomBar(
     tabOrder: List<MainTab>,
     selectedTab: MainTab,
     hazeState: HazeState,
     onSelectTab: (MainTab) -> Unit,
+    showMiniPlayer: Boolean,
+    modifier: Modifier = Modifier,
+    onHeights: (miniPlayerPx: Int?, tabsPx: Int?) -> Unit = { _, _ -> },
     /** Counters on tab icons (e.g. new podcast episodes). */
-    badges: Map<MainTab, Int> = emptyMap()
+    badges: Map<MainTab, Int> = emptyMap(),
+    miniPlayer: @Composable () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Surface(
-        color = Color.Transparent,
-        border = BorderStroke(
-            0.5.dp,
-            if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin())
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.62f else 0.78f))
+    val isDark = MaterialTheme.isDark
+    Column(
+        modifier = modifier
             .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .appGlass(hazeState, AppShapes.extraLarge)
+            .pointerInput(Unit) {} // a tap between the buttons does not reach the list behind
     ) {
+        AnimatedVisibility(
+            visible = showMiniPlayer,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Box(Modifier.onSizeChanged { onHeights(it.height, null) }) { miniPlayer() }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .onSizeChanged { onHeights(null, it.height) }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -523,7 +502,7 @@ internal fun RadioDriveBottomNavBar(
                 Surface(
                     selected = isSelected,
                     onClick = { onSelectTab(tab) },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.large,
                     color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.2f else 0.12f)
                     else Color.Transparent,
                     modifier = Modifier
@@ -540,7 +519,7 @@ internal fun RadioDriveBottomNavBar(
                                 imageVector = icon,
                                 contentDescription = null, // the visible label below already names the tab
                                 tint = if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -550,7 +529,7 @@ internal fun RadioDriveBottomNavBar(
                             style = if (tabOrder.size > 4) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -563,7 +542,6 @@ internal fun RadioDriveBottomNavBar(
 
 // ==================== CLEAN MODERN TOP BAR & BOTTOM NAV ====================
 
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 internal fun CleanAppTopBar(
     title: String,
@@ -575,12 +553,11 @@ internal fun CleanAppTopBar(
     modifier: Modifier = Modifier,
     onOpenSearch: (() -> Unit)? = null
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin())
-            .background(MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.52f else 0.72f))
+            .appGlassBar(hazeState)
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -618,7 +595,7 @@ internal fun CleanAppTopBar(
             }
             Surface(
                 onClick = onEnterCarMode,
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.medium,
                 color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f))
             ) {

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
@@ -25,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.ui.theme.AppShapes
 
 /**
  * Pure helper for precision scrubbing calculations (unit-testable).
@@ -156,7 +156,7 @@ fun PrecisionSeekBar(
                             onSeekCommitted(next)
                         },
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = AppShapes.small,
                         modifier = Modifier
                             .weight(1f)
                             .height(32.dp)
