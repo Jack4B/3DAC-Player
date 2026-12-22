@@ -1,10 +1,7 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.util.stableKeys
-import pl.radiodrive.app.util.plural
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -61,11 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import pl.radiodrive.app.data.SmartPlaylists
 import pl.radiodrive.app.data.UserPlaylist
 import pl.radiodrive.app.model.OfflineTrack
-import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.plural
+import pl.radiodrive.app.util.stableKeys
 
 /** Everything the playlist UI can do; built once in MainActivity and provided via [LocalPlaylistActions]. */
 class PlaylistActions(
@@ -273,7 +274,7 @@ fun PlaylistDetailSheet(
     var showMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val readOnly = pl.radiodrive.app.data.SmartPlaylists.isSmart(playlist.id)
+    val readOnly = SmartPlaylists.isSmart(playlist.id)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(

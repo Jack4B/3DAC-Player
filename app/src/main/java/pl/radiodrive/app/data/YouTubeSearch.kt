@@ -1,12 +1,16 @@
 package pl.radiodrive.app.data
 
-import org.json.JSONArray
-import org.json.JSONObject
-import pl.radiodrive.app.util.AppHttp
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+import pl.radiodrive.app.util.AppHttp
 
 /** A channel found by a YouTube search. */
 data class YouTubeChannelHit(
@@ -118,7 +122,7 @@ object YouTubeSearch {
                 "youtube#channel" -> channels += YouTubeChannelHit(id.optString("channelId"), unescape(sn.optString("title")), thumb)
                 "youtube#video" -> {
                     val published = sn.optString("publishedAt")
-                    val ms = runCatching { java.time.Instant.parse(published).toEpochMilli() }.getOrDefault(0L)
+                    val ms = runCatching { Instant.parse(published).toEpochMilli() }.getOrDefault(0L)
                     val state = sn.optString("liveBroadcastContent")
                     videos += YouTubeVideoHit(
                         videoId = id.optString("videoId"),
@@ -164,7 +168,7 @@ object YouTubeSearch {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { readCapped(it, 2_000_000) }.orEmpty()
             if (code == 403 && body.contains("quotaExceeded")) throw QuotaExceeded()
-            if (code !in 200..299) throw java.io.IOException("HTTP $code")
+            if (code !in 200..299) throw IOException("HTTP $code")
             return JSONObject(body)
         } finally {
             conn.disconnect()
@@ -185,7 +189,7 @@ object YouTubeSearch {
     }
 
     fun formatSubscribers(n: Long): String = when {
-        n >= 1_000_000 -> "%.1f mln subskrybentów".format(java.util.Locale.forLanguageTag("pl"), n / 1_000_000.0).replace(",0 ", " ")
+        n >= 1_000_000 -> "%.1f mln subskrybentów".format(Locale.forLanguageTag("pl"), n / 1_000_000.0).replace(",0 ", " ")
         n >= 1_000 -> "${n / 1_000} tys. subskrybentów"
         else -> "$n subskrybentów"
     }
@@ -213,7 +217,7 @@ object YouTubeSearch {
         }
     }
 
-    private fun readCapped(input: java.io.InputStream, max: Int): String {
+    private fun readCapped(input: InputStream, max: Int): String {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
         while (true) {

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import java.text.Normalizer
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.OfflineSortOrder
@@ -188,7 +189,7 @@ object OfflineLibraryOrganizer {
     }
 
     private fun normalizeSeriesKey(raw: String): String =
-        java.text.Normalizer.normalize(cleanBoxsetSeriesName(raw).lowercase(), java.text.Normalizer.Form.NFD)
+        Normalizer.normalize(cleanBoxsetSeriesName(raw).lowercase(), Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
             .replace('ł', 'l')
             .replace(Regex("""^(skladanka|various\s+artists)\s+"""), "")

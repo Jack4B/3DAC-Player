@@ -1,18 +1,23 @@
 package pl.radiodrive.app.data
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.util.AppHttp
-import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Locale
-import javax.xml.parsers.DocumentBuilderFactory
 import pl.radiodrive.app.util.quietly
 
 data class PodcastSubscription(
@@ -78,15 +83,15 @@ object PodcastCodec {
     private const val MAX_PROGRESS = 1000
 
     /** "Wkrótce · dziś 19:00", "Wkrótce · jutro 8:30", "Wkrótce · 24 gru 19:00" or just "Wkrótce". */
-    fun upcomingLabel(scheduledMs: Long, nowMs: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    fun upcomingLabel(scheduledMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         if (scheduledMs <= 0L) return "Wkrótce"
-        val at = java.time.Instant.ofEpochMilli(scheduledMs).atZone(zone)
-        val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val at = Instant.ofEpochMilli(scheduledMs).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val time = "%d:%02d".format(at.hour, at.minute)
-        val day = when (java.time.temporal.ChronoUnit.DAYS.between(today, at.toLocalDate())) {
+        val day = when (ChronoUnit.DAYS.between(today, at.toLocalDate())) {
             0L -> "dziś"
             1L -> "jutro"
-            else -> java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.forLanguageTag("pl-PL")).format(at)
+            else -> DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("pl-PL")).format(at)
         }
         return "Wkrótce · $day $time"
     }
@@ -515,7 +520,7 @@ object PodcastClient {
                 }
                 if (code != 200) return null
                 val bytes = conn.inputStream.use { input ->
-                    val out = java.io.ByteArrayOutputStream()
+                    val out = ByteArrayOutputStream()
                     val buf = ByteArray(16 * 1024)
                     while (true) {
                         val n = input.read(buf)
@@ -601,7 +606,7 @@ object PodcastClient {
     }
 
     private fun readCapped(conn: HttpURLConnection, max: Int): String? = conn.inputStream.use { input ->
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
         while (true) {
             val n = input.read(buf)

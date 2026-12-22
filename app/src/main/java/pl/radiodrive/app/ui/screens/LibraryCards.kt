@@ -1,8 +1,5 @@
 package pl.radiodrive.app.ui.screens
 
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import pl.radiodrive.app.util.plural
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
@@ -38,8 +39,12 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -50,10 +55,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,14 +69,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.BasicTextField
 import pl.radiodrive.app.data.CommutePlanResult
-import androidx.compose.material.icons.rounded.Podcasts
-import pl.radiodrive.app.data.coverFor
+import pl.radiodrive.app.data.FeedEpisode
+import pl.radiodrive.app.data.PodcastCommutePlan
 import pl.radiodrive.app.data.RadioLibraryMatch
+import pl.radiodrive.app.data.coverFor
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineGroup
@@ -77,16 +86,12 @@ import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.components.heroSource
-import pl.radiodrive.app.util.TimeFormatters
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import pl.radiodrive.app.ui.components.step
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.ui.theme.StatusColors
+import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.plural
 
 @Composable
 internal fun StationRowCard(
@@ -586,8 +591,8 @@ internal fun SmartCommuteCard(
     onSelectMinutes: (Int) -> Unit,
     onPlayBook: (Audiobook) -> Unit,
     onPlayAlbum: (OfflineGroup) -> Unit,
-    podcastPlan: pl.radiodrive.app.data.PodcastCommutePlan? = null,
-    onPlayPodcasts: (List<pl.radiodrive.app.data.FeedEpisode>, String) -> Unit = { _, _ -> }
+    podcastPlan: PodcastCommutePlan? = null,
+    onPlayPodcasts: (List<FeedEpisode>, String) -> Unit = { _, _ -> }
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
@@ -922,5 +927,35 @@ internal fun RadioToHiFiBridgeBanner(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun EmptyLibraryCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    buttonLabel: String,
+    onClick: () -> Unit
+) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(text = description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(onClick = onClick, shape = AppShapes.medium) { Text(buttonLabel) }
+        }
+    }
+}
+
+@Composable
+internal fun EmptyFilterNotice(message: String) {
+    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(text = message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(18.dp))
     }
 }

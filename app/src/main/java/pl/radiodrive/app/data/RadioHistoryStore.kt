@@ -1,9 +1,10 @@
 package pl.radiodrive.app.data
 
+import java.text.Normalizer
+import java.util.Calendar
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.model.RadioHistoryEntry
-import java.util.Calendar
 
 /** Persistent radio "what was playing" history: JSON codec, search/filter and day grouping. */
 object RadioHistoryStore {
@@ -61,7 +62,7 @@ object RadioHistoryStore {
     }
 
     private fun fold(s: String): String =
-        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .replace('ł', 'l')
 }

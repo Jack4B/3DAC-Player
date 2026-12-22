@@ -1,10 +1,11 @@
 package pl.radiodrive.app.data
 
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.util.AppHttp
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** One listen for ListenBrainz (https://listenbrainz.readthedocs.io/en/latest/users/json.html). */
 data class LbListen(
@@ -113,7 +114,7 @@ class ListenBrainzClient(private val token: String) {
         } finally {
             conn.disconnect()
         }
-    } catch (e: java.io.IOException) {
+    } catch (e: IOException) {
         Result.Failed(e.message ?: "Brak sieci", retryable = true)
     }
 

@@ -1,7 +1,5 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.util.plural
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -33,9 +31,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -75,13 +74,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import java.io.File
 import pl.radiodrive.app.data.AlbumRichInfo
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.OfflineTrack
@@ -89,16 +91,15 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.MediaCoverTileCard
 import pl.radiodrive.app.ui.components.heroFade
 import pl.radiodrive.app.ui.components.heroTarget
-import pl.radiodrive.app.util.stableKeys
-import androidx.compose.ui.zIndex
-import pl.radiodrive.app.ui.components.MediaCoverTileCard
-import pl.radiodrive.app.util.TimeFormatters
-import java.io.File
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.plural
+import pl.radiodrive.app.util.stableKeys
 
 /**
  * Full-screen Apple Music / Tidal-inspired Album & Artist Detail View.
@@ -884,7 +885,7 @@ fun AlbumOptionsSheet(
 
 @Composable
 private fun AlbumMenuActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     isDestructive: Boolean = false,

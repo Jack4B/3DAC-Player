@@ -1,11 +1,14 @@
 package pl.radiodrive.app.data
 
-import androidx.core.net.toUri
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,7 +20,6 @@ import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.AudiobookChapter
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineTrack
-import java.io.File
 import pl.radiodrive.app.util.quietly
 
 data class SafChildEntry(
@@ -591,12 +593,12 @@ class IncrementalLibraryIndexer(
         if (ext !in setOf("m4b", "m4a", "mp4", "mp3")) return emptyList()
         return runCatching {
             context.contentResolver.openFileDescriptor(file.uriString.toUri(), "r")?.use { pfd ->
-                java.io.FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                FileInputStream(pfd.fileDescriptor).channel.use { channel ->
                     val source = object : ByteSource {
                         override val size: Long = channel.size()
                         override fun read(position: Long, length: Int): ByteArray {
                             if (position < 0 || position >= size || length <= 0) return ByteArray(0)
-                            val buf = java.nio.ByteBuffer.allocate(minOf(length.toLong(), size - position).toInt())
+                            val buf = ByteBuffer.allocate(minOf(length.toLong(), size - position).toInt())
                             var p = position
                             while (buf.hasRemaining()) {
                                 val n = channel.read(buf, p)

@@ -1,19 +1,24 @@
 package pl.radiodrive.app.audio
 
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaConstants
+import pl.radiodrive.app.data.ArtworkProvider
+import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
+import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.AudiobookChapter
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.RadioStation
+import pl.radiodrive.app.util.TimeFormatters
 
 /**
  * Builds the MediaItems the player, the media session and the Android Auto browse tree use for
@@ -52,7 +57,7 @@ class LibraryMediaItems(private val context: Context) {
             .build()
 
     /** Audiobook chapter item; chapters embedded in a single M4B/MP3 are clipped out of that file. */
-    fun chapter(book: Audiobook, ch: pl.radiodrive.app.model.AudiobookChapter): MediaItem {
+    fun chapter(book: Audiobook, ch: AudiobookChapter): MediaItem {
         val builder = MediaItem.Builder()
             .setMediaId("book:${book.id}:${ch.chapterIndex}")
             .setUri(ch.fileUri.toUri())
@@ -109,12 +114,12 @@ class LibraryMediaItems(private val context: Context) {
     }
 
     fun artworkUri(artwork: String?): Uri? =
-        pl.radiodrive.app.data.ArtworkProvider.uriFor(context, artwork)
+        ArtworkProvider.uriFor(context, artwork)
 
     /** A podcast episode plays from its auto-downloaded copy when there is one. */
     fun playableUri(track: OfflineTrack): Uri {
-        if (pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(track)) {
-            pl.radiodrive.app.data.PodcastStore.downloadedFile(context, track.uriString)?.let { return Uri.fromFile(it) }
+        if (PodcastCodec.isPodcastTrack(track)) {
+            PodcastStore.downloadedFile(context, track.uriString)?.let { return Uri.fromFile(it) }
         }
         return track.uriString.toUri()
     }
@@ -124,10 +129,10 @@ class LibraryMediaItems(private val context: Context) {
         val now = System.currentTimeMillis()
         val upcoming = ep.isUpcoming(now)
         val status = when {
-            upcoming -> pl.radiodrive.app.data.PodcastCodec.upcomingLabel(ep.scheduledMs, now)
-            stored == pl.radiodrive.app.data.PodcastCodec.FINISHED -> "Wysłuchany"
-            stored != null && stored > 0L -> "Wznów od ${pl.radiodrive.app.util.TimeFormatters.formatTimestamp(stored)}"
-            pl.radiodrive.app.data.PodcastStore.downloadedFile(context, ep.audioUrl) != null -> "Pobrany"
+            upcoming -> PodcastCodec.upcomingLabel(ep.scheduledMs, now)
+            stored == PodcastCodec.FINISHED -> "Wysłuchany"
+            stored != null && stored > 0L -> "Wznów od ${TimeFormatters.formatTimestamp(stored)}"
+            PodcastStore.downloadedFile(context, ep.audioUrl) != null -> "Pobrany"
             else -> feed.subscription.title
         }
         return MediaItem.Builder()

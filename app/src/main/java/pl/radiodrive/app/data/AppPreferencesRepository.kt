@@ -2,21 +2,26 @@ package pl.radiodrive.app.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
+import pl.radiodrive.app.alarm.AlarmConfig
+import pl.radiodrive.app.audio.ReplayGainMode
 import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppColorPalette
 import pl.radiodrive.app.model.AppSettings
@@ -34,14 +39,15 @@ import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.model.RepeatModeOption
 import pl.radiodrive.app.model.SavedRadioTrack
 import pl.radiodrive.app.model.StartupTabChoice
+import pl.radiodrive.app.util.AppLog
 
 private val Context.radioDriveDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "radiodrive_prefs",
     // A damaged file (storage full, battery pulled) would crash every start: begin with the defaults
     // instead; the library and audiobook progress are kept elsewhere.
-    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { e ->
-        pl.radiodrive.app.util.AppLog.w("Ustawienia", "plik ustawień był uszkodzony – wczytano domyślne", e)
-        androidx.datastore.preferences.core.emptyPreferences()
+    corruptionHandler = ReplaceFileCorruptionHandler { e ->
+        AppLog.w("Ustawienia", "plik ustawień był uszkodzony – wczytano domyślne", e)
+        emptyPreferences()
     }
 )
 
@@ -183,8 +189,8 @@ class AppPreferencesRepository(private val context: Context) {
                 ?.let { runCatching { RepeatModeOption.valueOf(it) }.getOrNull() }
                 ?: RepeatModeOption.OFF,
             replayGainMode = prefs[Keys.REPLAY_GAIN_MODE]
-                ?.let { runCatching { pl.radiodrive.app.audio.ReplayGainMode.valueOf(it) }.getOrNull() }
-                ?: pl.radiodrive.app.audio.ReplayGainMode.OFF,
+                ?.let { runCatching { ReplayGainMode.valueOf(it) }.getOrNull() }
+                ?: ReplayGainMode.OFF,
             replayGainPreampDb = (prefs[Keys.REPLAY_GAIN_PREAMP_DB] ?: 0).coerceIn(-6, 6),
             carModeKeepScreenOn = prefs[Keys.CAR_MODE_KEEP_SCREEN_ON] ?: true,
             carNightDimmer = prefs[Keys.CAR_NIGHT_DIMMER] ?: false,
@@ -381,7 +387,7 @@ class AppPreferencesRepository(private val context: Context) {
         context.radioDriveDataStore.edit { it[Keys.STEREO_WIDTH_PERCENT] = percent.coerceIn(60, 160) }
     }
 
-    suspend fun setReplayGainMode(mode: pl.radiodrive.app.audio.ReplayGainMode) {
+    suspend fun setReplayGainMode(mode: ReplayGainMode) {
         context.radioDriveDataStore.edit { it[Keys.REPLAY_GAIN_MODE] = mode.name }
     }
 
@@ -894,11 +900,11 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val alarmKey = stringPreferencesKey("alarm_v1")
 
-    val alarmFlow: Flow<pl.radiodrive.app.alarm.AlarmConfig> = context.radioDriveDataStore.data
-        .map { pl.radiodrive.app.alarm.AlarmConfig.decode(it[alarmKey]) }
+    val alarmFlow: Flow<AlarmConfig> = context.radioDriveDataStore.data
+        .map { AlarmConfig.decode(it[alarmKey]) }
         .distinctUntilChanged()
 
-    suspend fun setAlarm(config: pl.radiodrive.app.alarm.AlarmConfig) {
+    suspend fun setAlarm(config: AlarmConfig) {
         context.radioDriveDataStore.edit { it[alarmKey] = config.encode() }
     }
 
@@ -921,7 +927,7 @@ class AppPreferencesRepository(private val context: Context) {
             // first: what was counted before 3.8.9 must not include this play twice
             val years = yearStatsOf(prefs)
             prefs[listeningTopsKey] = ListeningStats.recordPlay(prefs[listeningTopsKey].orEmpty(), artist, album, title)
-            prefs[yearStatsKey] = YearStats.recordPlay(years, java.time.LocalDate.now().year, artist, title)
+            prefs[yearStatsKey] = YearStats.recordPlay(years, LocalDate.now().year, artist, title)
         }
     }
 
@@ -929,27 +935,27 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val yearStatsKey = stringPreferencesKey("listening_years_v1")
 
-    private fun yearStatsOf(p: androidx.datastore.preferences.core.Preferences): String =
+    private fun yearStatsOf(p: Preferences): String =
         YearStats.startFrom(p[yearStatsKey].orEmpty(), p[listeningStatsKey].orEmpty(), p[listeningTopsKey].orEmpty())
 
     val yearStatsFlow: Flow<String> = context.radioDriveDataStore.data.map(::yearStatsOf).distinctUntilChanged()
 
     /** Listening time of one station, book ([subtitle]: its author) or podcast, in the year of [day]. */
-    suspend fun addYearTime(day: java.time.LocalDate, kind: YearStats.Kind, title: String, subtitle: String, ms: Long) {
+    suspend fun addYearTime(day: LocalDate, kind: YearStats.Kind, title: String, subtitle: String, ms: Long) {
         context.radioDriveDataStore.edit { it[yearStatsKey] = YearStats.recordTime(yearStatsOf(it), day.year, kind, title, subtitle, ms) }
     }
 
     /** Listening time of one podcast (for the statistics and "Dla Ciebie"). */
     suspend fun addPodcastTime(feedUrl: String, title: String, ms: Long, silenceSavedMs: Long = 0L) {
         context.radioDriveDataStore.edit { prefs ->
-            prefs[yearStatsKey] = YearStats.recordTime(yearStatsOf(prefs), java.time.LocalDate.now().year, YearStats.Kind.PODCAST, title, "", ms)
+            prefs[yearStatsKey] = YearStats.recordTime(yearStatsOf(prefs), LocalDate.now().year, YearStats.Kind.PODCAST, title, "", ms)
             val withTime = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
             prefs[listeningTopsKey] = ListeningStats.recordSilenceSaved(withTime, feedUrl, silenceSavedMs)
         }
     }
 
     /** Which episodes were listened to ([heardMs]: audio url -> feed url and time), for "finished" and "given up". */
-    suspend fun addEpisodeTimes(heardMs: Map<String, Pair<String, Long>>, day: java.time.LocalDate) {
+    suspend fun addEpisodeTimes(heardMs: Map<String, Pair<String, Long>>, day: LocalDate) {
         if (heardMs.isEmpty()) return
         context.radioDriveDataStore.edit { p ->
             val progress = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty())
@@ -982,7 +988,7 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun addListeningTime(day: java.time.LocalDate, deltasMs: Map<String, Long>) {
+    suspend fun addListeningTime(day: LocalDate, deltasMs: Map<String, Long>) {
         if (deltasMs.values.all { it <= 0L }) return
         context.radioDriveDataStore.edit { prefs ->
             prefs[listeningStatsKey] = ListeningStats.merge(prefs[listeningStatsKey].orEmpty(), day, deltasMs)

@@ -1,8 +1,5 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.util.stableKeys
-import pl.radiodrive.app.ui.components.Back15Icon
-import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -86,9 +83,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import pl.radiodrive.app.ui.theme.NightColors
+import java.io.File
 import kotlinx.coroutines.delay
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.CarTileItem
 import pl.radiodrive.app.model.CarTileType
@@ -99,12 +97,15 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
+import pl.radiodrive.app.ui.components.Back15Icon
 import pl.radiodrive.app.ui.components.CoverArtworkBox
-import pl.radiodrive.app.util.TimeFormatters
-import java.io.File
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.ui.theme.NightColors
+import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.stableKeys
 
 @Composable
 fun CarModeScreen(
@@ -132,7 +133,7 @@ fun CarModeScreen(
     val isAdBusy = state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
     val isRadio = state.activeSource == PlaybackSource.RADIO
-    val isEpisode = state.activeSource == PlaybackSource.OFFLINE && pl.radiodrive.app.data.PodcastCodec.isEpisode(state.currentTrack)
+    val isEpisode = state.activeSource == PlaybackSource.OFFLINE && PodcastCodec.isEpisode(state.currentTrack)
     val seeks = isBook || isEpisode
     val nightDimmer = state.settings.carNightDimmer
 

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.AudiobookChapter
@@ -80,7 +81,7 @@ object SilenceChapters {
         for (pause in byLength) {
             if (pause.lengthMs < strong) break
             val at = cutOf(pause)
-            if (cuts.none { kotlin.math.abs(it - at) < MIN_PART_MS }) cuts += at
+            if (cuts.none { abs(it - at) < MIN_PART_MS }) cuts += at
         }
         fun divide(from: Long, to: Long) {
             if (to - from <= MAX_PART_MS) return

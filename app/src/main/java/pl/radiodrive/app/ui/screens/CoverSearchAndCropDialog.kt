@@ -1,12 +1,12 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.util.quietly
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -76,11 +76,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import java.net.URI
+import java.net.URLDecoder
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.CoverImageCandidate
 import pl.radiodrive.app.ui.CoverSearchUiState
-import java.net.URLDecoder
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.quietly
 
 data class NormalizedCropRect(
     val left: Float,
@@ -118,7 +120,7 @@ internal object GoogleImagesUrlGuard {
     fun isAllowedSearchNavigation(url: String): Boolean {
         val lower = url.lowercase()
         if (lower.contains("/imgres?")) return false
-        val host = runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+        val host = runCatching { URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
         return host == "google.com" ||
             host.endsWith(".google.com") ||
             host == "google.pl" ||
@@ -468,7 +470,7 @@ private fun GoogleImagesWebViewPicker(
 
                         webViewClient = object : WebViewClient() {
                             // A crashed or killed page renderer must not take the app down with it.
-                            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                                 quietly { view?.destroy() }
                                 return true
                             }

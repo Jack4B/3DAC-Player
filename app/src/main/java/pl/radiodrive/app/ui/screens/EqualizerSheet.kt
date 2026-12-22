@@ -1,6 +1,5 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.audio.ReplayGainMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,15 +29,18 @@ import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -46,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -56,8 +59,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
+import kotlin.math.abs
 import pl.radiodrive.app.audio.AudiophileDspConfig
+import pl.radiodrive.app.audio.ReplayGainMode
 import pl.radiodrive.app.audio.SonoraAudiophileDspCore
+import pl.radiodrive.app.data.AutoEq
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.model.AudioFormatBadge
 import pl.radiodrive.app.model.CarCabinProfile
@@ -65,9 +72,8 @@ import pl.radiodrive.app.model.EqPreset
 import pl.radiodrive.app.model.LosslessAuditVerdict
 import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import pl.radiodrive.app.system.AudioOutputRouteInfo
-import java.util.Locale
-import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.components.ValueSlider
+import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.StatusColors
 
@@ -985,11 +991,11 @@ private fun MasteringAuditHudCard(
                         val norm = telemetry.phaseCorrelation.coerceIn(-1f, 1f)
                         val barEnd = midX + norm * (size.width * 0.5f)
                         val left = minOf(midX, barEnd)
-                        val width = kotlin.math.abs(barEnd - midX).coerceAtLeast(3.dp.toPx())
+                        val width = abs(barEnd - midX).coerceAtLeast(3.dp.toPx())
                         drawRect(
                             color = barColor,
                             topLeft = Offset(left, 0f),
-                            size = androidx.compose.ui.geometry.Size(width, size.height)
+                            size = Size(width, size.height)
                         )
                         // Center 0.0 reference tick
                         drawLine(
@@ -1151,15 +1157,15 @@ private fun AutoEqCard(
     onImport: () -> Unit,
     onRemove: (String) -> Unit
 ) {
-    val current = remember(profiles, activeDeviceKey) { pl.radiodrive.app.data.AutoEq.decode(profiles[activeDeviceKey]) }
+    val current = remember(profiles, activeDeviceKey) { AutoEq.decode(profiles[activeDeviceKey]) }
     val others = remember(profiles, activeDeviceKey) {
-        profiles.filterKeys { it != activeDeviceKey }.mapNotNull { (k, v) -> pl.radiodrive.app.data.AutoEq.decode(v)?.let { k to it } }
+        profiles.filterKeys { it != activeDeviceKey }.mapNotNull { (k, v) -> AutoEq.decode(v)?.let { k to it } }
     }
     Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("AutoEQ · korekcja słuchawek", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Teraz gra: ${pl.radiodrive.app.data.AutoEq.deviceLabel(activeDeviceKey)}",
+                "Teraz gra: ${AutoEq.deviceLabel(activeDeviceKey)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1180,11 +1186,11 @@ private fun AutoEqCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.FilledTonalButton(onClick = onImport) {
+                FilledTonalButton(onClick = onImport) {
                     Text(if (current == null) "Importuj ParametricEQ.txt" else "Zmień profil")
                 }
                 if (current != null) {
-                    androidx.compose.material3.OutlinedButton(onClick = { onRemove(activeDeviceKey) }) { Text("Usuń") }
+                    OutlinedButton(onClick = { onRemove(activeDeviceKey) }) { Text("Usuń") }
                 }
             }
             if (others.isNotEmpty()) {
@@ -1192,13 +1198,13 @@ private fun AutoEqCard(
                 others.forEach { (key, eq) ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "${pl.radiodrive.app.data.AutoEq.deviceLabel(key)} · ${eq.name}",
+                            "${AutoEq.deviceLabel(key)} · ${eq.name}",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        androidx.compose.material3.TextButton(onClick = { onRemove(key) }) { Text("Usuń") }
+                        TextButton(onClick = { onRemove(key) }) { Text("Usuń") }
                     }
                 }
             }

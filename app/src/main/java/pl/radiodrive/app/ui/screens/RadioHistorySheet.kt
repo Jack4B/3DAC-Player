@@ -1,10 +1,10 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.util.plural
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.OutlinedTextField
+import android.app.SearchManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,15 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import pl.radiodrive.app.data.SmartLibraryEngine
-import pl.radiodrive.app.model.RadioHistoryEntry
-import pl.radiodrive.app.model.SavedRadioTrack
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.data.RadioHistoryStore
+import pl.radiodrive.app.data.SmartLibraryEngine
+import pl.radiodrive.app.model.RadioHistoryEntry
+import pl.radiodrive.app.model.SavedRadioTrack
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.plural
+import pl.radiodrive.app.util.quietly
 
 // ==================== RADIO HISTORY SHEET ====================
 
@@ -79,7 +82,7 @@ internal fun RadioHistorySheet(
     var historyStation by remember { mutableStateOf<String?>(null) }
     val historyStations = remember(entries) { entries.map { it.stationName }.filter { it.isNotBlank() }.distinct() }
     val filteredHistory = remember(entries, historyQuery, historyStation) {
-        pl.radiodrive.app.data.RadioHistoryStore.filter(entries, historyQuery, historyStation)
+        RadioHistoryStore.filter(entries, historyQuery, historyStation)
     }
 
     ModalBottomSheet(
@@ -196,7 +199,7 @@ internal fun RadioHistorySheet(
                             }
                         }
                         val nowMs = System.currentTimeMillis()
-                        filteredHistory.groupBy { pl.radiodrive.app.data.RadioHistoryStore.dayLabel(it.timestampMs, nowMs) }
+                        filteredHistory.groupBy { RadioHistoryStore.dayLabel(it.timestampMs, nowMs) }
                             .forEach { (day, dayEntries) ->
                                 item(key = "history_day_$day") {
                                     Text(
@@ -238,8 +241,8 @@ internal fun RadioHistorySheet(
                                                 Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                             }
                                             IconButton(onClick = {
-                                                val search = android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH)
-                                                    .putExtra(android.app.SearchManager.QUERY, entry.trackTitle)
+                                                val search = Intent(Intent.ACTION_WEB_SEARCH)
+                                                    .putExtra(SearchManager.QUERY, entry.trackTitle)
                                                 quietly { context.startActivity(search) }
                                             }, modifier = Modifier.size(48.dp)) {
                                                 Icon(Icons.Rounded.Search, contentDescription = "Szukaj w sieci", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

@@ -6,10 +6,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.view.View
 import android.widget.RemoteViews
+import kotlinx.coroutines.launch
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
-import kotlinx.coroutines.launch
+import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.util.quietly
 
@@ -53,7 +56,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
 
     /** Forces the Salon correction on or off (the playback service re-renders the widget). */
     private fun toggleSalon(context: Context) {
-        val app = context.applicationContext as? pl.radiodrive.app.RadioDriveApp ?: return
+        val app = context.applicationContext as? RadioDriveApp ?: return
         val pending = goAsync()
         app.applicationScope.launch {
             try {
@@ -92,10 +95,10 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         private var lastState = WidgetState()
 
         @Volatile
-        private var lastArt: android.graphics.Bitmap? = null
+        private var lastArt: Bitmap? = null
 
         /** Pushes [state] to every placed widget. Cheap no-op when no widget is placed. */
-        fun update(context: Context, state: WidgetState, artwork: android.graphics.Bitmap? = lastArt) {
+        fun update(context: Context, state: WidgetState, artwork: Bitmap? = lastArt) {
             lastState = state
             lastArt = artwork
             val manager = AppWidgetManager.getInstance(context) ?: return
@@ -118,7 +121,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             manager: AppWidgetManager,
             ids: IntArray,
             state: WidgetState,
-            artwork: android.graphics.Bitmap?
+            artwork: Bitmap?
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_player_large)
             views.setTextViewText(R.id.widget_title, state.title.ifBlank { context.getString(R.string.app_name) })
@@ -129,10 +132,10 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             if (artwork != null) views.setImageViewBitmap(R.id.widget_art, artwork)
             else views.setImageViewResource(R.id.widget_art, R.mipmap.ic_launcher)
             if (state.progressPermille >= 0 && state.serviceAlive) {
-                views.setViewVisibility(R.id.widget_progress, android.view.View.VISIBLE)
+                views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
                 views.setProgressBar(R.id.widget_progress, 1000, state.progressPermille.coerceIn(0, 1000), false)
             } else {
-                views.setViewVisibility(R.id.widget_progress, android.view.View.INVISIBLE)
+                views.setViewVisibility(R.id.widget_progress, View.INVISIBLE)
             }
             views.setImageViewResource(
                 R.id.widget_play_pause,
@@ -165,7 +168,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_back, openApp)
                 views.setOnClickPendingIntent(R.id.widget_forward, openApp)
             }
-            views.setViewVisibility(R.id.widget_salon, if (state.salonShown) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_salon, if (state.salonShown) View.VISIBLE else View.GONE)
             views.setImageViewResource(R.id.widget_salon, if (state.salonOn) R.drawable.ic_salon else R.drawable.ic_salon_off)
             views.setOnClickPendingIntent(R.id.widget_salon, controlIntent(context, ACTION_SALON, 6))
             quietly { manager.updateAppWidget(ids, views) }

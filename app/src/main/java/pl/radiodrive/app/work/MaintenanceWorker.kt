@@ -1,12 +1,16 @@
 package pl.radiodrive.app.work
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.CoroutineWorker
@@ -14,15 +18,15 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import pl.radiodrive.app.MainActivity
 import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.BackupManager
 import pl.radiodrive.app.data.ListeningStats
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.util.concurrent.TimeUnit
 import pl.radiodrive.app.util.quietly
 
 /**
@@ -104,9 +108,9 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
         fun notify(context: Context, id: Int, title: String, text: String, channelId: String = SUMMARY_CHANNEL_ID, channelName: String = "Podsumowania") {
             val nm = NotificationManagerCompat.from(context)
             if (!nm.areNotificationsEnabled()) return
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
-                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
             ) return
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_DEFAULT)

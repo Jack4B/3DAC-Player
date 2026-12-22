@@ -1,10 +1,22 @@
 package pl.radiodrive.app.audio
 
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,11 +25,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.alarm.AlarmConfig
 import pl.radiodrive.app.alarm.AlarmScheduler
 import pl.radiodrive.app.alarm.AlarmSource
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.PlaylistCodec
+import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.util.quietly
 
@@ -40,7 +55,7 @@ internal class AlarmPlayback(
     private val setVolume: (Float) -> Unit
 ) {
     private var job: Job? = null
-    private var ringtone: android.media.Ringtone? = null
+    private var ringtone: Ringtone? = null
 
     /** The volume is being raised: nothing else may change it. */
     @Volatile
@@ -94,10 +109,10 @@ internal class AlarmPlayback(
     )
 
     /** [ringing]: with "Drzemka"; otherwise it only waits to ring again. */
-    private fun notification(text: String, ringing: Boolean = true): android.app.Notification {
+    private fun notification(text: String, ringing: Boolean = true): Notification {
         val nm = service.getSystemService(android.app.NotificationManager::class.java)
         nm?.createNotificationChannel(
-            android.app.NotificationChannel(CHANNEL_ID, "Budzik", android.app.NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(CHANNEL_ID, "Budzik", android.app.NotificationManager.IMPORTANCE_HIGH)
         )
         val open = PendingIntent.getActivity(
             service,
@@ -105,12 +120,12 @@ internal class AlarmPlayback(
             Intent(service, pl.radiodrive.app.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = androidx.core.app.NotificationCompat.Builder(service, CHANNEL_ID)
-            .setSmallIcon(pl.radiodrive.app.R.drawable.ic_widget_play)
+        val builder = NotificationCompat.Builder(service, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_widget_play)
             .setContentTitle("Budzik 3DAC")
             .setContentText(text)
-            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             // the alarm is heard already; the first one still pops up
             .setSilent(notifications++ > 0)
@@ -123,19 +138,19 @@ internal class AlarmPlayback(
             .build()
     }
 
-    private fun show(notification: android.app.Notification) {
+    private fun show(notification: Notification) {
         quietly { service.getSystemService(android.app.NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification) }
     }
 
     private fun showInForeground() {
         notifications = 0
         quietly {
-            androidx.core.app.ServiceCompat.startForeground(
+            ServiceCompat.startForeground(
                 service,
                 NOTIFICATION_ID,
                 notification("Dzień dobry! Włączam muzykę…"),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                 } else 0
             )
         }
@@ -169,7 +184,7 @@ internal class AlarmPlayback(
                     val playlist = app.preferencesRepository.playlistsFlow.first().firstOrNull { it.id == config.playlistId }
                     val folders = ensureMusicLibraryLoaded()
                     val tracks = playlist?.let {
-                        pl.radiodrive.app.data.PlaylistCodec.resolve(it.entries, OfflineLibraryOrganizer.allTracks(folders))
+                        PlaylistCodec.resolve(it.entries, OfflineLibraryOrganizer.allTracks(folders))
                     }.orEmpty()
                     if (tracks.isNotEmpty()) player.playOfflineQueue(playlist?.name ?: "Budzik", tracks, 0) else playLastStation()
                 }
@@ -233,11 +248,11 @@ internal class AlarmPlayback(
         setRinging(false)
         active = null
         volumeBefore = null
-        androidx.core.app.NotificationManagerCompat.from(service).cancel(NOTIFICATION_ID)
+        NotificationManagerCompat.from(service).cancel(NOTIFICATION_ID)
     }
 
     /** The UI normally fills the library cache; when the alarm cold-starts the process, read it from the DB. */
-    private suspend fun ensureMusicLibraryLoaded(): List<pl.radiodrive.app.model.OfflineFolder> {
+    private suspend fun ensureMusicLibraryLoaded(): List<OfflineFolder> {
         PlaybackEngineBridge.cachedFolders.value.takeIf { it.isNotEmpty() }?.let { return it }
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
@@ -251,14 +266,14 @@ internal class AlarmPlayback(
     }
 
     private fun playSystemAlarmSound() {
-        val uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(service, android.media.RingtoneManager.TYPE_ALARM)
-            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+        val uri = RingtoneManager.getActualDefaultRingtoneUri(service, RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             ?: return finish()
         ringtone?.stop()
-        ringtone = android.media.RingtoneManager.getRingtone(service, uri)?.apply {
-            audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        ringtone = RingtoneManager.getRingtone(service, uri)?.apply {
+            audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
             play()
@@ -287,7 +302,7 @@ internal class AlarmPlayback(
         val at = System.currentTimeMillis() + minutes * 60_000L
         silence()
         AlarmScheduler.snooze(service, at)
-        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(at))
+        val time = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at))
         show(notification("Drzemka do $time", ringing = false))
         PlaybackEngineBridge.postUserMessage("Drzemka: budzik zagra o $time.")
     }
@@ -301,7 +316,7 @@ internal class AlarmPlayback(
         setVolume(1f)
         restoreMediaVolume()
         finish()
-        androidx.core.app.ServiceCompat.stopForeground(service, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
     companion object {

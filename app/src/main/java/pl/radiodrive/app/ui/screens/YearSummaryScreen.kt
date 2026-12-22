@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -63,22 +64,23 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import java.io.File
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.data.YearStats
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.plural
-import java.io.File
-import java.time.Month
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** Width to height of a card, also of the shared picture. */
 private const val CARD_RATIO = 4f / 5f
@@ -119,7 +121,7 @@ fun YearSummaryScreen(years: List<YearStats.Summary>, onClose: () -> Unit, onErr
                     val cardWidth = minOf(maxWidth - 48.dp, (maxHeight - 16.dp) * CARD_RATIO)
                     HorizontalPager(
                         state = pager,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
+                        contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
                         pageSpacing = 14.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) { page ->
@@ -142,7 +144,7 @@ fun YearSummaryScreen(years: List<YearStats.Summary>, onClose: () -> Unit, onErr
                         "Stacje i książki są liczone od wersji 3.8.9, reszta od początku statystyk.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
                 }

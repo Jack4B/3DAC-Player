@@ -1,6 +1,8 @@
 package pl.radiodrive.app.data
 
+import org.json.JSONArray
 import org.json.JSONObject
+import pl.radiodrive.app.alarm.RecordingSchedule
 import pl.radiodrive.app.model.AudiobookSortOrder
 import pl.radiodrive.app.model.GlassEffects
 
@@ -100,7 +102,7 @@ data class ExtrasSettings(
     val radioTimeshift: Boolean = false,
     val salon: SalonSettings = SalonSettings(),
     val hearing: HearingSettings = HearingSettings(),
-    val recordings: List<pl.radiodrive.app.alarm.RecordingSchedule> = emptyList(),
+    val recordings: List<RecordingSchedule> = emptyList(),
     val podcastQueue: List<QueuedEpisode> = emptyList(),
     /** "Nowe" inbox: when each podcast was followed (its episodes after that are new). */
     val podcastSubscribedAt: Map<String, Long> = emptyMap(),
@@ -181,8 +183,8 @@ data class ExtrasSettings(
         .put("podDlN", podcastAutoDownloadCount)
         .put("podDlMb", podcastDownloadLimitMb)
         .put("podDlNext", podcastPrefetchNext)
-        .put("podDlKept", org.json.JSONArray(podcastDownloadsKept))
-        .put("podDlAgain", org.json.JSONArray(podcastDownloadsAgain))
+        .put("podDlKept", JSONArray(podcastDownloadsKept))
+        .put("podDlAgain", JSONArray(podcastDownloadsAgain))
         .put("bookSort", audiobookSort.name)
         .put("bookSer", JSONObject().apply {
             bookSeries.forEach { (id, c) -> put(id, JSONObject().put("s", c.series).apply { c.number?.let { put("n", it.toDouble()) } }) }
@@ -198,29 +200,29 @@ data class ExtrasSettings(
         .put("tshift", radioTimeshift)
         .put("salon", salon.encode())
         .put("hear", hearing.encode())
-        .put("recs", pl.radiodrive.app.alarm.RecordingSchedule.encodeList(recordings))
+        .put("recs", RecordingSchedule.encodeList(recordings))
         .put("podQ", PodcastQueue.encode(podcastQueue))
         .put("podSort", podcastSort)
         .put("podSubAt", JSONObject().apply { podcastSubscribedAt.forEach { (k, v) -> put(k, v) } })
         .put("podInbox", podcastInboxSinceMs)
-        .put("podDismissed", org.json.JSONArray(podcastDismissed))
+        .put("podDismissed", JSONArray(podcastDismissed))
         .put("podVisit", podcastLastVisitMs)
         .put("podHide", podcastAutoHideDays)
         .put("podDigest", podcastDigest)
         .put("podDigestAt", podcastLastDigestMs)
         .put("sbOn", sponsorBlock)
-        .put("sbCats", org.json.JSONArray(sponsorBlockCategories))
+        .put("sbCats", JSONArray(sponsorBlockCategories))
         .put("podContQ", podcastContinueQueue)
         .put("ytApiKey", youtubeApiKey)
-        .put("podAutoQ", org.json.JSONArray(podcastAutoQueued))
+        .put("podAutoQ", JSONArray(podcastAutoQueued))
         .put("podQAt", podcastQueueAtMs)
         .put("podQGone", PodcastSync.encodeTimes(podcastQueueRemoved))
-        .put("podBmGone", org.json.JSONArray(podcastBookmarksDeleted.toList()))
+        .put("podBmGone", JSONArray(podcastBookmarksDeleted.toList()))
         .put("podLevel", podcastLeveling)
         .put("podForYou", podcastForYou)
-        .put("podSearch", org.json.JSONArray(podcastSearches))
+        .put("podSearch", JSONArray(podcastSearches))
         .put("ytConn", ytConnected)
-        .put("ytKnown", org.json.JSONArray(ytKnownChannels))
+        .put("ytKnown", JSONArray(ytKnownChannels))
         .put("ytCheck", ytLastCheckMs)
         .put("syncUri", syncUri)
         .put("syncAuto", syncAuto)
@@ -273,7 +275,7 @@ data class ExtrasSettings(
                     radioTimeshift = o.optBoolean("tshift"),
                     salon = SalonSettings.decode(o.optJSONObject("salon")),
                     hearing = HearingSettings.decode(o.optJSONObject("hear")),
-                    recordings = pl.radiodrive.app.alarm.RecordingSchedule.decodeList(o.optJSONArray("recs")),
+                    recordings = RecordingSchedule.decodeList(o.optJSONArray("recs")),
                     podcastQueue = PodcastQueue.decode(o.optJSONArray("podQ")),
                     podcastSort = o.optString("podSort").takeIf { it in PodcastLibrary.SORT_MODES } ?: PodcastLibrary.SORT_CUSTOM,
                     podcastSubscribedAt = o.optJSONObject("podSubAt")?.let { m -> m.keys().asSequence().associateWith { m.optLong(it) } }.orEmpty(),

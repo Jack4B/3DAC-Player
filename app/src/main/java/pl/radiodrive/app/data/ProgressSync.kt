@@ -2,13 +2,14 @@ package pl.radiodrive.app.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import java.text.Normalizer
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.Normalizer
-import java.util.Locale
 
 /** Where an audiobook stopped, as one device saw it. */
 data class SyncBook(
@@ -240,7 +241,7 @@ object ProgressSync {
                 dismissed = extras.podcastDismissed.toSet(),
                 podcastState = PodcastSync.stateOf(extras, bookmarks)
             )
-            val device = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
+            val device = (Build.MANUFACTURER + " " + Build.MODEL).trim()
             val result = merge(local, remote, System.currentTimeMillis(), device)
             val c = result.changes
 

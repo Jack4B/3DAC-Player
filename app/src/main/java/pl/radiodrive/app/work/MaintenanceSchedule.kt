@@ -4,6 +4,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.IsoFields
+import java.time.temporal.TemporalAdjusters
 
 /** Pure scheduling rules of [MaintenanceWorker] (kept apart for unit tests). */
 object MaintenanceSchedule {
@@ -41,6 +42,6 @@ object MaintenanceSchedule {
     /** The day the summary covers: the Sunday of that week (7 days ending there). */
     fun summaryEndDate(now: LocalDateTime): LocalDate {
         val d = now.toLocalDate()
-        return if (d.dayOfWeek == DayOfWeek.SUNDAY) d else d.with(java.time.temporal.TemporalAdjusters.previous(DayOfWeek.SUNDAY))
+        return if (d.dayOfWeek == DayOfWeek.SUNDAY) d else d.with(TemporalAdjusters.previous(DayOfWeek.SUNDAY))
     }
 }

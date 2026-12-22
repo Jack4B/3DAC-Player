@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.log10
 import pl.radiodrive.app.data.SilenceChapters
@@ -95,7 +96,7 @@ internal object LoudnessScan {
         private var counts = IntArray(sums.size)
         private var used = 0
 
-        fun add(pcm: java.nio.ByteBuffer, startUs: Long, rate: Int, channels: Int, isFloat: Boolean) {
+        fun add(pcm: ByteBuffer, startUs: Long, rate: Int, channels: Int, isFloat: Boolean) {
             if (rate <= 0 || channels <= 0) return
             val floats = if (isFloat) pcm.asFloatBuffer() else null
             val shorts = if (isFloat) null else pcm.asShortBuffer()

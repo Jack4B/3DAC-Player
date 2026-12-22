@@ -1,10 +1,13 @@
 package pl.radiodrive.app.data
 
-import pl.radiodrive.app.util.AppHttp
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.text.Normalizer
+import java.time.OffsetDateTime
+import org.json.JSONArray
+import pl.radiodrive.app.util.AppHttp
 
 /**
  * YouTube channels followed like podcasts. The episode list is the channel's public RSS feed
@@ -117,7 +120,7 @@ object YouTubeChannels {
         if (!UPCOMING.containsMatchIn(html)) return 0L
         SCHEDULED_START.find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { return it * 1000L }
         START_TIMESTAMP.find(html)?.groupValues?.get(1)?.let { iso ->
-            runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+            runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
         }
         return PodcastEpisode.UPCOMING_UNKNOWN
     }
@@ -148,7 +151,7 @@ object YouTubeChannels {
         var i = from
         while (i < html.length && html[i] != '"') i += if (html[i] == '\\') 2 else 1
         if (i >= html.length) return null // cut off in the middle
-        return runCatching { org.json.JSONArray("[\"" + html.substring(from, i) + "\"]").getString(0) }.getOrNull()
+        return runCatching { JSONArray("[\"" + html.substring(from, i) + "\"]").getString(0) }.getOrNull()
     }
 
     fun fetchDescription(videoId: String): String? =
@@ -195,7 +198,7 @@ object YouTubeChannels {
 
     /** "Kanał Zero" -> "kanalzero": how a name compares with a channel's title or @handle. */
     fun nameKey(name: String): String =
-        java.text.Normalizer.normalize(name.lowercase().replace('ł', 'l'), java.text.Normalizer.Form.NFD)
+        Normalizer.normalize(name.lowercase().replace('ł', 'l'), Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .replace(Regex("[^a-z0-9]"), "")
 

@@ -1,6 +1,5 @@
 package pl.radiodrive.app.ui.components
 
-import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -38,25 +37,22 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.Podcasts
-import pl.radiodrive.app.data.PodcastCodec
-import pl.radiodrive.app.data.YouTubeChannels
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,13 +73,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import pl.radiodrive.app.model.PlaybackSource
-import pl.radiodrive.app.model.PlayerUiState
-import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import java.util.Locale
+import pl.radiodrive.app.audio.LocalRadioRecording
+import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.YouTubeChannels
+import pl.radiodrive.app.model.PlaybackSource
+import pl.radiodrive.app.model.PlayerUiState
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.util.TimeFormatters
 
 /**
  * Smooth 4-bar animated audio visualizer that dances organically during playback
@@ -684,7 +684,7 @@ fun UniversalHeroPlayerCard(
                             onClick = onOpenRadioHistory,
                             modifier = Modifier.weight(1f)
                         )
-                        pl.radiodrive.app.audio.LocalRadioRecording.current?.let { rec ->
+                        LocalRadioRecording.current?.let { rec ->
                             GlassActionPill(
                                 label = if (rec.state.active) "Stop" else "Nagraj",
                                 icon = if (rec.state.active) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,

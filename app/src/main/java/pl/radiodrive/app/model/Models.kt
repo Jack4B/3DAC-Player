@@ -1,5 +1,9 @@
 package pl.radiodrive.app.model
 
+import java.util.Locale
+import pl.radiodrive.app.audio.ReplayGainMode
+import pl.radiodrive.app.data.EmbeddedChapters
+
 enum class PlaybackSource {
     RADIO,
     OFFLINE,
@@ -132,7 +136,7 @@ data class AudioFormatBadge(
     val bitDepth: Int = 0
 ) {
     val isLossless: Boolean
-        get() = codec.uppercase(java.util.Locale.US) in setOf("FLAC", "ALAC", "WAV/PCM", "WAV", "AIFF")
+        get() = codec.uppercase(Locale.US) in setOf("FLAC", "ALAC", "WAV/PCM", "WAV", "AIFF")
 
     val isHiRes: Boolean
         get() = isLossless && (sampleRateHz > 48_000 || bitDepth >= 24)
@@ -142,11 +146,11 @@ data class AudioFormatBadge(
         if (codec.isNotBlank()) parts.add(codec)
         if (bitDepth > 0 && sampleRateHz > 0) {
             val khz = sampleRateHz / 1000.0
-            val sr = if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(java.util.Locale.US, "%.1f kHz", khz)
+            val sr = if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(Locale.US, "%.1f kHz", khz)
             parts.add("${bitDepth}-bit / $sr")
         } else if (sampleRateHz > 0) {
             val khz = sampleRateHz / 1000.0
-            parts.add(if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(java.util.Locale.US, "%.1f kHz", khz))
+            parts.add(if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(Locale.US, "%.1f kHz", khz))
         }
         if (bitrateKbps > 0) parts.add("$bitrateKbps kbps")
         if (isHiRes) parts.add("HI-RES")
@@ -158,7 +162,7 @@ data class AudioFormatBadge(
         if (codec.isNotBlank()) parts.add(codec)
         if (bitDepth > 0 && sampleRateHz > 0) {
             val khz = sampleRateHz / 1000.0
-            val sr = if (khz % 1.0 == 0.0) "${khz.toInt()}" else String.format(java.util.Locale.US, "%.1f", khz)
+            val sr = if (khz % 1.0 == 0.0) "${khz.toInt()}" else String.format(Locale.US, "%.1f", khz)
             parts.add("$bitDepth/$sr")
         } else if (bitrateKbps > 0) {
             parts.add("${bitrateKbps}k")
@@ -299,10 +303,10 @@ data class AudiobookChapter(
     val fileSize: Long = 0L
 ) {
     /** The real file behind this chapter (differs from [uriString] for chapters embedded in one file). */
-    val fileUri: String get() = pl.radiodrive.app.data.EmbeddedChapters.fileUriOf(uriString)
+    val fileUri: String get() = EmbeddedChapters.fileUriOf(uriString)
 
     /** (startMs, endMs) inside [fileUri] for an embedded chapter, null when the chapter is the whole file. */
-    val clipRange: Pair<Long, Long>? get() = pl.radiodrive.app.data.EmbeddedChapters.clipOf(uriString)
+    val clipRange: Pair<Long, Long>? get() = EmbeddedChapters.clipOf(uriString)
 }
 
 data class AudiobookBookmark(
@@ -468,7 +472,7 @@ data class AppSettings(
     val carCompressorEnabled: Boolean = false,
     val limiterEnabled: Boolean = true,
     val crossfadeSeconds: Int = 0,
-    val replayGainMode: pl.radiodrive.app.audio.ReplayGainMode = pl.radiodrive.app.audio.ReplayGainMode.OFF,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
     val replayGainPreampDb: Int = 0,
     val eqPreset: EqPreset = EqPreset.CAR,
     val eqBandGainsDb: List<Float> = EqPreset.CAR.bandGainsDb,

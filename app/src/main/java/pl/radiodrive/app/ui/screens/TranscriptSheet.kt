@@ -35,14 +35,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.TranscriptLine
 import pl.radiodrive.app.data.Transcripts
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
-import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.TimeFormatters
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +104,7 @@ internal fun TranscriptContent(lines: List<TranscriptLine>?, positionMs: Long, o
             )
             !follow && query.isBlank() -> TextButton(onClick = { follow = true }) { Text("Wróć do miejsca odtwarzania") }
         }
-        val height = with(androidx.compose.ui.platform.LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().height((height * 0.6f).coerceAtLeast(160.dp)),
@@ -116,7 +118,7 @@ internal fun TranscriptContent(lines: List<TranscriptLine>?, positionMs: Long, o
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AppShapes.small)
-                        .background(if (i == current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .background(if (i == current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else Color.Transparent)
                         .clickable(enabled = line.startMs >= 0L, onClickLabel = "Graj od tego zdania") {
                             onSeek(line.startMs)
                             follow = true

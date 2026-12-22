@@ -1,5 +1,7 @@
 package pl.radiodrive.app.data
 
+import pl.radiodrive.app.audio.LibrarySearch
+
 /** Episode lists of all subscriptions, from the disk cache and refreshed on demand. */
 data class PodcastLibraryState(
     val feeds: Map<String, PodcastFeed> = emptyMap(),
@@ -145,5 +147,5 @@ object PodcastLibrary {
 
 /** Accent- and case-blind sort key ("Żurnalista" sorts with "Z"). */
 internal object LibrarySearchKey {
-    fun of(s: String): String = pl.radiodrive.app.audio.LibrarySearch.normalize(s)
+    fun of(s: String): String = LibrarySearch.normalize(s)
 }

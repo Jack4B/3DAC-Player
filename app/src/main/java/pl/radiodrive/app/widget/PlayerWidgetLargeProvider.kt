@@ -7,11 +7,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
-import pl.radiodrive.app.data.YouTubeArtwork
-import pl.radiodrive.app.util.AppHttp
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import pl.radiodrive.app.data.YouTubeArtwork
+import pl.radiodrive.app.util.AppHttp
 
 /** 2x2 widget: artwork, title, progress and 30-second skips (station switching for radio). */
 class PlayerWidgetLargeProvider : AppWidgetProvider() {
@@ -60,7 +61,7 @@ object WidgetArtwork {
         return try {
             if (conn.responseCode != 200 || conn.contentLengthLong > MAX_DOWNLOAD) null
             else conn.inputStream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
+                val out = ByteArrayOutputStream()
                 val buf = ByteArray(16 * 1024)
                 while (true) {
                     val n = input.read(buf)

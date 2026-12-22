@@ -3,6 +3,7 @@ package pl.radiodrive.app.util
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.webkit.WebViewCompat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -115,7 +116,7 @@ object AppLog {
         append("3DAC Player ").append(appVersion).append('\n')
         append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
         append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
-        val webView = runCatching { androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)?.versionName }.getOrNull()
+        val webView = runCatching { WebViewCompat.getCurrentWebViewPackage(context)?.versionName }.getOrNull()
         append("WebView: ").append(webView ?: "?").append('\n')
         lastCrash()?.let { append("\n--- Ostatnia awaria ---\n").append(it.take(4_000)).append('\n') }
         append("\n--- Ostatnie zdarzenia ---\n")

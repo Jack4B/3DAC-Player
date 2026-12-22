@@ -1,25 +1,26 @@
 package pl.radiodrive.app.data
 
-import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import androidx.documentfile.provider.DocumentFile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import pl.radiodrive.app.model.CoverImageCandidate
+import androidx.core.graphics.scale
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import pl.radiodrive.app.model.CoverImageCandidate
 import pl.radiodrive.app.util.quietly
 
 /**
@@ -57,20 +58,6 @@ class ArtworkCacheManager(private val context: Context) {
         val outFile = fileForKey(cacheKey)
         if (outFile.exists() && outFile.length() > 0L) return outFile.absolutePath
         return saveUriImage(uri, outFile)
-    }
-
-    fun extractFolderCover(dir: DocumentFile, cacheKey: String): String {
-        val outFile = fileForKey(cacheKey)
-        if (outFile.exists() && outFile.length() > 0L) return outFile.absolutePath
-
-        val files = dir.listFiles()
-        val coverDoc = files.firstOrNull { f ->
-            f.isFile && isPreferredCoverFileName(f.name.orEmpty())
-        } ?: files.firstOrNull { f ->
-            f.isFile && isImageFileName(f.name.orEmpty())
-        } ?: return ""
-
-        return saveUriImage(coverDoc.uri, outFile)
     }
 
     private fun saveUriImage(uri: Uri, outFile: File): String {
@@ -583,7 +570,7 @@ class ArtworkCacheManager(private val context: Context) {
 
             val requiredRecall = when {
                 reqTokens.size <= 2 -> reqTokens.size
-                else -> kotlin.math.ceil(reqTokens.size * 0.60).toInt().coerceAtLeast(2)
+                else -> ceil(reqTokens.size * 0.60).toInt().coerceAtLeast(2)
             }
             if (matchedReq.size < requiredRecall) return false
 
@@ -604,7 +591,7 @@ class ArtworkCacheManager(private val context: Context) {
         }
 
         private fun tokenizeTitle(raw: String): List<String> {
-            val normalized = java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD)
+            val normalized = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
                 .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
                 .replace('ł', 'l')
             return normalized

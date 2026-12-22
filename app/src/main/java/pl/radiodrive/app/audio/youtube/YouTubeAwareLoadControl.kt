@@ -1,9 +1,13 @@
 package pl.radiodrive.app.audio.youtube
 
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.TrackGroupArray
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
 
 /**
@@ -39,8 +43,8 @@ class YouTubeAwareLoadControl(
     override fun onPrepared(playerId: PlayerId) = base.onPrepared(playerId)
     override fun onTracksSelected(
         parameters: LoadControl.Parameters,
-        trackGroups: androidx.media3.exoplayer.source.TrackGroupArray,
-        trackSelections: Array<out androidx.media3.exoplayer.trackselection.ExoTrackSelection?>
+        trackGroups: TrackGroupArray,
+        trackSelections: Array<out ExoTrackSelection?>
     ) = base.onTracksSelected(parameters, trackGroups, trackSelections)
     override fun onStopped(playerId: PlayerId) = base.onStopped(playerId)
     override fun onReleased(playerId: PlayerId) = base.onReleased(playerId)
@@ -49,8 +53,8 @@ class YouTubeAwareLoadControl(
     override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean = base.retainBackBufferFromKeyframe(playerId)
     override fun shouldContinuePreloading(
         playerId: PlayerId,
-        timeline: androidx.media3.common.Timeline,
-        mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+        timeline: Timeline,
+        mediaPeriodId: MediaSource.MediaPeriodId,
         bufferedDurationUs: Long
     ): Boolean = base.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
 }

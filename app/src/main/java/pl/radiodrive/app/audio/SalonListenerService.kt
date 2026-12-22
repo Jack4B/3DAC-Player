@@ -1,5 +1,6 @@
 package pl.radiodrive.app.audio
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -105,7 +106,7 @@ class SalonListenerService : Service() {
         quietly { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(getString(textRes))) }
     }
 
-    private fun notification(text: String): android.app.Notification {
+    private fun notification(text: String): Notification {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.salon_channel), NotificationManager.IMPORTANCE_LOW)
         )

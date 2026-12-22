@@ -7,6 +7,14 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.compositionLocalOf
+import java.io.File
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,13 +25,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.util.AppHttp
-import java.io.File
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import pl.radiodrive.app.util.quietly
 
 data class RadioRecordingState(
@@ -99,7 +100,7 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
                 _state.update {
                     it.copy(
                         active = false,
-                        message = if (saved && e is kotlinx.coroutines.CancellationException) {
+                        message = if (saved && e is CancellationException) {
                             "Zapisano nagranie: ${it.fileName} (Muzyka/3DAC Player)"
                         } else if (saved) {
                             "Nagrywanie przerwane (${e.message ?: "błąd sieci"}). Zapisano to, co udało się nagrać."
@@ -108,7 +109,7 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
                         }
                     )
                 }
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is CancellationException) throw e
             }
         }
         return true

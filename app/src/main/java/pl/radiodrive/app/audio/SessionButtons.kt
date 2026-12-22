@@ -6,8 +6,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommands
-import pl.radiodrive.app.model.PlaybackSource
+import java.util.Locale
 import kotlin.math.abs
+import pl.radiodrive.app.model.PlaybackSource
 
 /**
  * Source-specific media buttons for the notification, lock screen and Android Auto:
@@ -139,5 +140,5 @@ object SessionButtons {
     }
 
     private fun fmtSpeed(speed: Float): String =
-        if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0" else "%.2f".format(java.util.Locale.US, speed).trimEnd('0')
+        if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0" else "%.2f".format(Locale.US, speed).trimEnd('0')
 }

@@ -1,6 +1,7 @@
 package pl.radiodrive.app.alarm
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -146,7 +147,7 @@ class RecordingService : Service() {
         quietly { getSystemService(NotificationManager::class.java)?.notify(RESULT_ID, notification(text, ongoing = false)) }
     }
 
-    private fun notification(text: String, ongoing: Boolean): android.app.Notification {
+    private fun notification(text: String, ongoing: Boolean): Notification {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.rec_channel), NotificationManager.IMPORTANCE_LOW)
         )

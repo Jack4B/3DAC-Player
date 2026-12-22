@@ -1,9 +1,12 @@
 package pl.radiodrive.app.audio
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import pl.radiodrive.app.data.RadioHistoryStore
 import pl.radiodrive.app.model.AdGuardStatus
 import pl.radiodrive.app.model.AudioFormatBadge
 import pl.radiodrive.app.model.Audiobook
@@ -150,9 +153,9 @@ object PlaybackEngineBridge {
     @Volatile
     var commandReceiver: ServiceCommandReceiver? = null
 
-    private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _userMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     /** Short messages from the service for the user (shown as a snackbar by the UI). */
-    val userMessages: kotlinx.coroutines.flow.SharedFlow<String> = _userMessages
+    val userMessages: SharedFlow<String> = _userMessages
 
     fun postUserMessage(message: String) {
         _userMessages.tryEmit(message)
@@ -199,7 +202,7 @@ object PlaybackEngineBridge {
                 current
             } else {
                 val entry = RadioHistoryEntry(stationName = stationName, trackTitle = clean, timestampMs = System.currentTimeMillis())
-                (listOf(entry) + current).take(pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES)
+                (listOf(entry) + current).take(RadioHistoryStore.MAX_ENTRIES)
             }
         }
     }
@@ -209,7 +212,7 @@ object PlaybackEngineBridge {
         _radioHistory.update { current ->
             (current + saved).distinctBy { it.timestampMs to it.trackTitle }
                 .sortedByDescending { it.timestampMs }
-                .take(pl.radiodrive.app.data.RadioHistoryStore.MAX_ENTRIES)
+                .take(RadioHistoryStore.MAX_ENTRIES)
         }
     }
 

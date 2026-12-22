@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -23,7 +24,7 @@ object LrcSidecar {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(body))
+                .decode(ByteBuffer.wrap(body))
                 .toString()
         } catch (_: CharacterCodingException) {
             String(body, Charset.forName("windows-1250"))

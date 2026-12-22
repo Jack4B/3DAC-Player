@@ -1,18 +1,19 @@
 package pl.radiodrive.app.data
 
-import androidx.core.net.toUri
 import android.content.Context
-import android.net.Uri
 import android.provider.DocumentsContract
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import androidx.core.net.toUri
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import pl.radiodrive.app.util.AppHttp
 import pl.radiodrive.app.util.quietly
 
 data class LyricsResult(
@@ -147,7 +148,7 @@ class LyricsRepository(context: Context) {
             if (targetSec > 0) {
                 val candDur = obj.optDouble("duration", -1.0)
                 if (candDur > 0) {
-                    val diff = kotlin.math.abs(candDur - targetSec)
+                    val diff = abs(candDur - targetSec)
                     if (diff <= 3.0) score += 60
                     else if (diff <= 8.0) score += 25
                     else score -= 20
@@ -236,7 +237,7 @@ class LyricsRepository(context: Context) {
             connectTimeout = 6_000
             readTimeout = 7_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+            setRequestProperty("User-Agent", AppHttp.USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         return try {

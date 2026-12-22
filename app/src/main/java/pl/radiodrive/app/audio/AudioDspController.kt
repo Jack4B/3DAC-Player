@@ -9,6 +9,9 @@ import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import pl.radiodrive.app.model.AppSettings
+import pl.radiodrive.app.model.EqPreset
+import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.util.quietly
 
 /**
@@ -210,9 +213,9 @@ class AudioDspController {
          * - Offline FLAC/MP3 Music & Music Radio get the user's full audiophile/car EQ + Bass Boost.
          */
         fun resolveEffectiveProfile(
-            source: pl.radiodrive.app.model.PlaybackSource,
+            source: PlaybackSource,
             isTalkHeavyStation: Boolean,
-            settings: pl.radiodrive.app.model.AppSettings
+            settings: AppSettings
         ): EffectiveDspProfile {
             if (!settings.autoSourceEqEnabled) {
                 return EffectiveDspProfile(
@@ -223,13 +226,13 @@ class AudioDspController {
                 )
             }
             return when (source) {
-                pl.radiodrive.app.model.PlaybackSource.AUDIOBOOK -> EffectiveDspProfile(
+                PlaybackSource.AUDIOBOOK -> EffectiveDspProfile(
                     eqEnabled = true,
-                    bandGainsDb = pl.radiodrive.app.model.EqPreset.VOCAL.bandGainsDb,
+                    bandGainsDb = EqPreset.VOCAL.bandGainsDb,
                     bassBoostStrength = 0,
                     activeProfileLabel = "Auto · Wokal / Książka"
                 )
-                pl.radiodrive.app.model.PlaybackSource.RADIO -> {
+                PlaybackSource.RADIO -> {
                     if (isTalkHeavyStation && settings.eqEnabled) {
                         EffectiveDspProfile(
                             eqEnabled = true,
@@ -246,7 +249,7 @@ class AudioDspController {
                         )
                     }
                 }
-                pl.radiodrive.app.model.PlaybackSource.OFFLINE -> EffectiveDspProfile(
+                PlaybackSource.OFFLINE -> EffectiveDspProfile(
                     eqEnabled = settings.eqEnabled,
                     bandGainsDb = settings.eqBandGainsDb,
                     bassBoostStrength = settings.bassBoostStrength,

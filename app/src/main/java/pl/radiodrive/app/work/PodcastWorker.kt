@@ -12,10 +12,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.data.ListenNext
+import pl.radiodrive.app.data.PodcastAutoQueue
 import pl.radiodrive.app.data.PodcastAutomation
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastDownloads
@@ -25,8 +27,8 @@ import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.TranscriptStore
-import java.util.concurrent.TimeUnit
 import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.widget.NewEpisodesWidgetProvider
 
 /**
  * Checks subscribed podcasts every few hours: refreshes the episode cache (Android Auto reads it),
@@ -86,12 +88,12 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             }
         }
         // Favourites: their new episodes go to "Do posłuchania" (before downloads, so they are kept offline too).
-        val favourites = subs.filter { extras.prefsFor(it.feedUrl).autoQueue != pl.radiodrive.app.data.PodcastAutoQueue.OFF }
+        val favourites = subs.filter { extras.prefsFor(it.feedUrl).autoQueue != PodcastAutoQueue.OFF }
         if (favourites.isNotEmpty()) {
             val feeds = favourites.mapNotNull { s -> PodcastStore.loadFeed(app, s.feedUrl)?.let { s.feedUrl to it } }.toMap()
-            prefs.updateExtras { pl.radiodrive.app.data.PodcastAutoQueue.apply(it, favourites, feeds, progress, now) }
+            prefs.updateExtras { PodcastAutoQueue.apply(it, favourites, feeds, progress, now) }
         }
-        quietly { pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(app) }
+        quietly { NewEpisodesWidgetProvider.refresh(app) }
         if (!isStopped) keepDownloads(app, subs, newest, unmetered, now)
         if (digestDue && !isStopped) {
             if (digest.isNotEmpty()) {

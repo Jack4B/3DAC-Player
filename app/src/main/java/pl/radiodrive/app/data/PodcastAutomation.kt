@@ -1,11 +1,12 @@
 package pl.radiodrive.app.data
 
 import android.content.Context
-import pl.radiodrive.app.util.AppHttp
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import pl.radiodrive.app.util.AppHttp
 import pl.radiodrive.app.util.quietly
 
 /** Pure decisions of the podcast worker: what is new, what to keep downloaded, where playback starts. */
@@ -183,7 +184,7 @@ object PodcastStore {
                     }
                 }
                 return total > 0L && part.renameTo(target)
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 part.delete()
                 return false
             } finally {

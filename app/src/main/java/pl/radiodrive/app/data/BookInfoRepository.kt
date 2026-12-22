@@ -1,16 +1,17 @@
 package pl.radiodrive.app.data
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import pl.radiodrive.app.model.Audiobook
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.util.AppHttp
 import pl.radiodrive.app.util.quietly
 
 data class BookRichInfo(
@@ -255,7 +256,7 @@ class BookInfoRepository(context: Context) {
             connectTimeout = 5_000
             readTimeout = 6_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+            setRequestProperty("User-Agent", AppHttp.USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         return try {

@@ -2,7 +2,6 @@ package pl.radiodrive.app.audio
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
@@ -15,8 +14,6 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
-import pl.radiodrive.app.model.LosslessAuditVerdict
-import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -29,6 +26,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
+import pl.radiodrive.app.data.AutoEq
+import pl.radiodrive.app.data.HearingDspTarget
+import pl.radiodrive.app.data.ParametricEq
+import pl.radiodrive.app.data.PeqType
+import pl.radiodrive.app.model.LosslessAuditVerdict
+import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 
 /**
  * Immutable DSP parameter snapshot read lock-free on the real-time audio rendering thread.
@@ -50,14 +53,14 @@ data class AudiophileDspConfig(
     val truePeakLimiterEnabled: Boolean = true,
     val replayGainDb: Double = 0.0,                    // ReplayGain / R128 normalisation (per track)
     /** Per-device AutoEQ correction (headphones), applied before the user's EQ. */
-    val parametricEq: pl.radiodrive.app.data.ParametricEq? = null,
+    val parametricEq: ParametricEq? = null,
     /** Salon mode (dryer noise) band boosts, [SalonMode.BANDS_HZ] order; null = off. */
     val salonFilterGainsDb: DoubleArray? = null,
     val salonTrimDb: Double = 0.0,
     /** Salon mode speech compressor (audiobooks / podcasts). */
     val salonSpeech: Boolean = false,
     /** Personal hearing correction (per ear), from the quiet hearing test. */
-    val hearing: pl.radiodrive.app.data.HearingDspTarget? = null,
+    val hearing: HearingDspTarget? = null,
     /** Podcasts: quiet and loud voices closer together ([VoiceLevelStage]). */
     val voiceLevel: Boolean = false
 ) {
@@ -308,7 +311,7 @@ class SonoraAudiophileDspCore {
     private var coeffsDirty: Boolean = true
 
     private val eqFilters = Array(10) { StereoBiquad64() }
-    private val peqFilters = Array(pl.radiodrive.app.data.AutoEq.MAX_FILTERS) { StereoBiquad64() }
+    private val peqFilters = Array(AutoEq.MAX_FILTERS) { StereoBiquad64() }
     private var peqActiveCount = 0
     private val subBassFilter = StereoBiquad64()
     private val isoLowShelf = StereoBiquad64()
@@ -474,8 +477,8 @@ class SonoraAudiophileDspCore {
             val f = peq?.filters?.getOrNull(i)
             when {
                 f == null -> flt.bypass()
-                f.type == pl.radiodrive.app.data.PeqType.PEAK -> flt.configurePeaking(sampleRateHz, f.freqHz, f.q, f.gainDb)
-                else -> flt.configureShelfQ(sampleRateHz, f.freqHz, f.q, f.gainDb, high = f.type == pl.radiodrive.app.data.PeqType.HIGH_SHELF)
+                f.type == PeqType.PEAK -> flt.configurePeaking(sampleRateHz, f.freqHz, f.q, f.gainDb)
+                else -> flt.configureShelfQ(sampleRateHz, f.freqHz, f.q, f.gainDb, high = f.type == PeqType.HIGH_SHELF)
             }
             if (!flt.isBypassed) peqActiveCount = i + 1
         }

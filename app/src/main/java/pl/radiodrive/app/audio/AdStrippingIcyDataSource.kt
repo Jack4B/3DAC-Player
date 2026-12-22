@@ -1,9 +1,9 @@
 package pl.radiodrive.app.audio
 
-import androidx.core.net.toUri
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
@@ -14,6 +14,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import pl.radiodrive.app.util.AppHttp
 
 interface IcyStreamEventListener {
     fun onPreRollSkipState(isSkipping: Boolean, reason: String?, estimatedDurationMs: Long?)
@@ -235,7 +236,7 @@ class AdStrippingIcyDataSource(
                 connectTimeout = 10_000
                 readTimeout = 12_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
+                setRequestProperty("User-Agent", AppHttp.STREAM_USER_AGENT)
                 setRequestProperty("Icy-MetaData", "1")
                 setRequestProperty("Accept", "*/*")
             }

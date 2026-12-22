@@ -1,6 +1,7 @@
 package pl.radiodrive.app.audio
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -10,6 +11,7 @@ import androidx.media3.datasource.DataSpec
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import pl.radiodrive.app.util.quietly
 
@@ -22,7 +24,7 @@ import pl.radiodrive.app.util.quietly
 class TimeshiftRing(
     private val file: File,
     val capacity: Long,
-    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private val now: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     private val raf = RandomAccessFile(file, "rw").apply { setLength(0) }
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // wait()/notifyAll() need a java.lang.Object monitor
@@ -107,7 +109,7 @@ class TimeshiftRing(
     }
 
     /** Copies the buffered bytes [from, to) to [out]; returns how many were written. */
-    fun copyRange(from: Long, to: Long, out: java.io.OutputStream): Long {
+    fun copyRange(from: Long, to: Long, out: OutputStream): Long {
         val buf = ByteArray(64 * 1024)
         var pos = from
         var total = 0L

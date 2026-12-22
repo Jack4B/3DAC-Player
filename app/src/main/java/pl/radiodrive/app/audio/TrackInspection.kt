@@ -1,10 +1,14 @@
 package pl.radiodrive.app.audio
 
 import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.MdtaMetadataEntry
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import pl.radiodrive.app.model.AudioFormatBadge
 
 /** Reads what the selected audio track is: the format badge and its ReplayGain tags. */
@@ -64,12 +68,12 @@ object TrackInspection {
                 val metadata = group.getTrackFormat(i).metadata ?: continue
                 for (j in 0 until metadata.length()) {
                     when (val entry = metadata.get(j)) {
-                        is androidx.media3.extractor.metadata.vorbis.VorbisComment -> tags += entry.key to entry.value
-                        is androidx.media3.extractor.metadata.id3.TextInformationFrame ->
+                        is VorbisComment -> tags += entry.key to entry.value
+                        is TextInformationFrame ->
                             if (entry.description != null) tags += entry.description!! to entry.values.firstOrNull().orEmpty()
-                        is androidx.media3.extractor.metadata.id3.InternalFrame -> tags += entry.description to entry.text
-                        is androidx.media3.container.MdtaMetadataEntry ->
-                            if (entry.typeIndicator == androidx.media3.container.MdtaMetadataEntry.TYPE_INDICATOR_STRING) {
+                        is InternalFrame -> tags += entry.description to entry.text
+                        is MdtaMetadataEntry ->
+                            if (entry.typeIndicator == MdtaMetadataEntry.TYPE_INDICATOR_STRING) {
                                 tags += entry.key to String(entry.value, Charsets.UTF_8)
                             }
                     }

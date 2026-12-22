@@ -49,8 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import pl.radiodrive.app.util.stableKeys
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.PodcastAutoQueue
 import pl.radiodrive.app.data.PodcastFeed
+import pl.radiodrive.app.data.PodcastGroups
+import pl.radiodrive.app.data.PodcastInbox
 import pl.radiodrive.app.data.PodcastLibrary
 import pl.radiodrive.app.data.PodcastLibraryState
 import pl.radiodrive.app.data.PodcastRemoval
@@ -58,11 +64,9 @@ import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.util.stableKeys
 
 /** What the "Zarządzaj podcastami" sheet can do; built in MainActivity. */
 class PodcastManageActions(
@@ -89,7 +93,7 @@ fun PodcastManageSheet(
     subscriptions: List<PodcastSubscription>,
     library: PodcastLibraryState,
     progress: Map<String, Long>,
-    extras: pl.radiodrive.app.data.ExtrasSettings,
+    extras: ExtrasSettings,
     sortMode: String,
     removal: PodcastRemoval?,
     actions: PodcastManageActions,
@@ -102,12 +106,12 @@ fun PodcastManageSheet(
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirm by remember { mutableStateOf<Set<String>?>(null) }
     var grouping by remember { mutableStateOf<Set<String>?>(null) }
-    val groups = pl.radiodrive.app.data.PodcastGroups.names(subscriptions, extras)
+    val groups = PodcastGroups.names(subscriptions, extras)
     val sizes by produceState(emptyMap<String, Long>(), library.feeds.keys, removal) { value = actions.downloadSizes() }
 
     val inactive = subscriptions.filter { PodcastLibrary.isInactive(library.feeds[it.feedUrl], nowMs) }
     val broken = subscriptions.filter { it.feedUrl in library.failed }
-    val newCountOf: (String) -> Int = { url -> pl.radiodrive.app.data.PodcastInbox.count(library.feeds[url], extras, progress, nowMs) }
+    val newCountOf: (String) -> Int = { url -> PodcastInbox.count(library.feeds[url], extras, progress, nowMs) }
     val ordered = PodcastLibrary.sorted(subscriptions, sortMode, library.feeds, progress, nowMs, newCountOf)
     val shown = when (filter) {
         ManageFilter.ALL -> ordered
@@ -218,7 +222,7 @@ fun PodcastManageSheet(
                         onToggle = { selected = if (sub.feedUrl in selected) selected - sub.feedUrl else selected + sub.feedUrl },
                         actions = actions,
                         group = extras.prefsFor(sub.feedUrl).group,
-                        favourite = extras.prefsFor(sub.feedUrl).autoQueue != pl.radiodrive.app.data.PodcastAutoQueue.OFF,
+                        favourite = extras.prefsFor(sub.feedUrl).autoQueue != PodcastAutoQueue.OFF,
                         onGroup = { grouping = setOf(sub.feedUrl) },
                         onUnsubscribe = { confirm = setOf(sub.feedUrl) }
                     )

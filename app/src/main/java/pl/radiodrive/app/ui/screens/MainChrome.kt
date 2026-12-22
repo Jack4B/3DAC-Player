@@ -1,11 +1,9 @@
 package pl.radiodrive.app.ui.screens
 
-import androidx.compose.ui.semantics.contentDescription
-import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,8 +15,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -32,7 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
@@ -48,6 +46,8 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -83,14 +84,15 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.CoverTheme
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.MiniPlayerSwipeAction
 import pl.radiodrive.app.ui.components.PlayerGestureMath
-import pl.radiodrive.app.ui.components.CoverTheme
 import pl.radiodrive.app.ui.components.appGlass
+import pl.radiodrive.app.ui.components.appGlassBar
 import pl.radiodrive.app.ui.components.heroSource
 import pl.radiodrive.app.ui.components.heroSourceWindow
 import pl.radiodrive.app.ui.components.rememberPlayShape
-import pl.radiodrive.app.ui.components.appGlassBar
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.ui.theme.isDark
@@ -653,8 +655,8 @@ private fun BadgedTabIcon(count: Int, icon: @Composable () -> Unit) {
     if (count <= 0) {
         icon()
     } else {
-        androidx.compose.material3.BadgedBox(
-            badge = { androidx.compose.material3.Badge { Text(if (count > 99) "99+" else "$count") } }
+        BadgedBox(
+            badge = { Badge { Text(if (count > 99) "99+" else "$count") } }
         ) { icon() }
     }
 }

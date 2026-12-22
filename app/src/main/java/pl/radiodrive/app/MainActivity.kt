@@ -1,38 +1,23 @@
 package pl.radiodrive.app
 
-import pl.radiodrive.app.model.OfflineTrack
-import pl.radiodrive.app.ui.screens.AddToPlaylistDialog
-import pl.radiodrive.app.ui.screens.LocalPlaylistPicker
-import pl.radiodrive.app.ui.screens.LocalPlaylistActions
-import pl.radiodrive.app.ui.screens.LocalPlaylists
-import pl.radiodrive.app.ui.screens.LocalSmartPlaylists
-import pl.radiodrive.app.ui.screens.PlaylistActions
 import android.Manifest
+import android.app.SearchManager
 import android.content.Intent
-import androidx.core.net.toUri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.platform.LocalHapticFeedback
-import pl.radiodrive.app.ui.components.AppHaptics
-import pl.radiodrive.app.ui.components.HeroScreen
-import pl.radiodrive.app.ui.components.HeroState
-import pl.radiodrive.app.ui.components.LocalHeroState
-import pl.radiodrive.app.ui.components.ScreenEdge
-import pl.radiodrive.app.ui.components.FadeLayer
-import pl.radiodrive.app.ui.components.LocalMusicPulse
-import pl.radiodrive.app.ui.components.rememberMusicPulse
-import pl.radiodrive.app.ui.components.rememberLast
-import pl.radiodrive.app.ui.components.step
-import pl.radiodrive.app.ui.components.toggled
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,49 +28,121 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalWindowInfo
-import pl.radiodrive.app.ui.isTwoPaneWindow
-import pl.radiodrive.app.ui.playerPaneWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import pl.radiodrive.app.alarm.AlarmScheduler
+import pl.radiodrive.app.audio.LocalRadioRecording
+import pl.radiodrive.app.audio.RadioRecordingUi
+import pl.radiodrive.app.audio.SalonListenerService
+import pl.radiodrive.app.data.AudiobookSeries
+import pl.radiodrive.app.data.EpisodeBookmarks
 import pl.radiodrive.app.data.LibraryDeleteTarget
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.PlaylistCodec
+import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.ProgressSync
 import pl.radiodrive.app.data.SmartLibraryEngine
+import pl.radiodrive.app.data.YouTubeApi
+import pl.radiodrive.app.data.YouTubeChannels
+import pl.radiodrive.app.data.YouTubeLinkResolver
+import pl.radiodrive.app.data.YouTubeTrackImport
 import pl.radiodrive.app.model.OfflineGroup
+import pl.radiodrive.app.model.OfflineSortOrder
+import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.ui.DeskMode
 import pl.radiodrive.app.ui.RadioDriveViewModel
-import pl.radiodrive.app.ui.rememberPowerState
+import pl.radiodrive.app.ui.components.AppHaptics
+import pl.radiodrive.app.ui.components.CoverTheme
+import pl.radiodrive.app.ui.components.FadeLayer
+import pl.radiodrive.app.ui.components.HeroScreen
+import pl.radiodrive.app.ui.components.HeroState
 import pl.radiodrive.app.ui.components.LibraryDeleteConfirmDialog
+import pl.radiodrive.app.ui.components.LocalGlassEffects
+import pl.radiodrive.app.ui.components.LocalHeroState
+import pl.radiodrive.app.ui.components.LocalMusicPulse
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.NeonIntroOverlay
+import pl.radiodrive.app.ui.components.ScreenEdge
+import pl.radiodrive.app.ui.components.rememberLast
+import pl.radiodrive.app.ui.components.rememberMusicPulse
+import pl.radiodrive.app.ui.components.step
+import pl.radiodrive.app.ui.components.toggled
+import pl.radiodrive.app.ui.isTwoPaneWindow
+import pl.radiodrive.app.ui.playerPaneWidth
+import pl.radiodrive.app.ui.rememberPowerState
+import pl.radiodrive.app.ui.screens.AddToPlaylistDialog
+import pl.radiodrive.app.ui.screens.AlarmRingingCard
+import pl.radiodrive.app.ui.screens.AlarmSheet
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
 import pl.radiodrive.app.ui.screens.AlbumOptionsSheet
 import pl.radiodrive.app.ui.screens.AudiobookDetailScreen
 import pl.radiodrive.app.ui.screens.AudiobookOptionsSheet
 import pl.radiodrive.app.ui.screens.CarModeScreen
 import pl.radiodrive.app.ui.screens.CoverSearchAndCropDialog
+import pl.radiodrive.app.ui.screens.DeskModeScreen
+import pl.radiodrive.app.ui.screens.EpisodeBookmarksSheet
 import pl.radiodrive.app.ui.screens.EqualizerSheet
+import pl.radiodrive.app.ui.screens.GlobalSearchActions
+import pl.radiodrive.app.ui.screens.GlobalSearchSheet
+import pl.radiodrive.app.ui.screens.HearingActions
+import pl.radiodrive.app.ui.screens.LibraryAuditSheet
+import pl.radiodrive.app.ui.screens.LocalMixFromTrack
+import pl.radiodrive.app.ui.screens.LocalPlaylistActions
+import pl.radiodrive.app.ui.screens.LocalPlaylistPicker
+import pl.radiodrive.app.ui.screens.LocalPlaylists
+import pl.radiodrive.app.ui.screens.LocalSmartPlaylists
+import pl.radiodrive.app.ui.screens.LocalTagEditor
+import pl.radiodrive.app.ui.screens.LyricsFullScreen
 import pl.radiodrive.app.ui.screens.LyricsSheet
 import pl.radiodrive.app.ui.screens.MainScreen
+import pl.radiodrive.app.ui.screens.PlayerPodcastInfo
+import pl.radiodrive.app.ui.screens.PlaylistActions
+import pl.radiodrive.app.ui.screens.PodcastActions
+import pl.radiodrive.app.ui.screens.PodcastManageActions
+import pl.radiodrive.app.ui.screens.PodcastManageSheet
+import pl.radiodrive.app.ui.screens.PodcastTabModel
+import pl.radiodrive.app.ui.screens.ProgressSyncActions
+import pl.radiodrive.app.ui.screens.RecordingScheduleSheet
+import pl.radiodrive.app.ui.screens.SalonActions
 import pl.radiodrive.app.ui.screens.SettingsScreen
+import pl.radiodrive.app.ui.screens.SettingsSection
+import pl.radiodrive.app.ui.screens.SharedYouTubeDialog
+import pl.radiodrive.app.ui.screens.StatsSheet
+import pl.radiodrive.app.ui.screens.TagEditorSheet
 import pl.radiodrive.app.ui.screens.UnifiedPlayerScreen
+import pl.radiodrive.app.ui.screens.YearSummaryScreen
+import pl.radiodrive.app.ui.screens.YouTubeImportSheet
+import pl.radiodrive.app.ui.screens.YouTubeSubscriptionsSheet
+import pl.radiodrive.app.ui.screens.alarmSummary
+import pl.radiodrive.app.ui.screens.nextAlarmTime
 import pl.radiodrive.app.ui.theme.RadioDriveTheme
 import pl.radiodrive.app.util.quietly
 
@@ -98,14 +155,14 @@ class MainActivity : ComponentActivity() {
     /** Set when a YouTube or RSS link is shared to 3DAC Player via Android's Share sheet. */
     private val sharedPodcastUrlRequest = mutableStateOf<String?>(null)
     /** Bumped by the "Nowe odcinki" widget header: open Podcasts → Nowe. */
-    private val newEpisodesRequest = androidx.compose.runtime.mutableIntStateOf(0)
+    private val newEpisodesRequest = mutableIntStateOf(0)
 
     /** The last touch, for "Na biurko" that opens when the phone is left alone. */
     private var lastTouchMs = 0L
 
     override fun onUserInteraction() {
         super.onUserInteraction()
-        lastTouchMs = android.os.SystemClock.elapsedRealtime()
+        lastTouchMs = SystemClock.elapsedRealtime()
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -121,8 +178,8 @@ class MainActivity : ComponentActivity() {
     /** Voice search, launcher shortcuts and the Quick Settings tile all arrive here. */
     private fun handleLaunchIntent(intent: Intent?) {
         when (intent?.action) {
-            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ->
-                viewModel.playFromSearch(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
+            MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ->
+                viewModel.playFromSearch(intent.getStringExtra(SearchManager.QUERY).orEmpty())
             LaunchActions.RESUME -> viewModel.resumePlayback()
             LaunchActions.LISTEN_NEXT -> viewModel.playListenNext()
             LaunchActions.PLAY_RADIO -> viewModel.playLastStation()
@@ -137,7 +194,7 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_SEND -> {
                 val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-                val url = pl.radiodrive.app.data.YouTubeLinkResolver.extractFirstUrl(shared)
+                val url = YouTubeLinkResolver.extractFirstUrl(shared)
                 if (url != null) {
                     sharedPodcastUrlRequest.value = url
                 } else return
@@ -158,10 +215,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val remoteSearch by viewModel.remoteSearch.collectAsStateWithLifecycle()
-            val coverSearch by viewModel.coverSearch.collectAsStateWithLifecycle()
+            val coverSearch by viewModel.covers.coverSearch.collectAsStateWithLifecycle()
             val userFeedback by viewModel.userFeedback.collectAsStateWithLifecycle()
-            val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
-            val inlineSyncedLyrics by viewModel.inlineSyncedLyrics.collectAsStateWithLifecycle()
+            val lyricsState by viewModel.lyrics.lyricsState.collectAsStateWithLifecycle()
+            val inlineSyncedLyrics by viewModel.lyrics.inlineSyncedLyrics.collectAsStateWithLifecycle()
             val albumDetailState by viewModel.albumDetailInfo.collectAsStateWithLifecycle()
             val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
             val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
@@ -190,27 +247,27 @@ class MainActivity : ComponentActivity() {
             val selectedAlbumDetail = albumDetailStack.lastOrNull()
             var selectedAudiobookDetailId by rememberSaveable { mutableStateOf<String?>(null) }
             var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
-            var settingsInitialSection by remember { mutableStateOf<pl.radiodrive.app.ui.screens.SettingsSection?>(null) }
+            var settingsInitialSection by remember { mutableStateOf<SettingsSection?>(null) }
             val salonRequested by salonSettingsRequest
-            androidx.compose.runtime.LaunchedEffect(salonRequested) {
+            LaunchedEffect(salonRequested) {
                 if (salonRequested) {
-                    settingsInitialSection = pl.radiodrive.app.ui.screens.SettingsSection.SALON
+                    settingsInitialSection = SettingsSection.SALON
                     showSettingsScreen = true
                     salonSettingsRequest.value = false
                 }
             }
             val salonActions = remember {
-                pl.radiodrive.app.ui.screens.SalonActions(
+                SalonActions(
                     update = viewModel::updateSalon,
                     openCalibration = viewModel::openSalonCalibration,
                     calibration = viewModel.salonCalibration,
                     saveCalibration = viewModel::saveSalonCalibration,
                     deleteProfile = viewModel::deleteSalonProfile,
-                    startListening = { pl.radiodrive.app.audio.SalonListenerService.start(this@MainActivity) }
+                    startListening = { SalonListenerService.start(this@MainActivity) }
                 )
             }
             val hearingActions = remember {
-                pl.radiodrive.app.ui.screens.HearingActions(
+                HearingActions(
                     update = viewModel::updateHearing,
                     openTest = viewModel::openHearingTest,
                     test = viewModel.hearingTest,
@@ -239,11 +296,11 @@ class MainActivity : ComponentActivity() {
                 showSettingsScreen = true
             }
             val openPodcastSettings: () -> Unit = {
-                settingsInitialSection = pl.radiodrive.app.ui.screens.SettingsSection.PODCASTS
+                settingsInitialSection = SettingsSection.PODCASTS
                 showSettingsScreen = true
             }
             val settingsPodcastActions = remember(viewModel) {
-                pl.radiodrive.app.ui.screens.PodcastActions(
+                PodcastActions(
                     search = {}, addByUrl = {}, open = {}, closeFeed = {}, subscribe = {}, unsubscribe = {},
                     play = { _, _ -> }, markPlayed = { _, _ -> },
                     setNotify = viewModel.podcastCenter::setPodcastNotify,
@@ -280,9 +337,9 @@ class MainActivity : ComponentActivity() {
                 selectedAudiobookDetailId = book.id
                 viewModel.loadBookRichInfo(book)
             }
-            var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+            var podcastTabRequest by rememberSaveable { mutableIntStateOf(0) }
             val offlineTrack = state.currentTrack.takeIf { state.activeSource == PlaybackSource.OFFLINE }
-            val openCurrentPodcastAction: (() -> Unit)? = if (pl.radiodrive.app.data.PodcastCodec.isEpisode(offlineTrack)) {
+            val openCurrentPodcastAction: (() -> Unit)? = if (PodcastCodec.isEpisode(offlineTrack)) {
                 {
                     viewModel.podcastCenter.podcastEpisodeFor(offlineTrack)?.let { (sub, _) ->
                         isPlayerExpanded = false
@@ -292,7 +349,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else null
             // podcasts have their own page instead of an album
-            val openCurrentAlbumAction: (() -> Unit)? = if (offlineTrack != null && !pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(offlineTrack)) {
+            val openCurrentAlbumAction: (() -> Unit)? = if (offlineTrack != null && !PodcastCodec.isPodcastTrack(offlineTrack)) {
                 {
                     viewModel.findCurrentAlbumGroup()?.let { group ->
                         isPlayerExpanded = false
@@ -362,32 +419,32 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.GetContent()
             ) { uri ->
                 if (uri != null) {
-                    viewModel.loadGalleryCoverForCrop(uri)
+                    viewModel.covers.loadGalleryCoverForCrop(uri)
                 }
             }
 
             val backupExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("application/json")
-            ) { uri -> if (uri != null) viewModel.exportBackup(uri) }
+            ) { uri -> if (uri != null) viewModel.backup.exportBackup(uri) }
             val backupImportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) viewModel.importBackup(uri) }
+            ) { uri -> if (uri != null) viewModel.backup.importBackup(uri) }
             val autoBackupFolderLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree()
-            ) { uri -> if (uri != null) viewModel.setAutoBackupFolder(uri) }
+            ) { uri -> if (uri != null) viewModel.backup.setAutoBackupFolder(uri) }
             val syncCreateLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("application/json")
-            ) { uri -> if (uri != null) viewModel.setSyncFile(uri) }
+            ) { uri -> if (uri != null) viewModel.backup.setSyncFile(uri) }
             val syncPickLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) viewModel.setSyncFile(uri) }
+            ) { uri -> if (uri != null) viewModel.backup.setSyncFile(uri) }
             val syncActions = remember(viewModel) {
-                pl.radiodrive.app.ui.screens.ProgressSyncActions(
-                    createFile = { syncCreateLauncher.launch(pl.radiodrive.app.data.ProgressSync.FILE_NAME) },
+                ProgressSyncActions(
+                    createFile = { syncCreateLauncher.launch(ProgressSync.FILE_NAME) },
                     pickFile = { syncPickLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                    syncNow = { viewModel.syncProgressNow() },
-                    setAuto = viewModel::setSyncAuto,
-                    disconnect = viewModel::disconnectSync
+                    syncNow = { viewModel.backup.syncProgressNow() },
+                    setAuto = viewModel.backup::setSyncAuto,
+                    disconnect = viewModel.backup::disconnectSync
                 )
             }
             val extrasState by viewModel.extras.collectAsStateWithLifecycle()
@@ -407,9 +464,9 @@ class MainActivity : ComponentActivity() {
             )
             LaunchedEffect(deskWaits) {
                 if (!deskWaits) return@LaunchedEffect
-                lastTouchMs = android.os.SystemClock.elapsedRealtime()
+                lastTouchMs = SystemClock.elapsedRealtime()
                 while (true) {
-                    val left = lastTouchMs + DeskMode.IDLE_MS - android.os.SystemClock.elapsedRealtime()
+                    val left = lastTouchMs + DeskMode.IDLE_MS - SystemClock.elapsedRealtime()
                     if (left <= 0L) break
                     delay(left)
                 }
@@ -459,11 +516,11 @@ class MainActivity : ComponentActivity() {
             var pendingAutoEqDevice by rememberSaveable { mutableStateOf("") }
             val autoEqLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null && pendingAutoEqDevice.isNotBlank()) viewModel.importAutoEq(uri, pendingAutoEqDevice) }
+            ) { uri -> if (uri != null && pendingAutoEqDevice.isNotBlank()) viewModel.settings.importAutoEq(uri, pendingAutoEqDevice) }
 
             // ---- User playlists (export / import M3U, "add to playlist" picker) ----
-            val userPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
-            val smartPlaylists by viewModel.smartPlaylists.collectAsStateWithLifecycle()
+            val userPlaylists by viewModel.playlists.playlists.collectAsStateWithLifecycle()
+            val smartPlaylists by viewModel.playlists.smartPlaylists.collectAsStateWithLifecycle()
             var pendingPlaylistExportId by rememberSaveable { mutableStateOf<String?>(null) }
             var playlistPickerTracks by remember { mutableStateOf<List<OfflineTrack>?>(null) }
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
@@ -472,7 +529,7 @@ class MainActivity : ComponentActivity() {
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
             val newEpisodesAsked by newEpisodesRequest
-            androidx.compose.runtime.LaunchedEffect(newEpisodesAsked) {
+            LaunchedEffect(newEpisodesAsked) {
                 if (newEpisodesAsked > 0) {
                     viewModel.podcastCenter.openPodcastInbox()
                     podcastTabRequest++
@@ -483,7 +540,7 @@ class MainActivity : ComponentActivity() {
             var showEpisodeBookmarks by rememberSaveable { mutableStateOf(false) }
             val episodeBookmarks by viewModel.podcastCenter.episodeBookmarks.collectAsStateWithLifecycle()
             if (showEpisodeBookmarks) {
-                pl.radiodrive.app.ui.screens.EpisodeBookmarksSheet(
+                EpisodeBookmarksSheet(
                     bookmarks = episodeBookmarks,
                     onPlay = { showEpisodeBookmarks = false; viewModel.podcastCenter.playEpisodeBookmark(it) },
                     onDelete = viewModel.podcastCenter::deleteEpisodeBookmark,
@@ -508,7 +565,7 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.StartIntentSenderForResult()
             ) { result ->
                 val token = runCatching {
-                    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this@MainActivity)
+                    Identity.getAuthorizationClient(this@MainActivity)
                         .getAuthorizationResultFromIntent(result.data).accessToken
                 }.getOrNull()
                 if (token != null) viewModel.podcastCenter.onYouTubeAccessToken(token, interactive = true)
@@ -517,17 +574,17 @@ class MainActivity : ComponentActivity() {
             /** [interactive]: may show Google's account and consent screens; otherwise only a silent refresh. */
             fun requestYouTubeAccess(interactive: Boolean) {
                 if (interactive) viewModel.podcastCenter.onYouTubeLoginStarted()
-                val request = com.google.android.gms.auth.api.identity.AuthorizationRequest.builder()
-                    .setRequestedScopes(listOf(com.google.android.gms.common.api.Scope(pl.radiodrive.app.data.YouTubeApi.SCOPE)))
+                val request = AuthorizationRequest.builder()
+                    .setRequestedScopes(listOf(Scope(YouTubeApi.SCOPE)))
                     .build()
                 runCatching {
-                    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this@MainActivity)
+                    Identity.getAuthorizationClient(this@MainActivity)
                         .authorize(request)
                         .addOnSuccessListener { auth ->
                             val pending = auth.pendingIntent
                             when {
                                 auth.hasResolution() && pending != null -> if (interactive) {
-                                    youTubeAuthLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pending.intentSender).build())
+                                    youTubeAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
                                 }
                                 auth.accessToken != null -> viewModel.podcastCenter.onYouTubeAccessToken(auth.accessToken!!, interactive)
                                 interactive -> viewModel.podcastCenter.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
@@ -542,28 +599,28 @@ class MainActivity : ComponentActivity() {
             ) { uri -> if (uri != null) viewModel.podcastCenter.loadYouTubeSubscriptions(uri) }
             var showYouTubeImport by rememberSaveable { mutableStateOf(false) }
             var youTubeImportText by rememberSaveable { mutableStateOf("") }
-            val youTubeImportState by viewModel.youTubeImport.collectAsStateWithLifecycle()
+            val youTubeImportState by viewModel.youTubeImport.youTubeImport.collectAsStateWithLifecycle()
             val youTubeCsvLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
                     val name = runCatching {
-                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
                     }.getOrNull().orEmpty()
-                    viewModel.importYouTubeCsv(uri, name)
+                    viewModel.youTubeImport.importYouTubeCsv(uri, name)
                 }
             }
             val sharedPodcastUrl by sharedPodcastUrlRequest
-            androidx.compose.runtime.LaunchedEffect(sharedPodcastUrl) {
+            LaunchedEffect(sharedPodcastUrl) {
                 val url = sharedPodcastUrl
                 if (!url.isNullOrBlank()) {
-                    if (pl.radiodrive.app.data.YouTubeTrackImport.isPlaylistShare(url)) {
+                    if (YouTubeTrackImport.isPlaylistShare(url)) {
                         // A shared YouTube Music playlist: match its songs to the library, not a podcast.
                         youTubeImportText = url
                         showYouTubeImport = true
-                        viewModel.importYouTubeText(url)
-                    } else if (pl.radiodrive.app.data.YouTubeLinkResolver.isYouTubeUrl(url)) {
+                        viewModel.youTubeImport.importYouTubeText(url)
+                    } else if (YouTubeLinkResolver.isYouTubeUrl(url)) {
                         // A channel or video from the YouTube app: one-tap "Dodać kanał?".
                         viewModel.podcastCenter.prepareSharedYouTube(url)
                     } else {
@@ -577,7 +634,7 @@ class MainActivity : ComponentActivity() {
             val podcastSubs by viewModel.podcastCenter.podcasts.collectAsStateWithLifecycle()
             val sharedYouTube by viewModel.podcastCenter.sharedYouTube.collectAsStateWithLifecycle()
             sharedYouTube?.let { shared ->
-                pl.radiodrive.app.ui.screens.SharedYouTubeDialog(
+                SharedYouTubeDialog(
                     state = shared,
                     onFollow = { channel ->
                         viewModel.podcastCenter.dismissSharedYouTube()
@@ -591,7 +648,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onPlayVideo = { meta, id ->
                         viewModel.podcastCenter.dismissSharedYouTube()
-                        viewModel.podcastCenter.playPodcastEpisode(pl.radiodrive.app.data.YouTubeChannels.singleVideoFeed(meta, id), 0)
+                        viewModel.podcastCenter.playPodcastEpisode(YouTubeChannels.singleVideoFeed(meta, id), 0)
                     },
                     onDismiss = viewModel.podcastCenter::dismissSharedYouTube
                 )
@@ -604,37 +661,37 @@ class MainActivity : ComponentActivity() {
             ) { uri ->
                 val id = pendingPlaylistExportId
                 pendingPlaylistExportId = null
-                if (uri != null && id != null) viewModel.exportPlaylistM3u(id, uri)
+                if (uri != null && id != null) viewModel.playlists.exportPlaylistM3u(id, uri)
             }
             val playlistImportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
                     val name = runCatching {
-                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
                     }.getOrNull().orEmpty()
-                    viewModel.importPlaylistM3u(uri, name)
+                    viewModel.playlists.importPlaylistM3u(uri, name)
                 }
             }
             val playlistActions = remember {
                 PlaylistActions(
-                    create = viewModel::createPlaylist,
-                    addTracks = viewModel::addTracksToPlaylist,
-                    play = viewModel::playPlaylist,
-                    removeEntry = viewModel::removePlaylistEntry,
-                    moveEntry = viewModel::movePlaylistEntry,
-                    rename = viewModel::renamePlaylist,
-                    delete = viewModel::deletePlaylist,
+                    create = viewModel.playlists::createPlaylist,
+                    addTracks = viewModel.playlists::addTracksToPlaylist,
+                    play = viewModel.playlists::playPlaylist,
+                    removeEntry = viewModel.playlists::removePlaylistEntry,
+                    moveEntry = viewModel.playlists::movePlaylistEntry,
+                    rename = viewModel.playlists::renamePlaylist,
+                    delete = viewModel.playlists::deletePlaylist,
                     exportM3u = { id ->
-                        val name = (viewModel.playlists.value + viewModel.smartPlaylists.value).firstOrNull { it.id == id }?.name ?: "playlista"
+                        val name = (viewModel.playlists.playlists.value + viewModel.playlists.smartPlaylists.value).firstOrNull { it.id == id }?.name ?: "playlista"
                         pendingPlaylistExportId = id
                         playlistExportLauncher.launch("${name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.m3u8")
                     },
                     importM3u = {
                         playlistImportLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream"))
                     },
-                    resolveEach = { p -> pl.radiodrive.app.data.PlaylistCodec.resolveEach(p.entries, viewModel.libraryTracksSnapshot()) },
+                    resolveEach = { p -> PlaylistCodec.resolveEach(p.entries, viewModel.libraryTracksSnapshot()) },
                     importYouTube = { showYouTubeImport = true }
                 )
             }
@@ -698,21 +755,21 @@ class MainActivity : ComponentActivity() {
             )
             CompositionLocalProvider(
                 LocalMusicPulse provides musicPulse.takeIf { extrasState.musicBackground },
-                pl.radiodrive.app.ui.screens.LocalMixFromTrack provides viewModel::playMix,
+                LocalMixFromTrack provides viewModel::playMix,
                 LocalPlaybackPositionMs provides playbackPositionState,
                 LocalHeroState provides heroState,
-                pl.radiodrive.app.ui.components.LocalGlassEffects provides extrasState.glassEffects,
+                LocalGlassEffects provides extrasState.glassEffects,
                 LocalPlaylists provides userPlaylists,
                 LocalSmartPlaylists provides smartPlaylists,
                 LocalPlaylistActions provides playlistActions,
                 LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks },
-                pl.radiodrive.app.ui.screens.LocalTagEditor provides viewModel::openTagEditor,
-                pl.radiodrive.app.audio.LocalRadioRecording provides pl.radiodrive.app.audio.RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
+                LocalTagEditor provides viewModel::openTagEditor,
+                LocalRadioRecording provides RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
             ) {
             if (showGlobalSearch) {
                 val globalQuery by viewModel.globalQuery.collectAsStateWithLifecycle()
                 val globalResults by viewModel.globalResults.collectAsStateWithLifecycle()
-                val searchActions = pl.radiodrive.app.ui.screens.GlobalSearchActions(
+                val searchActions = GlobalSearchActions(
                     playStation = viewModel::playStation,
                     openGroup = openAlbumDetail,
                     playTrack = { track ->
@@ -723,11 +780,11 @@ class MainActivity : ComponentActivity() {
                     },
                     openAudiobook = openAudiobookDetail,
                     playBookmark = viewModel::playBookmark,
-                    playPlaylist = { viewModel.playPlaylist(it) },
+                    playPlaylist = { viewModel.playlists.playPlaylist(it) },
                     openPodcast = { sub -> viewModel.podcastCenter.openPodcast(sub); showGlobalSearch = false; podcastTabRequest++ },
                     playEpisode = viewModel.podcastCenter::playPodcastEpisode
                 )
-                pl.radiodrive.app.ui.screens.GlobalSearchSheet(
+                GlobalSearchSheet(
                     query = globalQuery,
                     results = globalResults,
                     onQueryChange = viewModel::setGlobalQuery,
@@ -736,11 +793,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
             if (showAlarm) {
-                pl.radiodrive.app.ui.screens.AlarmSheet(
+                AlarmSheet(
                     config = alarmConfig,
                     stations = state.stations,
                     playlists = userPlaylists,
-                    exactAlarmsAllowed = pl.radiodrive.app.alarm.AlarmScheduler.canScheduleExact(this@MainActivity),
+                    exactAlarmsAllowed = AlarmScheduler.canScheduleExact(this@MainActivity),
                     onSave = viewModel::saveAlarm,
                     onTestNow = viewModel::testAlarm,
                     mediaMuted = remember {
@@ -748,7 +805,7 @@ class MainActivity : ComponentActivity() {
                             ?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0
                     },
                     onOpenExactAlarmSettings = {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             quietly {
                                 startActivity(
                                     Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
@@ -762,7 +819,7 @@ class MainActivity : ComponentActivity() {
             }
             val tagEdit by viewModel.tagEdit.collectAsStateWithLifecycle()
             tagEdit?.let { st ->
-                pl.radiodrive.app.ui.screens.TagEditorSheet(
+                TagEditorSheet(
                     track = st.track,
                     tags = st.tags,
                     busy = st.busy,
@@ -774,14 +831,14 @@ class MainActivity : ComponentActivity() {
             val auditReport by viewModel.libraryAudit.collectAsStateWithLifecycle()
             val auditOpen by viewModel.libraryAuditOpen.collectAsStateWithLifecycle()
             if (auditOpen) {
-                pl.radiodrive.app.ui.screens.LibraryAuditSheet(
+                LibraryAuditSheet(
                     report = auditReport,
                     onEditTags = viewModel::openTagEditor,
                     onDeleteTrack = { pendingDeleteTarget = LibraryDeleteTarget.SingleTrack(it) },
                     onFixArtwork = { album ->
                         val all = OfflineLibraryOrganizer.allTracks(state.offlineFolders)
                         val first = album.tracks.first().uriString
-                        val group = OfflineLibraryOrganizer.groupByAlbums(all, pl.radiodrive.app.model.OfflineSortOrder.NAME_ASC)
+                        val group = OfflineLibraryOrganizer.groupByAlbums(all, OfflineSortOrder.NAME_ASC)
                             .flatMap { g -> listOf(g) + g.subGroups }
                             .firstOrNull { g -> g.tracks.any { it.uriString == first } }
                         if (group != null) optionsAlbumGroup = group
@@ -791,35 +848,35 @@ class MainActivity : ComponentActivity() {
                 )
             }
             if (showYouTubeImport) {
-                pl.radiodrive.app.ui.screens.YouTubeImportSheet(
+                YouTubeImportSheet(
                     state = youTubeImportState,
                     initialText = youTubeImportText,
                     onMatchText = { text ->
                         youTubeImportText = text
-                        viewModel.importYouTubeText(text)
+                        viewModel.youTubeImport.importYouTubeText(text)
                     },
                     onPickCsv = {
                         youTubeCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel", "application/octet-stream"))
                     },
                     onSave = { name, skipped ->
-                        viewModel.saveYouTubeImport(name, skipped)
+                        viewModel.youTubeImport.saveYouTubeImport(name, skipped)
                         youTubeImportText = ""
                         showYouTubeImport = false
                     },
-                    onReset = viewModel::clearYouTubeImport,
+                    onReset = viewModel.youTubeImport::clearYouTubeImport,
                     onDismiss = { showYouTubeImport = false }
                 )
             }
             if (showRecordings) {
-                pl.radiodrive.app.ui.screens.RecordingScheduleSheet(
+                RecordingScheduleSheet(
                     schedules = extrasState.recordings,
                     stations = state.stations,
                     initialStationId = state.currentStation?.id,
-                    exactAlarmsAllowed = pl.radiodrive.app.alarm.AlarmScheduler.canScheduleExact(this@MainActivity),
+                    exactAlarmsAllowed = AlarmScheduler.canScheduleExact(this@MainActivity),
                     onSave = viewModel::saveRecordingSchedule,
                     onDelete = viewModel::deleteRecordingSchedule,
                     onOpenExactAlarmSettings = {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             quietly {
                                 startActivity(
                                     Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
@@ -833,11 +890,11 @@ class MainActivity : ComponentActivity() {
             }
             if (showListeningStats) {
                 val statsDetails by viewModel.listeningStatsDetails.collectAsStateWithLifecycle()
-                pl.radiodrive.app.ui.screens.StatsSheet(
+                StatsSheet(
                     details = statsDetails,
                     onDismiss = { showListeningStats = false },
-                    onSetGoal = viewModel::setDailyGoal,
-                    onSetWeeklySummary = viewModel::setWeeklySummary,
+                    onSetGoal = viewModel.settings::setDailyGoal,
+                    onSetWeeklySummary = viewModel.settings::setWeeklySummary,
                     onUnsubscribePodcast = viewModel.podcastCenter::unsubscribePodcast,
                     removal = podcastRemoval,
                     onUndoRemoval = viewModel.podcastCenter::undoPodcastRemoval,
@@ -848,8 +905,8 @@ class MainActivity : ComponentActivity() {
                 AddToPlaylistDialog(
                     tracks = pickTracks,
                     playlists = userPlaylists,
-                    onPick = { p -> viewModel.addTracksToPlaylist(p.id, pickTracks); playlistPickerTracks = null },
-                    onCreate = { name -> viewModel.createPlaylist(name, pickTracks); playlistPickerTracks = null },
+                    onPick = { p -> viewModel.playlists.addTracksToPlaylist(p.id, pickTracks); playlistPickerTracks = null },
+                    onCreate = { name -> viewModel.playlists.createPlaylist(name, pickTracks); playlistPickerTracks = null },
                     onDismiss = { playlistPickerTracks = null }
                 )
             }
@@ -872,7 +929,7 @@ class MainActivity : ComponentActivity() {
                     val podcastListened by viewModel.podcastCenter.podcastListened.collectAsStateWithLifecycle()
                     val silenceSaved by viewModel.podcastCenter.silenceSaved.collectAsStateWithLifecycle()
                     val podcastActions = remember(viewModel) {
-                        pl.radiodrive.app.ui.screens.PodcastActions(
+                        PodcastActions(
                             search = viewModel.podcastCenter::searchPodcasts,
                             addByUrl = viewModel.podcastCenter::addPodcastByUrl,
                             open = { viewModel.podcastCenter.openPodcast(it) },
@@ -926,7 +983,7 @@ class MainActivity : ComponentActivity() {
                             openBookmarks = { showEpisodeBookmarks = true }
                         )
                     }
-                    val podcastTabModel = pl.radiodrive.app.ui.screens.PodcastTabModel(
+                    val podcastTabModel = PodcastTabModel(
                         subscriptions = podcastSubs,
                         progress = podcastProgress,
                         browse = podcastBrowse,
@@ -943,7 +1000,7 @@ class MainActivity : ComponentActivity() {
                     )
                     if (showPodcastManage) {
                         val manageActions = remember(viewModel) {
-                            pl.radiodrive.app.ui.screens.PodcastManageActions(
+                            PodcastManageActions(
                                 open = { sub ->
                                     showPodcastManage = false
                                     podcastTabRequest++
@@ -966,7 +1023,7 @@ class MainActivity : ComponentActivity() {
                                 downloadSizes = viewModel.podcastCenter::podcastDownloadSizes
                             )
                         }
-                        pl.radiodrive.app.ui.screens.PodcastManageSheet(
+                        PodcastManageSheet(
                             subscriptions = podcastSubs,
                             library = podcastLibrary,
                             progress = podcastProgress,
@@ -978,11 +1035,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     // Weekly, while the Podcasts tab is in use: new YouTube subscriptions (signed-in users only).
-                    androidx.compose.runtime.LaunchedEffect(podcastTabRequest, podcastSubs.size, extrasState.ytConnected) {
+                    LaunchedEffect(podcastTabRequest, podcastSubs.size, extrasState.ytConnected) {
                         if (viewModel.podcastCenter.youTubeCheckDue()) requestYouTubeAccess(interactive = false)
                     }
                     if (showYouTubeSubs) {
-                        pl.radiodrive.app.ui.screens.YouTubeSubscriptionsSheet(
+                        YouTubeSubscriptionsSheet(
                             state = youTubeSubsState,
                             subscribed = podcastSubs,
                             loginOpen = youTubeCatalog.youtubeLogin,
@@ -1015,7 +1072,7 @@ class MainActivity : ComponentActivity() {
                         onConsumeFeedback = viewModel::consumeUserFeedback,
                         onExpandUnifiedPlayer = { isPlayerExpanded = true },
                         onOpenEqualizer = { showEqualizerSheet = true },
-                        onOpenLyrics = viewModel::openLyricsForCurrent,
+                        onOpenLyrics = viewModel.lyrics::openLyricsForCurrent,
                         onOpenAlbumDetail = openAlbumDetail,
                         onOpenCurrentAlbum = openCurrentAlbumAction,
                         onQuickBookmark = {
@@ -1032,7 +1089,7 @@ class MainActivity : ComponentActivity() {
                         podcastCount = podcastSubs.size,
                         onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
                         onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,
-                        onOpenLyricsForRawTitle = viewModel::openLyricsForRawTitle,
+                        onOpenLyricsForRawTitle = viewModel.lyrics::openLyricsForRawTitle,
                         onToggleFavoriteStation = { haptics.step(); viewModel.toggleFavoriteStation(it) },
                         onToggleFavoriteTrack = { haptics.step(); viewModel.toggleFavoriteTrack(it) },
                         onPlayStation = viewModel::playStation,
@@ -1071,15 +1128,15 @@ class MainActivity : ComponentActivity() {
                         onPlayMix = { haptics.step(); viewModel.playMix() },
                         showDeskHint = power.charging && state.isPlaying && !extrasState.deskOnCharger && !extrasState.deskHintHidden,
                         onOpenDesk = { showDesk = true },
-                        onHideDeskHint = viewModel::hideDeskHint,
-                        showBatteryHint = extrasState.batteryHintHiddenOn != android.os.Build.MODEL,
-                        onHideBatteryHint = viewModel::hideBatteryHint,
+                        onHideDeskHint = viewModel.settings::hideDeskHint,
+                        showBatteryHint = extrasState.batteryHintHiddenOn != Build.MODEL,
+                        onHideBatteryHint = viewModel.settings::hideBatteryHint,
                         onOpenBatteryHelp = {
                             openSettings()
-                            settingsInitialSection = pl.radiodrive.app.ui.screens.SettingsSection.CAR_BATTERY
+                            settingsInitialSection = SettingsSection.CAR_BATTERY
                         },
                         bookSortOrder = extrasState.audiobookSort,
-                        onBookSortOrderChange = viewModel::setAudiobookSort,
+                        onBookSortOrderChange = viewModel.settings::setAudiobookSort,
                         alarmRinging = alarmRinging,
                         onSnoozeAlarm = viewModel::snoozeAlarm,
                         onStopAlarm = viewModel::stopAlarm,
@@ -1140,7 +1197,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onToggleFavoriteTrack = { haptics.step(); viewModel.toggleFavoriteTrack(it) },
-                                onOpenTrackLyrics = { track -> viewModel.openLyricsForTrack(track) },
+                                onOpenTrackLyrics = { track -> viewModel.lyrics.openLyricsForTrack(track) },
                                 onOpenSubGroup = pushAlbumSubGroup,
                                 onPlaySubGroup = { sub ->
                                     if (sub.tracks.isNotEmpty()) {
@@ -1193,7 +1250,7 @@ class MainActivity : ComponentActivity() {
                                     isPlayerExpanded = true
                                 },
                                 onOpenBookOptions = { optionsAudiobookId = book.id },
-                                series = pl.radiodrive.app.data.AudiobookSeries.seriesOf(book.id, bookSeries),
+                                series = AudiobookSeries.seriesOf(book.id, bookSeries),
                                 onOpenBook = openAudiobookDetail
                             )
                         }
@@ -1218,21 +1275,21 @@ class MainActivity : ComponentActivity() {
                         val episodeDetails by viewModel.podcastCenter.episodeDetails.collectAsStateWithLifecycle()
                         val episodeTranscript by viewModel.podcastCenter.transcript.collectAsStateWithLifecycle()
                         val playingDetails = playingTrack?.let { episodeDetails[it.uriString] }
-                        androidx.compose.runtime.LaunchedEffect(playingTrack?.uriString, playingEpisode != null) {
+                        LaunchedEffect(playingTrack?.uriString, playingEpisode != null) {
                             if (playingTrack != null && playingEpisode != null) {
                                 viewModel.podcastCenter.loadEpisodeDetails(playingTrack.uriString, playingEpisode.second, playingTrack.durationMs)
                             }
                         }
-                        pl.radiodrive.app.ui.components.CoverTheme(state) {
+                        CoverTheme(state) {
                         UnifiedPlayerScreen(
                             state = state,
                             podcastInfo = playingEpisode?.let { (sub, ep) ->
-                                pl.radiodrive.app.ui.screens.PlayerPodcastInfo(
+                                PlayerPodcastInfo(
                                     podcastTitle = sub.title,
                                     description = playingDetails?.description?.takeIf { it.isNotBlank() } ?: ep?.description.orEmpty(),
                                     pubDateMs = ep?.pubDateMs ?: playingTrack?.lastModified ?: 0L,
-                                    isSingleVideo = pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack),
-                                    isYouTube = playingTrack != null && pl.radiodrive.app.data.YouTubeChannels.isYouTubeAudio(playingTrack.uriString),
+                                    isSingleVideo = PodcastCodec.isSingleYouTubeVideo(playingTrack),
+                                    isYouTube = playingTrack != null && YouTubeChannels.isYouTubeAudio(playingTrack.uriString),
                                     speed = extrasState.prefsFor(sub.feedUrl).speed,
                                     skipSilence = extrasState.prefsFor(sub.feedUrl).skipSilence,
                                     chapters = ep?.chapters?.takeIf { it.isNotEmpty() } ?: playingDetails?.chapters.orEmpty(),
@@ -1240,14 +1297,14 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             nextVolume = remember(state.currentAudiobook, bookSeries) {
-                                state.currentAudiobook?.takeIf { it.isCompleted }?.let { pl.radiodrive.app.data.AudiobookSeries.next(it.id, bookSeries) }
+                                state.currentAudiobook?.takeIf { it.isCompleted }?.let { AudiobookSeries.next(it.id, bookSeries) }
                             },
                             transcript = episodeTranscript?.takeIf { it.audioUrl == playingTrack?.uriString && !it.loading }?.lines,
                             onLoadTranscript = {
                                 val url = playingEpisode?.second?.transcriptUrl.orEmpty()
                                 if (playingTrack != null && url.isNotBlank()) viewModel.podcastCenter.loadTranscript(playingTrack.uriString, url)
                             },
-                            episodeBookmarks = playingTrack?.let { pl.radiodrive.app.data.EpisodeBookmarks.ofEpisode(episodeBookmarks, it.uriString) }.orEmpty(),
+                            episodeBookmarks = playingTrack?.let { EpisodeBookmarks.ofEpisode(episodeBookmarks, it.uriString) }.orEmpty(),
                             onAddEpisodeBookmark = viewModel.podcastCenter::addEpisodeBookmark,
                             onDeleteEpisodeBookmark = viewModel.podcastCenter::deleteEpisodeBookmark,
                             voiceLeveling = extrasState.podcastLeveling,
@@ -1277,7 +1334,7 @@ class MainActivity : ComponentActivity() {
                             onCycleRepeatMode = viewModel::cycleRepeatMode,
                             onJumpToQueueIndex = { index, play -> haptics.step(); viewModel.jumpToQueueIndex(index, play) },
                             onOpenEqualizer = { showEqualizerSheet = true },
-                            onOpenLyrics = viewModel::openLyricsForCurrent,
+                            onOpenLyrics = viewModel.lyrics::openLyricsForCurrent,
                             onOpenCurrentAlbum = openCurrentAlbumAction,
                             onOpenCurrentBookDetail = openCurrentBookDetailAction,
                             onToggleCurrentFavorite = toggleFavourite,
@@ -1314,55 +1371,55 @@ class MainActivity : ComponentActivity() {
                             appUpdateState = appUpdateState,
                             onClose = { showSettingsScreen = false },
                             onOpenEqualizer = { showEqualizerSheet = true },
-                            onShowStartupIntroChange = viewModel::setShowStartupIntro,
+                            onShowStartupIntroChange = viewModel.settings::setShowStartupIntro,
                             onReplayIntroNow = {
                                 showSettingsScreen = false
                                 forceReplayIntro = true
                             },
                             onRoadNoiseDspChange = toggleRoadNoiseDspWithPermission,
-                            onCarCabinProfileChange = viewModel::setCarCabinProfile,
+                            onCarCabinProfileChange = viewModel.settings::setCarCabinProfile,
                             onCheckForUpdates = viewModel::checkForAppUpdates,
                             onDownloadUpdate = viewModel::downloadAppUpdate,
                             onInstallUpdate = viewModel::installDownloadedUpdate,
                             onOpenGitHubReleases = viewModel::openGitHubReleasesPage,
-                            onAutoSourceEqChange = viewModel::setAutoSourceEqEnabled,
-                            onBitPerfectDirectChange = viewModel::setBitPerfectDirect,
-                            onPsychoacousticContourChange = viewModel::setPsychoacousticContourEnabled,
-                            onPerDeviceAudioProfilesChange = viewModel::setPerDeviceAudioProfilesEnabled,
-                            onResumeLastSessionChange = viewModel::setResumeLastSessionOnStart,
-                            onAutoPlayOnStartupChange = viewModel::setAutoPlayOnStartup,
-                            onCarCompressorChange = viewModel::setCarCompressorEnabled,
-                            onLimiterChange = viewModel::setLimiterEnabled,
-                            onAutoParkingBookmarkChange = viewModel::setAutoParkingBookmarkEnabled,
-                            onSleepShakeExtendChange = viewModel::setSleepShakeExtend,
-                            onCrossfadeSecondsChange = viewModel::setCrossfadeSeconds,
-                            onTrueCrossfadeChange = viewModel::setTrueCrossfade,
-                            onRadioTimeshiftChange = viewModel::setRadioTimeshift,
-                            onSelectEqPreset = viewModel::applyEqPreset,
+                            onAutoSourceEqChange = viewModel.settings::setAutoSourceEqEnabled,
+                            onBitPerfectDirectChange = viewModel.settings::setBitPerfectDirect,
+                            onPsychoacousticContourChange = viewModel.settings::setPsychoacousticContourEnabled,
+                            onPerDeviceAudioProfilesChange = viewModel.settings::setPerDeviceAudioProfilesEnabled,
+                            onResumeLastSessionChange = viewModel.settings::setResumeLastSessionOnStart,
+                            onAutoPlayOnStartupChange = viewModel.settings::setAutoPlayOnStartup,
+                            onCarCompressorChange = viewModel.settings::setCarCompressorEnabled,
+                            onLimiterChange = viewModel.settings::setLimiterEnabled,
+                            onAutoParkingBookmarkChange = viewModel.settings::setAutoParkingBookmarkEnabled,
+                            onSleepShakeExtendChange = viewModel.settings::setSleepShakeExtend,
+                            onCrossfadeSecondsChange = viewModel.settings::setCrossfadeSeconds,
+                            onTrueCrossfadeChange = viewModel.settings::setTrueCrossfade,
+                            onRadioTimeshiftChange = viewModel.settings::setRadioTimeshift,
+                            onSelectEqPreset = viewModel.settings::applyEqPreset,
                             onCycleRepeatMode = viewModel::cycleRepeatMode,
                             onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
-                            onThemeModeChange = viewModel::setThemeMode,
-                            onColorPaletteChange = viewModel::setColorPalette,
-                            onAmoledPureBlackChange = viewModel::setAmoledPureBlack,
-                            onGlassEffectsChange = viewModel::setGlassEffects,
-                            onHapticsChange = viewModel::setHaptics,
-                            onMusicBackgroundChange = viewModel::setMusicBackground,
-                            onDeskOnChargerChange = viewModel::setDeskOnCharger,
+                            onThemeModeChange = viewModel.settings::setThemeMode,
+                            onColorPaletteChange = viewModel.settings::setColorPalette,
+                            onAmoledPureBlackChange = viewModel.settings::setAmoledPureBlack,
+                            onGlassEffectsChange = viewModel.settings::setGlassEffects,
+                            onHapticsChange = viewModel.settings::setHaptics,
+                            onMusicBackgroundChange = viewModel.settings::setMusicBackground,
+                            onDeskOnChargerChange = viewModel.settings::setDeskOnCharger,
                             onOpenDesk = { showDesk = true },
                             onOpenYearSummary = { showYearSummary = true }.takeIf { yearSummaries.isNotEmpty() },
-                            onTabOrderChange = viewModel::setTabOrder,
-                            onStartupTabChange = viewModel::setStartupTab,
-                            onDefaultMusicCategoryChange = viewModel::setDefaultMusicCategory,
-                            onDefaultAudiobookFilterChange = viewModel::setDefaultAudiobookFilter,
-                            onGridColumnsChange = viewModel::setGridColumns,
-                            onAdSkipEnabledChange = viewModel::setAdSkipEnabled,
-                            onAcousticAdDetectionChange = viewModel::setAcousticAdDetectionEnabled,
-                            onAdSkipActionChange = viewModel::setAdSkipAction,
-                            onAdSkipSecondsChange = viewModel::setAdManualSkipSeconds,
-                            onAdKeywordsChange = viewModel::setAdKeywords,
-                            onPatronUrlChange = viewModel::setPatron357Url,
-                            onFallbackFolderChange = viewModel::setFallbackFolderUri,
-                            onCarKeepScreenOnChange = viewModel::setCarModeKeepScreenOn,
+                            onTabOrderChange = viewModel.settings::setTabOrder,
+                            onStartupTabChange = viewModel.settings::setStartupTab,
+                            onDefaultMusicCategoryChange = viewModel.settings::setDefaultMusicCategory,
+                            onDefaultAudiobookFilterChange = viewModel.settings::setDefaultAudiobookFilter,
+                            onGridColumnsChange = viewModel.settings::setGridColumns,
+                            onAdSkipEnabledChange = viewModel.settings::setAdSkipEnabled,
+                            onAcousticAdDetectionChange = viewModel.settings::setAcousticAdDetectionEnabled,
+                            onAdSkipActionChange = viewModel.settings::setAdSkipAction,
+                            onAdSkipSecondsChange = viewModel.settings::setAdManualSkipSeconds,
+                            onAdKeywordsChange = viewModel.settings::setAdKeywords,
+                            onPatronUrlChange = viewModel.settings::setPatron357Url,
+                            onFallbackFolderChange = viewModel.settings::setFallbackFolderUri,
+                            onCarKeepScreenOnChange = viewModel.settings::setCarModeKeepScreenOn,
                             onBluetoothAutoPlayChange = { enabled ->
                                 if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     val granted = ContextCompat.checkSelfPermission(
@@ -1373,10 +1430,10 @@ class MainActivity : ComponentActivity() {
                                         bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                                     }
                                 }
-                                viewModel.setBluetoothAutoPlay(enabled)
+                                viewModel.settings.setBluetoothAutoPlay(enabled)
                             },
-                            onFetchCoversOnlineChange = viewModel::setFetchCoversOnline,
-                            onAudiobookAutoRewindChange = viewModel::setAudiobookAutoRewindSec,
+                            onFetchCoversOnlineChange = viewModel.settings::setFetchCoversOnline,
+                            onAudiobookAutoRewindChange = viewModel.settings::setAudiobookAutoRewindSec,
                             onAddMusicFolder = { musicFolderPicker.launch(null) },
                             onRemoveMusicFolder = viewModel::removeFolderUri,
                             onAddAudiobookFolder = { audiobookFolderPicker.launch(null) },
@@ -1387,15 +1444,15 @@ class MainActivity : ComponentActivity() {
                                 viewModel.refreshAudiobooksLibrary()
                             },
                             onRestoreHiddenLibraryItems = viewModel::restoreHiddenLibraryItems,
-                            onResetMusicCoversAndRescan = viewModel::resetAllMusicCoversAndRescan,
+                            onResetMusicCoversAndRescan = viewModel.covers::resetAllMusicCoversAndRescan,
                             onClearMetadataCache = viewModel::clearOnlineMetadataCaches,
                             onExportBackup = {
-                                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                                 backupExportLauncher.launch("3DAC-Player-kopia-$stamp.json")
                             },
                             listeningStatsLabel = listeningStatsLabel,
                             onOpenListeningStats = { showListeningStats = true },
-                            alarmLabel = pl.radiodrive.app.ui.screens.alarmSummary(alarmConfig),
+                            alarmLabel = alarmSummary(alarmConfig),
                             onOpenAlarm = { showAlarm = true },
                             onOpenRecordings = { showRecordings = true },
                             onOpenLibraryAudit = viewModel::runLibraryAudit,
@@ -1407,8 +1464,8 @@ class MainActivity : ComponentActivity() {
                             onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                             extras = extrasState,
                             onPickAutoBackupFolder = { autoBackupFolderLauncher.launch(null) },
-                            onAutoBackupEnabledChange = viewModel::setAutoBackupEnabled,
-                            onAutoBackupNow = viewModel::runAutoBackupNow,
+                            onAutoBackupEnabledChange = viewModel.settings::setAutoBackupEnabled,
+                            onAutoBackupNow = viewModel.backup::runAutoBackupNow,
                             syncActions = syncActions,
                             onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
@@ -1424,7 +1481,7 @@ class MainActivity : ComponentActivity() {
 
                     // Layer 4a: "Podsumowanie roku"
                     FadeLayer(visible = showYearSummary && yearSummaries.isNotEmpty(), onBack = { showYearSummary = false }) {
-                        pl.radiodrive.app.ui.screens.YearSummaryScreen(
+                        YearSummaryScreen(
                             years = yearSummaries,
                             onClose = { showYearSummary = false },
                             onError = viewModel::showFeedback
@@ -1433,8 +1490,8 @@ class MainActivity : ComponentActivity() {
 
                     // Layer 4b: the words of the song on the whole screen
                     FadeLayer(visible = showFullLyrics, onBack = { showFullLyrics = false }) {
-                        pl.radiodrive.app.ui.components.CoverTheme(state) {
-                            pl.radiodrive.app.ui.screens.LyricsFullScreen(
+                        CoverTheme(state) {
+                            LyricsFullScreen(
                                 state = state,
                                 lines = inlineSyncedLyrics,
                                 onClose = { showFullLyrics = false },
@@ -1448,31 +1505,31 @@ class MainActivity : ComponentActivity() {
 
                     // Layer 4c: "Na biurko"
                     FadeLayer(visible = showDesk, onBack = closeDesk) {
-                        pl.radiodrive.app.ui.components.CoverTheme(state) {
-                            pl.radiodrive.app.ui.screens.DeskModeScreen(
+                        CoverTheme(state) {
+                            DeskModeScreen(
                                 state = state,
                                 power = power,
-                                alarmTime = pl.radiodrive.app.ui.screens.nextAlarmTime(alarmConfig),
+                                alarmTime = nextAlarmTime(alarmConfig),
                                 onClose = closeDesk,
                                 onTogglePlayPause = togglePlayPause,
                                 onSkipPrevious = skipPrevious,
                                 onSkipNext = skipNext,
                                 onSeekDelta = seekByDelta,
-                                banner = { if (alarmRinging) pl.radiodrive.app.ui.screens.AlarmRingingCard(viewModel::snoozeAlarm, viewModel::stopAlarm) }
+                                banner = { if (alarmRinging) AlarmRingingCard(viewModel::snoozeAlarm, viewModel::stopAlarm) }
                             )
                         }
                     }
 
                     // Layer 5: Car Mode Cockpit (highest priority overlay)
                     FadeLayer(visible = state.isCarMode, onBack = { viewModel.setCarMode(false) }) {
-                        pl.radiodrive.app.ui.components.CoverTheme(state) {
+                        CoverTheme(state) {
                         CarModeScreen(
                             state = state,
                             feedbackMessage = userFeedback,
                             onConsumeFeedback = viewModel::consumeUserFeedback,
                             onExitCarMode = { viewModel.setCarMode(false) },
-                            onToggleNightDimmer = viewModel::setCarNightDimmer,
-                            onSaveCarTiles = viewModel::setCarTiles,
+                            onToggleNightDimmer = viewModel.settings::setCarNightDimmer,
+                            onSaveCarTiles = viewModel.settings::setCarTiles,
                             onTogglePlayPause = togglePlayPause,
                             onSkipNext = skipNext,
                             onSkipPrevious = skipPrevious,
@@ -1509,21 +1566,21 @@ class MainActivity : ComponentActivity() {
                         book = book,
                         onDismiss = { optionsAudiobookId = null },
                         onSearchCoverOnline = {
-                            viewModel.resetCoverSearchState()
+                            viewModel.covers.resetCoverSearchState()
                             coverEditAudiobookId = book.id
                         },
                         onPickCoverGallery = {
-                            viewModel.resetCoverSearchState()
+                            viewModel.covers.resetCoverSearchState()
                             coverEditAudiobookId = book.id
                             galleryCoverPicker.launch("image/*")
                         },
                         onToggleCompleted = { viewModel.setAudiobookCompleted(book.id, !book.isCompleted) },
                         onRenameBook = { t, a -> viewModel.renameAudiobook(book.id, t, a) },
                         onResetProgress = { viewModel.resetAudiobookProgress(book.id) },
-                        onClearCover = { viewModel.clearAudiobookCover(book.id) },
+                        onClearCover = { viewModel.covers.clearAudiobookCover(book.id) },
                         onDeleteBook = { pendingDeleteTarget = LibraryDeleteTarget.AudiobookItem(book) },
                         seriesChoice = extrasState.bookSeries[book.id],
-                        onSetSeries = { viewModel.setBookSeries(book.id, it) },
+                        onSetSeries = { viewModel.settings.setBookSeries(book.id, it) },
                         onSplitBySilence = { viewModel.bookSplitter.split(book) },
                         onJoinParts = { viewModel.bookSplitter.join(book) }
                     )
@@ -1552,17 +1609,17 @@ class MainActivity : ComponentActivity() {
                         searchState = coverSearch,
                         pendingCropBitmap = coverSearch.pendingCropBitmap,
                         isLoadingBitmap = coverSearch.isLoadingBitmap,
-                        onSearch = viewModel::searchBookCovers,
+                        onSearch = viewModel.covers::searchBookCovers,
                         onPickGallery = { galleryCoverPicker.launch("image/*") },
-                        onSelectCandidate = viewModel::downloadCoverForCrop,
-                        onSelectRawImageUrl = viewModel::downloadRawImageUrlForCrop,
-                        onBackToSearch = viewModel::clearPendingCropBitmap,
+                        onSelectCandidate = viewModel.covers::downloadCoverForCrop,
+                        onSelectRawImageUrl = viewModel.covers::downloadRawImageUrlForCrop,
+                        onBackToSearch = viewModel.covers::clearPendingCropBitmap,
                         onSaveCropped = { bmp, l, t, w, h ->
-                            viewModel.saveCroppedBookCover(book.id, bmp, l, t, w, h)
+                            viewModel.covers.saveCroppedBookCover(book.id, bmp, l, t, w, h)
                             coverEditAudiobookId = null
                         },
                         onDismiss = {
-                            viewModel.resetCoverSearchState()
+                            viewModel.covers.resetCoverSearchState()
                             coverEditAudiobookId = null
                         }
                     )
@@ -1573,17 +1630,17 @@ class MainActivity : ComponentActivity() {
                         group = group,
                         onDismiss = { optionsAlbumGroup = null },
                         onSearchCoverOnline = {
-                            viewModel.resetCoverSearchState()
+                            viewModel.covers.resetCoverSearchState()
                             coverEditAudiobookId = null
                             coverEditAlbumGroup = group
                         },
                         onPickCoverGallery = {
-                            viewModel.resetCoverSearchState()
+                            viewModel.covers.resetCoverSearchState()
                             coverEditAudiobookId = null
                             coverEditAlbumGroup = group
                             galleryCoverPicker.launch("image/*")
                         },
-                        onClearCover = { viewModel.clearAlbumCover(group) },
+                        onClearCover = { viewModel.covers.clearAlbumCover(group) },
                         onDeleteGroup = { pendingDeleteTarget = LibraryDeleteTarget.AlbumOrGroup(group) },
                         onPlayNext = { viewModel.playTracksNext(group.tracks) },
                         onAddToQueue = { viewModel.addTracksToQueue(group.tracks) }
@@ -1608,17 +1665,17 @@ class MainActivity : ComponentActivity() {
                         searchState = coverSearch,
                         pendingCropBitmap = coverSearch.pendingCropBitmap,
                         isLoadingBitmap = coverSearch.isLoadingBitmap,
-                        onSearch = viewModel::searchAlbumCovers,
+                        onSearch = viewModel.covers::searchAlbumCovers,
                         onPickGallery = { galleryCoverPicker.launch("image/*") },
-                        onSelectCandidate = viewModel::downloadCoverForCrop,
-                        onSelectRawImageUrl = viewModel::downloadRawImageUrlForCrop,
-                        onBackToSearch = viewModel::clearPendingCropBitmap,
+                        onSelectCandidate = viewModel.covers::downloadCoverForCrop,
+                        onSelectRawImageUrl = viewModel.covers::downloadRawImageUrlForCrop,
+                        onBackToSearch = viewModel.covers::clearPendingCropBitmap,
                         onSaveCropped = { bmp, l, t, w, h ->
-                            viewModel.saveCroppedAlbumCover(group, bmp, l, t, w, h)
+                            viewModel.covers.saveCroppedAlbumCover(group, bmp, l, t, w, h)
                             coverEditAlbumGroup = null
                         },
                         onDismiss = {
-                            viewModel.resetCoverSearchState()
+                            viewModel.covers.resetCoverSearchState()
                             coverEditAlbumGroup = null
                         }
                     )
@@ -1640,25 +1697,25 @@ class MainActivity : ComponentActivity() {
                             pendingAutoEqDevice = state.activeDeviceKey
                             quietly { autoEqLauncher.launch(arrayOf("text/plain", "text/*", "application/octet-stream")) }
                         },
-                        onRemoveAutoEq = viewModel::removeAutoEq,
+                        onRemoveAutoEq = viewModel.settings::removeAutoEq,
                         onDismiss = { showEqualizerSheet = false },
-                        onToggleBitPerfect = viewModel::setBitPerfectDirect,
-                        onToggleEq = viewModel::setEqEnabled,
-                        onSelectPreset = viewModel::applyEqPreset,
-                        onChangeBands = viewModel::setEqCustomBands,
-                        onChangeBassBoost = viewModel::setBassBoostStrength,
-                        onToggleAutoHeadroom = viewModel::setAutoHeadroomEnabled,
-                        onTogglePsychoacousticContour = viewModel::setPsychoacousticContourEnabled,
+                        onToggleBitPerfect = viewModel.settings::setBitPerfectDirect,
+                        onToggleEq = viewModel.settings::setEqEnabled,
+                        onSelectPreset = viewModel.settings::applyEqPreset,
+                        onChangeBands = viewModel.settings::setEqCustomBands,
+                        onChangeBassBoost = viewModel.settings::setBassBoostStrength,
+                        onToggleAutoHeadroom = viewModel.settings::setAutoHeadroomEnabled,
+                        onTogglePsychoacousticContour = viewModel.settings::setPsychoacousticContourEnabled,
                         onToggleRoadNoiseDsp = toggleRoadNoiseDspWithPermission,
-                        onSelectCarCabinProfile = viewModel::setCarCabinProfile,
-                        onChangeSimulatedSpeedKmh = viewModel::setSimulatedSpeedKmh,
-                        onChangeStereoWidth = viewModel::setStereoWidthPercent,
-                        onToggleCrossfeed = viewModel::setCrossfeedEnabled,
-                        onSelectReplayGainMode = viewModel::setReplayGainMode,
-                        onChangeReplayGainPreamp = viewModel::setReplayGainPreampDb,
-                        onChangeTubeWarmth = viewModel::setTubeWarmthPercent,
-                        onToggleCarCompressor = viewModel::setCarCompressorEnabled,
-                        onToggleLimiter = viewModel::setLimiterEnabled,
+                        onSelectCarCabinProfile = viewModel.settings::setCarCabinProfile,
+                        onChangeSimulatedSpeedKmh = viewModel.settings::setSimulatedSpeedKmh,
+                        onChangeStereoWidth = viewModel.settings::setStereoWidthPercent,
+                        onToggleCrossfeed = viewModel.settings::setCrossfeedEnabled,
+                        onSelectReplayGainMode = viewModel.settings::setReplayGainMode,
+                        onChangeReplayGainPreamp = viewModel.settings::setReplayGainPreampDb,
+                        onChangeTubeWarmth = viewModel.settings::setTubeWarmthPercent,
+                        onToggleCarCompressor = viewModel.settings::setCarCompressorEnabled,
+                        onToggleLimiter = viewModel.settings::setLimiterEnabled,
                         onRefreshOutputRoute = viewModel::inspectAudioOutputWithShizuku
                     )
                 }
@@ -1666,9 +1723,9 @@ class MainActivity : ComponentActivity() {
                 if (lyricsState.isOpen) {
                     LyricsSheet(
                         lyricsState = lyricsState,
-                        onDismiss = viewModel::closeLyrics,
-                        onRetrySearch = viewModel::retryLyricsSearch,
-                        onFullScreen = { viewModel.closeLyrics(); showFullLyrics = true }.takeIf { inlineSyncedLyrics.isNotEmpty() },
+                        onDismiss = viewModel.lyrics::closeLyrics,
+                        onRetrySearch = viewModel.lyrics::retryLyricsSearch,
+                        onFullScreen = { viewModel.lyrics.closeLyrics(); showFullLyrics = true }.takeIf { inlineSyncedLyrics.isNotEmpty() },
                         onSeekToMs = viewModel::seekTo,
                         onCopiedNotice = viewModel::showFeedback
                     )
@@ -1687,12 +1744,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        viewModel.syncProgressNow(silent = true)
+        viewModel.backup.syncProgressNow(silent = true)
     }
 
     override fun onStop() {
         // Leaving the app hands the latest positions to the other devices.
-        if (!isChangingConfigurations) viewModel.syncProgressNow(silent = true)
+        if (!isChangingConfigurations) viewModel.backup.syncProgressNow(silent = true)
         super.onStop()
     }
 
@@ -1702,11 +1759,11 @@ class MainActivity : ComponentActivity() {
      */
     private fun startSalonListenerWhenVisible() {
         lifecycleScope.launch {
-            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.extras
                     .map { it.salon.enabled && it.salon.autoDetect }
                     .distinctUntilChanged()
-                    .collect { on -> if (on) pl.radiodrive.app.audio.SalonListenerService.start(this@MainActivity) }
+                    .collect { on -> if (on) SalonListenerService.start(this@MainActivity) }
             }
         }
     }

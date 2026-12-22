@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import java.net.URLDecoder
 import pl.radiodrive.app.audio.LibrarySearch
 import pl.radiodrive.app.model.Audiobook
 
@@ -81,7 +82,7 @@ object AudiobookSeries {
 
     /** The folder (or file) a book was read from, out of its document id. */
     internal fun folderName(bookId: String): String = runCatching {
-        val path = java.net.URLDecoder.decode(bookId.substringAfterLast('/'), "UTF-8")
+        val path = URLDecoder.decode(bookId.substringAfterLast('/'), "UTF-8")
         val name = path.substringAfterLast('/').substringAfterLast(':')
         if (bookId.startsWith("book_file:")) name.substringBeforeLast('.') else name
     }.getOrDefault("")

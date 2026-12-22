@@ -1,8 +1,9 @@
 package pl.radiodrive.app.data
 
+import java.time.LocalDate
+import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.model.PlaybackSource
-import java.time.LocalDate
 
 /**
  * Daily listening time per source, persisted as compact JSON:
@@ -159,7 +160,7 @@ object ListeningStats {
             val key = "${title.trim()}\u0001${artist.trim()}"
             val before = root.optJSONArray(RECENT_KEY)
             val recent = listOf(key) + (0 until (before?.length() ?: 0)).mapNotNull { before?.optString(it) }.filter { it != key }
-            root.put(RECENT_KEY, org.json.JSONArray(recent.take(MAX_RECENT)))
+            root.put(RECENT_KEY, JSONArray(recent.take(MAX_RECENT)))
         }
         return root.toString()
     }

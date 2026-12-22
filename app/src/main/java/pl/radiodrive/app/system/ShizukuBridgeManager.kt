@@ -8,6 +8,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,8 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.radiodrive.app.BuildConfig
-import rikka.shizuku.Shizuku
 import pl.radiodrive.app.util.quietly
+import rikka.shizuku.Shizuku
 
 enum class ShizukuConnectionState(val labelPl: String) {
     NOT_INSTALLED("Shizuku niezainstalowane"),
@@ -251,7 +252,7 @@ class ShizukuBridgeManager(private val context: Context) {
             val maxRate = preferred.sampleRates.maxOrNull() ?: 0
             val rateLabel = if (maxRate > 0) {
                 val khz = maxRate / 1000.0
-                if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(java.util.Locale.US, "%.1f kHz", khz)
+                if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(Locale.US, "%.1f kHz", khz)
             } else ""
 
             val name = preferred.productName?.toString()?.trim().orEmpty().ifBlank { typeLabel }
@@ -313,7 +314,7 @@ class ShizukuBridgeManager(private val context: Context) {
 
             val rateLabel = if (parsedRateHz >= 8000) {
                 val khz = parsedRateHz / 1000.0
-                if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(java.util.Locale.US, "%.1f kHz", khz)
+                if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(Locale.US, "%.1f kHz", khz)
             } else fallback.sampleRateLabel
 
             val bitMatch = Regex("""BITS_PER_SAMPLE_(\d+)|(\d{2})\s*-?\s*bit|PCM_(\d{2})_BIT""", RegexOption.IGNORE_CASE)

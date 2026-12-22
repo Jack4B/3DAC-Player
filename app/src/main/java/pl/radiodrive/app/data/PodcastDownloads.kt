@@ -1,5 +1,7 @@
 package pl.radiodrive.app.data
 
+import java.util.Locale
+
 /** Which episodes are kept on the phone, and what makes room when their space is limited. */
 object PodcastDownloads {
     /** Limits to choose from, in MB; 0 = none. */
@@ -67,7 +69,7 @@ object PodcastDownloads {
             bytes <= 0L -> "0 MB"
             mb < 1.0 -> "poniżej 1 MB"
             mb < 1000.0 -> "${mb.toInt()} MB"
-            else -> "%.1f GB".format(java.util.Locale.forLanguageTag("pl-PL"), mb / 1024.0)
+            else -> "%.1f GB".format(Locale.forLanguageTag("pl-PL"), mb / 1024.0)
         }
     }
 

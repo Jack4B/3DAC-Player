@@ -1,5 +1,7 @@
 package pl.radiodrive.app.data
 
+import pl.radiodrive.app.util.plural
+
 /**
  * "Słuchaj dalej": one tap and the podcasts simply go on. First what was left unfinished, then new
  * episodes of favourites, then "Do posłuchania", then other new episodes.
@@ -74,7 +76,7 @@ object ListenNext {
     }
 
     /** "1 odcinek", "3 odcinki", "12 odcinków". */
-    fun countLabel(n: Int): String = pl.radiodrive.app.util.plural(n, "odcinek", "odcinki", "odcinków")
+    fun countLabel(n: Int): String = plural(n, "odcinek", "odcinki", "odcinków")
 
     /** An episode of a podcast that is not followed, or a single shared video. */
     private fun RecentPlay.toQueued() = QueuedEpisode(

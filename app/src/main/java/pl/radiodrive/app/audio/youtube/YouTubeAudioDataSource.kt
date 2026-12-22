@@ -6,8 +6,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import pl.radiodrive.app.data.YouTubeChannels
+import androidx.media3.datasource.TransferListener
 import java.io.IOException
+import pl.radiodrive.app.data.YouTubeChannels
 
 /**
  * `ytaudio://<videoId>` as a WAV stream for ExoPlayer: a 44-byte header, then the PCM the YouTube
@@ -134,7 +135,7 @@ class SchemeRoutingDataSource(
 ) : DataSource {
     private var active: DataSource? = null
 
-    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+    override fun addTransferListener(transferListener: TransferListener) {
         fallback.addTransferListener(transferListener)
         youTube.addTransferListener(transferListener)
     }

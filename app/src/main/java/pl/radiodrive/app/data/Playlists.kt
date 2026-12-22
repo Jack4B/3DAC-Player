@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import java.net.URLDecoder
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.audio.LibrarySearch
@@ -111,7 +112,7 @@ object PlaylistCodec {
 
     /** Last path segment of a file path, URL or SAF document uri ("primary:Music/a/b.flac"). */
     fun fileNameOf(uriOrPath: String): String? {
-        val decoded = runCatching { java.net.URLDecoder.decode(uriOrPath.replace("+", "%2B"), "UTF-8") }.getOrDefault(uriOrPath)
+        val decoded = runCatching { URLDecoder.decode(uriOrPath.replace("+", "%2B"), "UTF-8") }.getOrDefault(uriOrPath)
         val name = decoded.substringAfterLast('/').substringAfterLast('\\').substringAfterLast(':')
         return name.takeIf { it.contains('.') && it.length > 2 }
     }

@@ -1,11 +1,15 @@
 package pl.radiodrive.app.ui
 
 import android.net.Uri
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +22,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
+import pl.radiodrive.app.BuildConfig
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.audio.ServiceCommandReceiver
@@ -72,6 +78,7 @@ import pl.radiodrive.app.data.YouTubeTrackImport
 import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.ui.screens.PodcastBrowseState
 import pl.radiodrive.app.util.AppLog
+import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.util.quietly
 import pl.radiodrive.app.widget.NewEpisodesWidgetProvider
 import pl.radiodrive.app.work.PodcastWorker
@@ -401,8 +408,8 @@ class PodcastController(
             _podcastLibrary.update { it.copy(refreshing = true) }
             val subs = prefs.podcastsFlow.first()
             val fresh = withContext(Dispatchers.IO) {
-                val gate = kotlinx.coroutines.sync.Semaphore(4)
-                kotlinx.coroutines.coroutineScope {
+                val gate = Semaphore(4)
+                coroutineScope {
                     subs.map { sub ->
                         async {
                             gate.acquire()
@@ -822,7 +829,7 @@ class PodcastController(
     fun exportOpml(uri: Uri) {
         scope.launch {
             showFeedback(runCatching {
-                val now = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())
+                val now = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).format(Date())
                 val text = Opml.export(podcasts.value, now)
                 withContext(Dispatchers.IO) {
                     app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
@@ -1022,7 +1029,7 @@ class PodcastController(
         scope.launch { action() }
     }
 
-    private fun countLabel(n: Int, one: String, few: String, many: String): String = pl.radiodrive.app.util.plural(n, one, few, many)
+    private fun countLabel(n: Int, one: String, few: String, many: String): String = plural(n, one, few, many)
 
     /** Marks episodes played (inbox swipe or "all"); "Cofnij" restores their old positions. */
     fun markPodcastEpisodesPlayed(audioUrls: List<String>) {
@@ -1108,7 +1115,7 @@ class PodcastController(
         youTubeSearchJob?.cancel()
         _podcastBrowse.update { it.copy(ytSearching = true, message = null) }
         youTubeSearchJob = scope.launch {
-            val key = extras.value.youtubeApiKey.ifBlank { pl.radiodrive.app.BuildConfig.YOUTUBE_API_KEY }
+            val key = extras.value.youtubeApiKey.ifBlank { BuildConfig.YOUTUBE_API_KEY }
             val found = withContext(Dispatchers.IO) {
                 runCatching {
                     YouTubeSearch.search(q, key) { AppLog.w("YouTubeSearch", it) }

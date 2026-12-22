@@ -1,8 +1,9 @@
 package pl.radiodrive.app.data
 
+import java.util.Locale
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 
 enum class PeqType { PEAK, LOW_SHELF, HIGH_SHELF }
 
@@ -10,7 +11,7 @@ data class PeqFilter(val type: PeqType, val freqHz: Double, val gainDb: Double, 
 
 /** A parametric correction (AutoEQ "ParametricEQ.txt"): preamp plus up to [AutoEq.MAX_FILTERS] biquads. */
 data class ParametricEq(val name: String, val preampDb: Double, val filters: List<PeqFilter>) {
-    val isEffective: Boolean get() = filters.isNotEmpty() || kotlin.math.abs(preampDb) >= 0.05
+    val isEffective: Boolean get() = filters.isNotEmpty() || abs(preampDb) >= 0.05
 }
 
 /**

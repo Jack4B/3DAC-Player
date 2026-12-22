@@ -1,12 +1,13 @@
 package pl.radiodrive.app.data
 
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import pl.radiodrive.app.model.RemoteStationResult
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import pl.radiodrive.app.util.AppHttp
 
 /**
  * Client for the open, community-maintained Radio Browser API (radio-browser.info).
@@ -63,7 +64,7 @@ class RadioBrowserClient {
             connectTimeout = 6_000
             readTimeout = 8_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+            setRequestProperty("User-Agent", AppHttp.USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         return try {

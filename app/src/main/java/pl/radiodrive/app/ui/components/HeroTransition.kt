@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -268,7 +269,7 @@ fun HeroScreen(
 
 @Composable
 private fun areaOf(density: Density): Rect {
-    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val window = LocalWindowInfo.current.containerSize
     return remember(window, density) { Rect(Offset.Zero, window.toSize()) }
 }
 

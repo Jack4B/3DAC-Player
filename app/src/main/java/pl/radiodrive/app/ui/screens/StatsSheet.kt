@@ -3,7 +3,6 @@ package pl.radiodrive.app.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -21,16 +21,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -54,10 +55,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.Month
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 import pl.radiodrive.app.data.ListeningStats
 import pl.radiodrive.app.data.PodcastAdvice
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import pl.radiodrive.app.data.PodcastRemoval
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 
@@ -78,7 +83,7 @@ data class ListeningStatsDetails(
     val goalMin: Int = 0,
     val goalDaysThisWeek: Int = 0,
     val weeklySummary: Boolean = true,
-    val year: Int = java.time.LocalDate.now().year,
+    val year: Int = LocalDate.now().year,
     val months: List<ListeningStats.MonthStat> = emptyList()
 ) {
     /** Today's listening against the daily goal (0..1, capped), null without a goal. */
@@ -109,7 +114,7 @@ fun StatsSheet(
     onSetWeeklySummary: (Boolean) -> Unit = {},
     onUnsubscribePodcast: (String) -> Unit = {},
     /** Podcasts removed a moment ago ("Cofnij" is offered). */
-    removal: pl.radiodrive.app.data.PodcastRemoval? = null,
+    removal: PodcastRemoval? = null,
     onUndoRemoval: () -> Unit = {},
     /** "Podsumowanie roku"; null when there is nothing to show yet. */
     onOpenYearSummary: (() -> Unit)? = null
@@ -236,7 +241,7 @@ private fun GoalCard(details: ListeningStatsDetails, onSetGoal: (Int) -> Unit, o
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier.fillMaxWidth().height(8.dp),
-                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                    strokeCap = StrokeCap.Round
                 )
                 Text(
                     "W ostatnich 7 dniach: ${details.goalDaysThisWeek}/7 dni z celem",
@@ -303,7 +308,7 @@ private fun YearCard(details: ListeningStatsDetails, colors: SeriesColors) {
             Text("Rok ${details.year}: ${ListeningStats.fmt(details.yearMs)}", style = MaterialTheme.typography.titleMedium)
             val best = details.months.maxByOrNull { it.totalMs }
             if (best != null && best.totalMs > 0) {
-                val name = java.time.Month.of(best.month).getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, Locale.forLanguageTag("pl"))
+                val name = Month.of(best.month).getDisplayName(TextStyle.FULL_STANDALONE, Locale.forLanguageTag("pl"))
                 Text(
                     "Najwięcej w miesiącu: $name (${ListeningStats.fmt(best.totalMs)}) · radio ${ListeningStats.fmt(details.months.sumOf { it.radioMs })}, " +
                         "muzyka ${ListeningStats.fmt(details.months.sumOf { it.musicMs })}, audiobooki ${ListeningStats.fmt(details.months.sumOf { it.booksMs })}, podcasty ${ListeningStats.fmt(details.months.sumOf { it.podcastsMs })}",

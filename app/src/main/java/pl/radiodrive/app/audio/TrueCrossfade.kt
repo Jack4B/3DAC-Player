@@ -1,6 +1,7 @@
 package pl.radiodrive.app.audio
 
 import android.os.Handler
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -65,7 +66,7 @@ class TrueCrossfadeController(
     private val fadeStep = object : Runnable {
         override fun run() {
             if (!isFading) return
-            val t = ((android.os.SystemClock.elapsedRealtime() - fadeStartedAt).toFloat() / fadeMs).coerceIn(0f, 1f)
+            val t = ((SystemClock.elapsedRealtime() - fadeStartedAt).toFloat() / fadeMs).coerceIn(0f, 1f)
             val (outVol, inVol) = CrossfadePlanner.gains(t)
             tail.volume = outVol
             main.volume = inVol
@@ -152,7 +153,7 @@ class TrueCrossfadeController(
         ownSeekPending = true
         main.volume = 0f
         main.seekTo(next, 0L)
-        fadeStartedAt = android.os.SystemClock.elapsedRealtime()
+        fadeStartedAt = SystemClock.elapsedRealtime()
         handler.post(fadeStep)
     }
 

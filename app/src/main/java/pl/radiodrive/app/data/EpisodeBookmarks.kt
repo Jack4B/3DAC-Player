@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.util.TimeFormatters
@@ -28,7 +29,7 @@ object EpisodeBookmarks {
 
     fun add(list: List<EpisodeBookmark>, b: EpisodeBookmark): List<EpisodeBookmark> {
         // two taps within a few seconds are one moment
-        val same = list.firstOrNull { it.audioUrl == b.audioUrl && kotlin.math.abs(it.positionMs - b.positionMs) < 3_000L }
+        val same = list.firstOrNull { it.audioUrl == b.audioUrl && abs(it.positionMs - b.positionMs) < 3_000L }
         return if (same != null && b.note.isBlank()) list else (listOf(b) + list.filterNot { it === same }).take(MAX)
     }
 

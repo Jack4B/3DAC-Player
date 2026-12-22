@@ -1,12 +1,14 @@
 package pl.radiodrive.app.system
 
-import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,10 +17,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.BuildConfig
-import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import pl.radiodrive.app.util.AppHttp
 import pl.radiodrive.app.util.quietly
 
 data class GitHubReleaseInfo(
@@ -143,7 +142,7 @@ class AppUpdateManager(private val context: Context) {
                 connectTimeout = 9_000
                 readTimeout = 12_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+                setRequestProperty("User-Agent", AppHttp.USER_AGENT)
             }
             try {
                 val code = conn.responseCode
@@ -202,7 +201,7 @@ class AppUpdateManager(private val context: Context) {
                 instanceFollowRedirects = true
                 connectTimeout = 12_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+                setRequestProperty("User-Agent", AppHttp.USER_AGENT)
             }
             try {
                 val code = conn.responseCode

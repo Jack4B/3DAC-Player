@@ -1,11 +1,11 @@
 package pl.radiodrive.app.ui.components
 
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,10 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import java.io.File
 import kotlin.math.absoluteValue
+import pl.radiodrive.app.data.YouTubeArtwork
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 
@@ -108,14 +112,14 @@ fun CoverArtworkBox(
                 contentDescription = fallbackLabel,
                 contentScale = when {
                     isLogoMode -> ContentScale.Fit
-                    pl.radiodrive.app.data.YouTubeArtwork.isLetterboxed(art) -> CropLetterbox
+                    YouTubeArtwork.isLetterboxed(art) -> CropLetterbox
                     else -> ContentScale.Crop
                 },
                 onError = { if (!firstFailed && fallbackArtworkUrl.isNotBlank()) firstFailed = true else imageFailed = true },
                 modifier = if (isLogoMode) Modifier.fillMaxSize().padding(4.dp) else Modifier.fillMaxSize()
             )
         } else {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // a small cover has room for the icon only
             val iconSize = if (isLogoMode && maxHeight < 100.dp) 18.dp else (maxHeight * 0.2f).coerceIn(28.dp, 84.dp)
             val withLabel = maxHeight >= 52.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -146,11 +150,11 @@ fun CoverArtworkBox(
 /** Crop for a 4:3 picture whose 16:9 frame sits between black bars: the bars stay outside. */
 private object CropLetterbox : ContentScale {
     override fun computeScaleFactor(
-        srcSize: androidx.compose.ui.geometry.Size,
-        dstSize: androidx.compose.ui.geometry.Size
-    ): androidx.compose.ui.layout.ScaleFactor {
+        srcSize: Size,
+        dstSize: Size
+    ): ScaleFactor {
         val scale = maxOf(dstSize.width / srcSize.width, dstSize.height / (srcSize.height * 0.75f))
-        return androidx.compose.ui.layout.ScaleFactor(scale, scale)
+        return ScaleFactor(scale, scale)
     }
 }
 

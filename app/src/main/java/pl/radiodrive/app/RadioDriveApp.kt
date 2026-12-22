@@ -4,16 +4,26 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.audio.RadioRecorder
+import pl.radiodrive.app.cast.RemotePlayback
 import pl.radiodrive.app.data.AppPreferencesRepository
 import pl.radiodrive.app.data.ArtworkCacheManager
 import pl.radiodrive.app.data.IncrementalLibraryIndexer
 import pl.radiodrive.app.data.LibraryDatabase
+import pl.radiodrive.app.data.ListenBrainzScrobbler
 import pl.radiodrive.app.data.RadioBrowserClient
+import pl.radiodrive.app.data.RadioHistoryStore
+import pl.radiodrive.app.util.AppLog
 import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.widget.NewEpisodesWidgetProvider
+import pl.radiodrive.app.work.MaintenanceWorker
+import pl.radiodrive.app.work.PodcastWorker
 
 class RadioDriveApp : Application() {
     /**
@@ -27,16 +37,16 @@ class RadioDriveApp : Application() {
         private set
 
     /** Chromecast / DLNA ("Odtwarzaj na urządzeniu"). */
-    val remotePlayback: pl.radiodrive.app.cast.RemotePlayback by lazy {
-        pl.radiodrive.app.cast.RemotePlayback(this, kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.Main))
+    val remotePlayback: RemotePlayback by lazy {
+        RemotePlayback(this, CoroutineScope(SupervisorJob() + Dispatchers.Main))
     }
 
-    val radioRecorder: pl.radiodrive.app.audio.RadioRecorder by lazy {
-        pl.radiodrive.app.audio.RadioRecorder(this, applicationScope)
+    val radioRecorder: RadioRecorder by lazy {
+        RadioRecorder(this, applicationScope)
     }
 
-    val listenBrainz: pl.radiodrive.app.data.ListenBrainzScrobbler by lazy {
-        pl.radiodrive.app.data.ListenBrainzScrobbler(preferencesRepository, applicationScope)
+    val listenBrainz: ListenBrainzScrobbler by lazy {
+        ListenBrainzScrobbler(preferencesRepository, applicationScope)
     }
     lateinit var libraryDatabase: LibraryDatabase
         private set
@@ -49,7 +59,7 @@ class RadioDriveApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        pl.radiodrive.app.util.AppLog.init(this)
+        AppLog.init(this)
         preferencesRepository = AppPreferencesRepository(this)
         libraryDatabase = LibraryDatabase(this)
         artworkCache = ArtworkCacheManager(this)
@@ -57,8 +67,8 @@ class RadioDriveApp : Application() {
         radioBrowserClient = RadioBrowserClient()
         persistRadioHistory()
         listenBrainz.flush()
-        quietly { pl.radiodrive.app.work.MaintenanceWorker.schedule(this) }
-        quietly { pl.radiodrive.app.work.PodcastWorker.schedule(this) }
+        quietly { MaintenanceWorker.schedule(this) }
+        quietly { PodcastWorker.schedule(this) }
         keepNewEpisodesWidgetFresh()
     }
 
@@ -66,7 +76,7 @@ class RadioDriveApp : Application() {
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun keepNewEpisodesWidgetFresh() {
         applicationScope.launch {
-            kotlinx.coroutines.flow.combine(
+            combine(
                 preferencesRepository.podcastsFlow,
                 preferencesRepository.extrasFlow,
                 preferencesRepository.podcastProgressFlow
@@ -74,7 +84,7 @@ class RadioDriveApp : Application() {
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(2_000L)
-                .collect { pl.radiodrive.app.widget.NewEpisodesWidgetProvider.refresh(this@RadioDriveApp) }
+                .collect { NewEpisodesWidgetProvider.refresh(this@RadioDriveApp) }
         }
     }
 
@@ -82,12 +92,12 @@ class RadioDriveApp : Application() {
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun persistRadioHistory() {
         applicationScope.launch {
-            val saved = pl.radiodrive.app.data.RadioHistoryStore.decode(preferencesRepository.loadRadioHistory())
-            pl.radiodrive.app.audio.PlaybackEngineBridge.restoreRadioHistory(saved)
-            pl.radiodrive.app.audio.PlaybackEngineBridge.radioHistory
+            val saved = RadioHistoryStore.decode(preferencesRepository.loadRadioHistory())
+            PlaybackEngineBridge.restoreRadioHistory(saved)
+            PlaybackEngineBridge.radioHistory
                 .drop(1)
                 .debounce(3_000L)
-                .collect { preferencesRepository.saveRadioHistory(pl.radiodrive.app.data.RadioHistoryStore.encode(it)) }
+                .collect { preferencesRepository.saveRadioHistory(RadioHistoryStore.encode(it)) }
         }
     }
 }

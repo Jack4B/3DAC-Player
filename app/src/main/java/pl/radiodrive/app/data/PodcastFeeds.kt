@@ -1,8 +1,16 @@
 package pl.radiodrive.app.data
 
-import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Date
 import javax.xml.parsers.DocumentBuilderFactory
+import org.json.JSONArray
+import org.json.JSONObject
+import org.w3c.dom.Element
+import pl.radiodrive.app.util.AppHttp
+import pl.radiodrive.app.util.AppLog
 import pl.radiodrive.app.util.quietly
 
 /**
@@ -44,11 +52,11 @@ object PodcastFeeds {
         nowMs: Long,
         lookup: (String) -> YouTubeChannels.VideoInfo? = { id ->
             YouTubeChannels.fetchVideoInfo(id).also { info ->
-                pl.radiodrive.app.util.AppLog.i(
+                AppLog.i(
                     "Wkrótce",
                     "$id: " + when {
                         info == null -> "strona filmu nie odpowiedziała"
-                        info.upcomingStartMs > 0L -> "zapowiedź, start ${java.util.Date(info.upcomingStartMs)}"
+                        info.upcomingStartMs > 0L -> "zapowiedź, start ${Date(info.upcomingStartMs)}"
                         info.upcomingStartMs == PodcastEpisode.UPCOMING_UNKNOWN -> "zapowiedź bez godziny"
                         else -> "zwykły film, ${info.durationMs / 1000} s"
                     }
@@ -218,8 +226,8 @@ object YouTubeApi {
     data class Page(val rows: List<YouTubeChannelRow>, val nextPageToken: String?)
 
     fun parsePage(json: String): Page {
-        val o = org.json.JSONObject(json)
-        val items = o.optJSONArray("items") ?: org.json.JSONArray()
+        val o = JSONObject(json)
+        val items = o.optJSONArray("items") ?: JSONArray()
         val rows = (0 until items.length()).mapNotNull { i ->
             val snippet = items.optJSONObject(i)?.optJSONObject("snippet") ?: return@mapNotNull null
             val id = snippet.optJSONObject("resourceId")?.optString("channelId").orEmpty()
@@ -239,13 +247,13 @@ object YouTubeApi {
         var token: String? = null
         repeat(MAX_PAGES) {
             val url = "https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50&order=alphabetical" +
-                (token?.let { "&pageToken=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
-            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                (token?.let { "&pageToken=" + URLEncoder.encode(it, "UTF-8") } ?: "")
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 12_000
                 setRequestProperty("Authorization", "Bearer $accessToken")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", pl.radiodrive.app.util.AppHttp.USER_AGENT)
+                setRequestProperty("User-Agent", AppHttp.USER_AGENT)
             }
             try {
                 when (conn.responseCode) {

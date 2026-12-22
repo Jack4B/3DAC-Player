@@ -2,6 +2,7 @@ package pl.radiodrive.app.audio
 
 import android.content.Context
 import android.os.Handler
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
@@ -35,6 +36,7 @@ import pl.radiodrive.app.model.AdSkipAction
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.RadioStation
+import pl.radiodrive.app.util.AppHttp
 import pl.radiodrive.app.util.AppLog
 import pl.radiodrive.app.util.quietly
 
@@ -149,7 +151,7 @@ internal class RadioPlayback(
     )
 
     private val hlsHttpFactory = DefaultHttpDataSource.Factory()
-        .setUserAgent(pl.radiodrive.app.util.AppHttp.STREAM_USER_AGENT)
+        .setUserAgent(AppHttp.STREAM_USER_AGENT)
         .setAllowCrossProtocolRedirects(true)
         .setConnectTimeoutMs(10_000)
         .setReadTimeoutMs(12_000)
@@ -533,7 +535,7 @@ internal class RadioPlayback(
         val isHls = url.contains(".m3u8", ignoreCase = true)
         val timeshiftSource = if (!isHls && station.id !in plainHttpStationIds && host.extras.radioTimeshift) {
             runCatching { timeshift.start(url, mediaItem) }
-                .onFailure { android.util.Log.w(TAG, "Timeshift unavailable, playing live", it) }
+                .onFailure { Log.w(TAG, "Timeshift unavailable, playing live", it) }
                 .getOrNull()
         } else null
         val mediaSource = when {
@@ -659,7 +661,7 @@ internal class RadioPlayback(
             if (snap.activeSource != PlaybackSource.RADIO || current?.id != station.id) return@launch
             if (player.isPlaying || player.playbackState == Player.STATE_READY) return@launch
             if (!player.playWhenReady || isSkippingAd) return@launch
-            android.util.Log.w(TAG, "Radio start timeout on ${station.name} (backup=$usingBackupUrl, plain=${station.id in plainHttpStationIds})")
+            Log.w(TAG, "Radio start timeout on ${station.name} (backup=$usingBackupUrl, plain=${station.id in plainHttpStationIds})")
             when {
                 !usingBackupUrl && station.backupStreamUrl.isNotBlank() -> {
                     usingBackupUrl = true

@@ -7,23 +7,30 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
-import android.util.Log
+import android.view.View
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import org.json.JSONObject
-import pl.radiodrive.app.data.YouTubeChannels
-import pl.radiodrive.app.util.quietly
+import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+import org.json.JSONObject
+import pl.radiodrive.app.data.YouTubeChannels
+import pl.radiodrive.app.util.AppLog
+import pl.radiodrive.app.util.quietly
 
 /**
  * Plays a YouTube video's sound through the 3DAC engine without touching YouTube's streams.
@@ -99,7 +106,7 @@ object YouTubeAudioEngine {
             pagePaused -> "pauza"
             else -> "gra"
         }
-        return "w kolejce %.1f s, strona: %s".format(java.util.Locale.ROOT, pipeSec, page)
+        return "w kolejce %.1f s, strona: %s".format(Locale.ROOT, pipeSec, page)
     }
 
     /** Player position -> video time (the page runs ahead of what is heard; ads add stream time). */
@@ -129,9 +136,6 @@ object YouTubeAudioEngine {
     /** Real duration of [id] in media ms when loaded (null for live streams or unloaded videos). */
     fun loadedDurationMs(id: String): Long? =
         info?.takeIf { videoId == id && error == null && !it.isLive }?.let { (it.durationSec * 1000.0).toLong() }
-
-    /** Position the YouTube player reported last (seconds), for saving progress. */
-    val currentMediaTimeSec: Double get() = mediaTimeSec
 
     /**
      * Video time (ms) of [id] at [playerPositionMs] of the stream ExoPlayer plays: what the listener
@@ -218,7 +222,7 @@ object YouTubeAudioEngine {
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw java.io.InterruptedIOException("przerwano")
+            throw InterruptedIOException("przerwano")
         }
         if (videoId != id) throw IOException("YouTube: przełączono nagranie")
         error?.let { throw IOException("YouTube: $it") }
@@ -237,7 +241,7 @@ object YouTubeAudioEngine {
             }
             error?.let { throw IOException("YouTube: $it") }
             if (!backpressurePaused && SystemClock.elapsedRealtime() - lastDataMs > STALL_MS) {
-                pl.radiodrive.app.util.AppLog.e(TAG, "$id: brak dźwięku od ${STALL_MS / 1000} s")
+                AppLog.e(TAG, "$id: brak dźwięku od ${STALL_MS / 1000} s")
                 throw IOException("YouTube przestał odpowiadać. Sprawdź internet.")
             }
         }
@@ -320,7 +324,7 @@ object YouTubeAudioEngine {
     }
 
     private fun fail(message: String) {
-        pl.radiodrive.app.util.AppLog.e(TAG, "$videoId: $message")
+        AppLog.e(TAG, "$videoId: $message")
         error = message
         readyLatch.countDown()
         pipe.end()
@@ -339,8 +343,8 @@ object YouTubeAudioEngine {
         // picture quality from the player size: the smallest one keeps the unseen video at 144p,
         // so mobile data goes on the sound (which keeps its full quality).
         wv.measure(
-            android.view.View.MeasureSpec.makeMeasureSpec(256, android.view.View.MeasureSpec.EXACTLY),
-            android.view.View.MeasureSpec.makeMeasureSpec(144, android.view.View.MeasureSpec.EXACTLY)
+            View.MeasureSpec.makeMeasureSpec(256, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(144, View.MeasureSpec.EXACTLY)
         )
         wv.layout(0, 0, 256, 144)
         // Decline YouTube's cookie consent so the player loads instead of the consent page.
@@ -354,20 +358,20 @@ object YouTubeAudioEngine {
                 return !(host == "youtube.com" || host.endsWith(".youtube.com") || host.endsWith(".google.com"))
             }
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val host = request.url.host?.lowercase().orEmpty()
                 if (request.url.path != WORKLET_PATH || !(host == "www.youtube.com" || host == "m.youtube.com")) return null
                 // The tap's AudioWorklet module, served under the page's own origin (its security
                 // policy only runs YouTube's own scripts). It runs on the audio thread, so a busy
                 // page no longer drops sound (heard as crackles).
-                return android.webkit.WebResourceResponse(
+                return WebResourceResponse(
                     "text/javascript", "utf-8", 200, "OK",
                     mapOf("Cache-Control" to "no-store"),
-                    java.io.ByteArrayInputStream(workletScript)
+                    ByteArrayInputStream(workletScript)
                 )
             }
 
-            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 // The page renderer crashed or was killed for memory: stop this video cleanly.
                 if (view === webView) {
                     webView = null
@@ -454,7 +458,7 @@ object YouTubeAudioEngine {
             }
             "ready" -> {
                 if (info == null) {
-                    pl.radiodrive.app.util.AppLog.i(TAG, "$videoId: gotowy, ${o.optDouble("dur", -1.0).toInt()} s, ${o.optInt("rate")} Hz" + if (usedWatchPage) " (strona filmu)" else "")
+                    AppLog.i(TAG, "$videoId: gotowy, ${o.optDouble("dur", -1.0).toInt()} s, ${o.optInt("rate")} Hz" + if (usedWatchPage) " (strona filmu)" else "")
                     val rate = o.optInt("rate", 0).takeIf { it in 8_000..192_000 } ?: sampleRate
                     sampleRate = rate
                     info = StreamInfo(rate, o.optDouble("dur", -1.0))
@@ -468,13 +472,13 @@ object YouTubeAudioEngine {
             }
             "silent" -> {
                 // The tap hears nothing (protected media): let the page play it itself.
-                pl.radiodrive.app.util.AppLog.w(TAG, "$videoId: przechwytywanie ciche, gra strona bezpośrednio (bez DSP)")
+                AppLog.w(TAG, "$videoId: przechwytywanie ciche, gra strona bezpośrednio (bez DSP)")
                 restartDirect(videoId ?: return, o.optDouble("t", mediaTimeSec))
             }
             "err" -> {
                 val msg = o.optString("m").ifBlank { "błąd odtwarzacza" }
                 val wv = webView
-                pl.radiodrive.app.util.AppLog.w(TAG, "$videoId: błąd odtwarzacza YouTube: $msg")
+                AppLog.w(TAG, "$videoId: błąd odtwarzacza YouTube: $msg")
                 if (!usedWatchPage && wv != null && info == null) {
                     // Embedding switched off for this video: use the mobile watch page instead.
                     usedWatchPage = true
@@ -483,7 +487,7 @@ object YouTubeAudioEngine {
                     fail(msg)
                 }
             }
-            "log" -> pl.radiodrive.app.util.AppLog.i(TAG, "$videoId: " + o.optString("m"))
+            "log" -> AppLog.i(TAG, "$videoId: " + o.optString("m"))
         }
     }
 
@@ -491,7 +495,7 @@ object YouTubeAudioEngine {
         pagePaused = paused
         pageAd = ad
         if (!ad) mediaTimeSec = t
-        if (seekTargetSec >= 0 && (kotlin.math.abs(t - seekTargetSec) < 1.5 || SystemClock.elapsedRealtime() - seekSentAt > 3_000)) {
+        if (seekTargetSec >= 0 && (abs(t - seekTargetSec) < 1.5 || SystemClock.elapsedRealtime() - seekSentAt > 3_000)) {
             seekTargetSec = -1.0
         }
         if (directMode && !paused) {
@@ -522,7 +526,7 @@ object YouTubeAudioEngine {
         } else {
             // a gap in the sound: ramp the next chunk in
             needFadeIn = true
-            pl.radiodrive.app.util.AppLog.w(TAG, "bufor pełny, odrzucono ${bytes.size} B")
+            AppLog.w(TAG, "bufor pełny, odrzucono ${bytes.size} B")
         }
         // The page pauses above HIGH_WATER and plays on from the same spot, so the stream stays
         // continuous: fading here would put a dip into the middle of the sound.

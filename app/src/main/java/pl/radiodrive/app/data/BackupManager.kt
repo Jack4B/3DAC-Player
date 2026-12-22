@@ -2,6 +2,7 @@ package pl.radiodrive.app.data
 
 import android.content.Context
 import android.net.Uri
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.BuildConfig
@@ -71,7 +72,7 @@ class BackupManager(
             if (entry.isCompleted) db.setAudiobookCompleted(book.id, true)
             entry.bookmarks.forEach { bm ->
                 val (idx, at) = BookPosition.fromElsewhere(book.chapters, bm.chapterIndex, bm.positionMs, entry.chapterCount, bm.wholeMs)
-                val exists = book.bookmarks.any { it.chapterIndex == idx && kotlin.math.abs(it.positionMs - at) < 1_000L }
+                val exists = book.bookmarks.any { it.chapterIndex == idx && abs(it.positionMs - at) < 1_000L }
                 if (!exists) {
                     val title = if (idx == bm.chapterIndex) bm.chapterTitle else book.chapters.getOrNull(idx)?.title ?: bm.chapterTitle
                     db.addAudiobookBookmark(book.id, idx, title, at, bm.note)
