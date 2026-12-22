@@ -1612,6 +1612,21 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     private val localPlayerListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (!events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED
+                )
+            ) return
+            // the same places [skipNext] and [skipPrevious] go to, round the ends of the queue too
+            val count = player.mediaItemCount
+            val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0
+            val previous = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: (count - 1)
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(nextQueueIndex = if (count > 1) next else -1, previousQueueIndex = if (count > 1) previous else -1)
+            }
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
                 PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = isLocalStarting()) }
@@ -1929,12 +1944,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         persistLastSessionSnapshot(force = true)
     }
 
-    override fun jumpToQueueIndex(index: Int) {
+    override fun jumpToQueueIndex(index: Int, play: Boolean) {
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE &&
             index in currentOfflineQueue.indices
         ) {
             localPlayer.seekTo(index, 0L)
-            localPlayer.play()
+            if (play) localPlayer.play()
         }
     }
 

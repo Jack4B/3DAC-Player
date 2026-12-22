@@ -89,6 +89,10 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.heroFade
+import pl.radiodrive.app.ui.components.heroTarget
+import pl.radiodrive.app.util.stableKeys
+import androidx.compose.ui.zIndex
 import pl.radiodrive.app.ui.components.MediaCoverTileCard
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
@@ -129,6 +133,7 @@ fun AlbumDetailScreen(
     val hasArt = group.artworkPath.isNotBlank() && (
         group.artworkPath.startsWith("http") || File(group.artworkPath).exists()
     )
+    val trackKeys = remember(group.tracks) { group.tracks.stableKeys { it.uriString } }
     var expandFullBio by remember(group.id) { mutableStateOf(false) }
 
     val totalDurationMs = remember(group.tracks) {
@@ -255,7 +260,10 @@ fun AlbumDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
+                            // on its way from the library it passes over the texts below
+                            .zIndex(1f)
                             .size(coverDp)
+                            .heroTarget(if (isLandscape) Corners.large else Corners.extraLarge)
                             .clip((if (isLandscape) AppShapes.large else AppShapes.extraLarge))
                             .border(
                                 1.5.dp,
@@ -279,6 +287,7 @@ fun AlbumDetailScreen(
                         )
                     }
 
+                    Column(Modifier.fillMaxWidth().heroFade(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
 
                     Text(
@@ -360,6 +369,7 @@ fun AlbumDetailScreen(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("Losowo", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                         }
+                    }
                     }
                 }
             }
@@ -475,6 +485,7 @@ fun AlbumDetailScreen(
                 item(key = "tracks_header") {
                     Row(
                         modifier = Modifier
+                            .heroFade()
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -510,7 +521,7 @@ fun AlbumDetailScreen(
                     val subRows = group.subGroups.chunked(subCols)
                     itemsIndexed(subRows, key = { idx, _ -> "sub_row_${subCols}_$idx" }) { _, rowItems ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.heroFade().fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(if (subCols >= 3) 10.dp else 12.dp)
                         ) {
                             for (sub in rowItems) {
@@ -538,7 +549,7 @@ fun AlbumDetailScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(group.tracks, key = { idx, t -> "${idx}_${t.uriString}" }) { idx, track ->
+                    itemsIndexed(group.tracks, key = { idx, _ -> trackKeys[idx] }) { idx, track ->
                         val isCurrent = state.activeSource == PlaybackSource.OFFLINE &&
                             state.currentTrack?.uriString == track.uriString
 
@@ -548,7 +559,7 @@ fun AlbumDetailScreen(
                             color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                             else MaterialTheme.colorScheme.surfaceContainer,
                             border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.animateItem().heroFade().fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
@@ -701,9 +712,9 @@ fun AlbumDetailScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item(key = "top_bar") { topBarContent() }
-                    item(key = "album_hero") { heroContent() }
-                    item(key = "album_info_card") { infoCardContent() }
+                    item(key = "top_bar") { Box(Modifier.heroFade()) { topBarContent() } }
+                    item(key = "album_hero") { Box(Modifier.zIndex(1f)) { heroContent() } }
+                    item(key = "album_info_card") { Box(Modifier.heroFade()) { infoCardContent() } }
                     addListContent(2)
                 }
             }

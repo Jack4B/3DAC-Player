@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import pl.radiodrive.app.util.stableKeys
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastLibrary
 import pl.radiodrive.app.data.PodcastLibraryState
@@ -199,7 +200,9 @@ fun PodcastManageSheet(
                         )
                     }
                 }
-                itemsIndexed(shown, key = { i, s -> "m_${i}_${s.feedUrl}" }) { i, sub ->
+                val shownKeys = shown.stableKeys("m_") { it.feedUrl }
+                itemsIndexed(shown, key = { i, _ -> shownKeys[i] }) { i, sub ->
+                    Box(Modifier.animateItem()) {
                     ManageRow(
                         sub = sub,
                         feed = library.feeds[sub.feedUrl],
@@ -219,6 +222,7 @@ fun PodcastManageSheet(
                         onGroup = { grouping = setOf(sub.feedUrl) },
                         onUnsubscribe = { confirm = setOf(sub.feedUrl) }
                     )
+                    }
                 }
                 item(key = "bottom") { Spacer(Modifier.size(if (selecting || removal != null) 88.dp else 16.dp)) }
             }

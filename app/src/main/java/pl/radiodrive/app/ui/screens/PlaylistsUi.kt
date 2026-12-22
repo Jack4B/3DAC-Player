@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.stableKeys
 import pl.radiodrive.app.util.plural
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -358,13 +359,15 @@ fun PlaylistDetailSheet(
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
             }
+            val entryKeys = remember(playlist.entries) { playlist.entries.stableKeys { it.uri } }
             LazyColumn(modifier = Modifier.heightIn(max = 520.dp)) {
-                itemsIndexed(playlist.entries, key = { idx, e -> "$idx|${e.uri}" }) { idx, entry ->
+                itemsIndexed(playlist.entries, key = { idx, _ -> entryKeys[idx] }) { idx, entry ->
                     val track = resolved.getOrNull(idx)
                     val playableIndex = resolved.take(idx).count { it != null }
                     val isCurrent = track != null && track.uriString == currentTrackUri
                     Row(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .clickable(enabled = track != null) { actions.play(playlist, false, playableIndex); onDismiss() }
                             .padding(vertical = 6.dp),

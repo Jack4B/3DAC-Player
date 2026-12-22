@@ -15,20 +15,28 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.platform.LocalHapticFeedback
+import pl.radiodrive.app.ui.components.AppHaptics
+import pl.radiodrive.app.ui.components.HeroScreen
+import pl.radiodrive.app.ui.components.HeroState
+import pl.radiodrive.app.ui.components.LocalHeroState
+import pl.radiodrive.app.ui.components.ScreenEdge
+import pl.radiodrive.app.ui.components.backPreview
+import pl.radiodrive.app.ui.components.rememberBackPreview
+import pl.radiodrive.app.ui.components.rememberLast
+import pl.radiodrive.app.ui.components.step
+import pl.radiodrive.app.ui.components.toggled
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -257,7 +265,19 @@ class MainActivity : ComponentActivity() {
                 selectedAudiobookDetailId = book.id
                 viewModel.loadBookRichInfo(book)
             }
-            val openCurrentAlbumAction: (() -> Unit)? = if (state.activeSource == PlaybackSource.OFFLINE && state.currentTrack != null) {
+            var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+            val offlineTrack = state.currentTrack.takeIf { state.activeSource == PlaybackSource.OFFLINE }
+            val openCurrentPodcastAction: (() -> Unit)? = if (pl.radiodrive.app.data.PodcastCodec.isEpisode(offlineTrack)) {
+                {
+                    viewModel.podcastCenter.podcastEpisodeFor(offlineTrack)?.let { (sub, _) ->
+                        isPlayerExpanded = false
+                        podcastTabRequest++
+                        viewModel.podcastCenter.openPodcast(sub)
+                    }
+                }
+            } else null
+            // podcasts have their own page instead of an album
+            val openCurrentAlbumAction: (() -> Unit)? = if (offlineTrack != null && !pl.radiodrive.app.data.PodcastCodec.isPodcastTrack(offlineTrack)) {
                 {
                     viewModel.findCurrentAlbumGroup()?.let { group ->
                         isPlayerExpanded = false
@@ -277,16 +297,6 @@ class MainActivity : ComponentActivity() {
                 PlaybackSource.RADIO -> state.currentStation?.id?.let { id -> { viewModel.toggleFavoriteStation(id) } }
                 PlaybackSource.OFFLINE -> state.currentTrack?.uriString?.let { uri -> { viewModel.toggleFavoriteTrack(uri) } }
                 PlaybackSource.AUDIOBOOK -> null
-            }
-
-            // Handle system Back gesture gracefully across Car Mode, Unified Player, Album/Collection stack & Book Detail
-            BackHandler(enabled = state.isCarMode || isPlayerExpanded || albumDetailStack.isNotEmpty() || selectedAudiobookDetailId != null) {
-                when {
-                    state.isCarMode -> viewModel.setCarMode(false)
-                    isPlayerExpanded -> isPlayerExpanded = false
-                    albumDetailStack.isNotEmpty() -> popAlbumDetail()
-                    selectedAudiobookDetailId != null -> selectedAudiobookDetailId = null
-                }
             }
 
             DisposableEffect(state.isCarMode, state.settings.carModeKeepScreenOn) {
@@ -395,7 +405,6 @@ class MainActivity : ComponentActivity() {
             var showListeningStats by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
-            var podcastTabRequest by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
             val newEpisodesAsked by newEpisodesRequest
             androidx.compose.runtime.LaunchedEffect(newEpisodesAsked) {
                 if (newEpisodesAsked > 0) {
@@ -608,8 +617,18 @@ class MainActivity : ComponentActivity() {
                 palette = state.settings.colorPalette,
                 amoledPureBlack = state.settings.amoledPureBlack
             ) {
+            val heroState = remember { HeroState() }
+            AppHaptics(extrasState.haptics) {
+            val haptics = LocalHapticFeedback.current
+            // the same touch everywhere: start, player and car mode
+            val togglePlayPause: () -> Unit = { haptics.toggled(!state.isPlaying); viewModel.togglePlayPause() }
+            val skipNext: () -> Unit = { haptics.step(); viewModel.skipNext() }
+            val skipPrevious: () -> Unit = { haptics.step(); viewModel.skipPrevious() }
+            val toggleFavourite: (() -> Unit)? = toggleCurrentFavoriteAction?.let { toggle -> { haptics.step(); toggle() } }
+            val seekByDelta: (Long) -> Unit = { haptics.step(); viewModel.seekByDelta(it) }
             CompositionLocalProvider(
                 LocalPlaybackPositionMs provides playbackPositionState,
+                LocalHeroState provides heroState,
                 pl.radiodrive.app.ui.components.LocalGlassEffects provides extrasState.glassEffects,
                 LocalPlaylists provides userPlaylists,
                 LocalSmartPlaylists provides smartPlaylists,
@@ -766,6 +785,8 @@ class MainActivity : ComponentActivity() {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     // Tablets / foldables: the player opens as a side pane next to the library instead of covering it.
                     val twoPane = isTwoPaneWindow(maxWidth, maxHeight)
+                    // sideways the pages of albums and books keep the cover in a narrow column: nothing to grow into
+                    val isLandscape = maxWidth > maxHeight
                     val playerPaneWidth = playerPaneWidth(maxWidth)
                     val sidePlayer = twoPane && isPlayerExpanded
                     Box(
@@ -924,7 +945,12 @@ class MainActivity : ComponentActivity() {
                         onOpenLyrics = viewModel::openLyricsForCurrent,
                         onOpenAlbumDetail = openAlbumDetail,
                         onOpenCurrentAlbum = openCurrentAlbumAction,
-                        onQuickBookmark = { viewModel.addBookmarkAtCurrentPosition("Szybka zakładka") },
+                        onQuickBookmark = {
+                            haptics.step()
+                            if (openCurrentPodcastAction != null) viewModel.podcastCenter.addEpisodeBookmark()
+                            else viewModel.addBookmarkAtCurrentPosition("Szybka zakładka")
+                        },
+                        onOpenCurrentPodcast = openCurrentPodcastAction,
                         onClearRadioHistory = viewModel::clearRadioHistory,
                         onOpenGlobalSearch = {
                             viewModel.prepareGlobalSearch()
@@ -934,8 +960,8 @@ class MainActivity : ComponentActivity() {
                         onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
                         onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,
                         onOpenLyricsForRawTitle = viewModel::openLyricsForRawTitle,
-                        onToggleFavoriteStation = viewModel::toggleFavoriteStation,
-                        onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
+                        onToggleFavoriteStation = { haptics.step(); viewModel.toggleFavoriteStation(it) },
+                        onToggleFavoriteTrack = { haptics.step(); viewModel.toggleFavoriteTrack(it) },
                         onPlayStation = viewModel::playStation,
                         onPlayFolder = viewModel::playOfflineFolder,
                         onPlayQueue = viewModel::playOfflineQueue,
@@ -949,11 +975,11 @@ class MainActivity : ComponentActivity() {
                         onRequestDeleteGroup = { group -> optionsAlbumGroup = group },
                         onPlayTracksNext = viewModel::playTracksNext,
                         onAddTracksToQueue = viewModel::addTracksToQueue,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSkipNext = viewModel::skipNext,
-                        onSkipPrevious = viewModel::skipPrevious,
+                        onTogglePlayPause = togglePlayPause,
+                        onSkipNext = skipNext,
+                        onSkipPrevious = skipPrevious,
                         onSeekTo = viewModel::seekTo,
-                        onSeekDelta = viewModel::seekByDelta,
+                        onSeekDelta = seekByDelta,
                         onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
                         onCancelAdSkip = viewModel::cancelAdSkipAndReturn,
                         onAddFolderClick = { musicFolderPicker.launch(null) },
@@ -985,12 +1011,12 @@ class MainActivity : ComponentActivity() {
                     )
 
                     // Layer 2: Full-Screen Album / Artist Detail (slides horizontally)
-                    AnimatedVisibility(
+                    HeroScreen(
                         visible = selectedAlbumDetail != null,
-                        enter = slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220)),
-                        exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
+                        heroKey = rememberLast(albumDetailStack.firstOrNull())?.let { "album:${it.id}" }.takeUnless { isLandscape },
+                        onBack = popAlbumDetail
                     ) {
-                        selectedAlbumDetail?.let { openedGroup ->
+                        rememberLast(selectedAlbumDetail)?.let { openedGroup ->
                             val allLiveTracksByUri = remember(state.offlineFolders) {
                                 OfflineLibraryOrganizer.allTracks(state.offlineFolders).associateBy { it.uriString }
                             }
@@ -1036,7 +1062,7 @@ class MainActivity : ComponentActivity() {
                                         viewModel.playOfflineQueue(liveGroup.title, liveGroup.tracks.shuffled(), 0)
                                     }
                                 },
-                                onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
+                                onToggleFavoriteTrack = { haptics.step(); viewModel.toggleFavoriteTrack(it) },
                                 onOpenTrackLyrics = { track -> viewModel.openLyricsForTrack(track) },
                                 onOpenSubGroup = pushAlbumSubGroup,
                                 onPlaySubGroup = { sub ->
@@ -1055,12 +1081,12 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Layer 2B: Full-Screen Audiobook Detail (description, chapters, bookmarks)
-                    AnimatedVisibility(
+                    HeroScreen(
                         visible = selectedAudiobookDetail != null,
-                        enter = slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220)),
-                        exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
+                        heroKey = rememberLast(selectedAudiobookDetail)?.let { "book:${it.id}" }.takeUnless { isLandscape },
+                        onBack = { selectedAudiobookDetailId = null }
                     ) {
-                        selectedAudiobookDetail?.let { book ->
+                        rememberLast(selectedAudiobookDetail)?.let { book ->
                             AudiobookDetailScreen(
                                 book = book,
                                 bookInfo = bookDetailState.second,
@@ -1099,14 +1125,13 @@ class MainActivity : ComponentActivity() {
                     } // end of the library column
 
                     // Layer 3: Unified Full-Screen Player (slides up like Spotify / Apple Music; side pane on tablets)
-                    AnimatedVisibility(
+                    HeroScreen(
                         visible = isPlayerExpanded,
+                        heroKey = "player".takeUnless { twoPane },
+                        onBack = { isPlayerExpanded = false },
                         modifier = if (twoPane) Modifier.align(Alignment.TopEnd).fillMaxHeight().width(playerPaneWidth)
                         else Modifier.fillMaxSize(),
-                        enter = if (twoPane) slideInHorizontally(tween(260)) { it } + fadeIn(tween(220))
-                        else slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(220)),
-                        exit = if (twoPane) slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180))
-                        else slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180))
+                        edge = if (twoPane) ScreenEdge.FAR_SIDE else ScreenEdge.BOTTOM
                     ) {
                         // A podcast episode gets "Opis" and "Podcast" instead of album, lyrics and shuffle.
                         val playingTrack = state.currentTrack.takeIf { state.activeSource == PlaybackSource.OFFLINE }
@@ -1157,13 +1182,7 @@ class MainActivity : ComponentActivity() {
                                 playingEpisode?.first?.feedUrl?.let { url -> viewModel.podcastCenter.setPodcastPrefs(url, extrasState.prefsFor(url).copy(skipSilence = on)) }
                             },
                             // a single shared video has no podcast page to open
-                            onOpenPodcast = playingEpisode?.takeUnless { pl.radiodrive.app.data.PodcastCodec.isSingleYouTubeVideo(playingTrack) }?.let { (sub, _) ->
-                                {
-                                    isPlayerExpanded = false
-                                    podcastTabRequest++
-                                    viewModel.podcastCenter.openPodcast(sub)
-                                }
-                            },
+                            onOpenPodcast = openCurrentPodcastAction.takeIf { playingEpisode != null },
                             inlineSyncedLyrics = inlineSyncedLyrics,
                             liveSpectrum = liveSpectrum,
                             radioLibraryMatch = activeRadioLibraryMatch,
@@ -1171,19 +1190,19 @@ class MainActivity : ComponentActivity() {
                             onCycleAbLoop = viewModel::cycleAbLoop,
                             onCollapse = { isPlayerExpanded = false },
                             onEnterCarMode = { viewModel.setCarMode(true) },
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onSkipNext = viewModel::skipNext,
-                            onSkipPrevious = viewModel::skipPrevious,
+                            onTogglePlayPause = togglePlayPause,
+                            onSkipNext = skipNext,
+                            onSkipPrevious = skipPrevious,
                             onSeekTo = viewModel::seekTo,
-                            onSeekDelta = viewModel::seekByDelta,
+                            onSeekDelta = seekByDelta,
                             onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
                             onCycleRepeatMode = viewModel::cycleRepeatMode,
-                            onJumpToQueueIndex = viewModel::jumpToQueueIndex,
+                            onJumpToQueueIndex = { index, play -> haptics.step(); viewModel.jumpToQueueIndex(index, play) },
                             onOpenEqualizer = { showEqualizerSheet = true },
                             onOpenLyrics = viewModel::openLyricsForCurrent,
                             onOpenCurrentAlbum = openCurrentAlbumAction,
                             onOpenCurrentBookDetail = openCurrentBookDetailAction,
-                            onToggleCurrentFavorite = toggleCurrentFavoriteAction,
+                            onToggleCurrentFavorite = toggleFavourite,
                             onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
                             onCancelAdSkip = viewModel::cancelAdSkipAndReturn,
                             onPlayAudiobookChapter = { book, chIdx, posMs ->
@@ -1248,6 +1267,7 @@ class MainActivity : ComponentActivity() {
                             onColorPaletteChange = viewModel::setColorPalette,
                             onAmoledPureBlackChange = viewModel::setAmoledPureBlack,
                             onGlassEffectsChange = viewModel::setGlassEffects,
+                            onHapticsChange = viewModel::setHaptics,
                             onTabOrderChange = viewModel::setTabOrder,
                             onStartupTabChange = viewModel::setStartupTab,
                             onDefaultMusicCategoryChange = viewModel::setDefaultMusicCategory,
@@ -1326,6 +1346,8 @@ class MainActivity : ComponentActivity() {
                         enter = fadeIn(tween(220)),
                         exit = fadeOut(tween(180))
                     ) {
+                        val back = rememberBackPreview(enabled = state.isCarMode) { viewModel.setCarMode(false) }
+                        Box(Modifier.fillMaxSize().backPreview(back)) {
                         pl.radiodrive.app.ui.components.CoverTheme(state) {
                         CarModeScreen(
                             state = state,
@@ -1334,10 +1356,10 @@ class MainActivity : ComponentActivity() {
                             onExitCarMode = { viewModel.setCarMode(false) },
                             onToggleNightDimmer = viewModel::setCarNightDimmer,
                             onSaveCarTiles = viewModel::setCarTiles,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onSkipNext = viewModel::skipNext,
-                            onSkipPrevious = viewModel::skipPrevious,
-                            onSeekDelta = viewModel::seekByDelta,
+                            onTogglePlayPause = togglePlayPause,
+                            onSkipNext = skipNext,
+                            onSkipPrevious = skipPrevious,
+                            onSeekDelta = seekByDelta,
                             onPlayStation = viewModel::playStation,
                             onPlayFolder = { folder -> viewModel.playOfflineFolder(folder, 0) },
                             onPlayAlbum = { album -> viewModel.playOfflineQueue(album.title, album.tracks, 0) },
@@ -1350,6 +1372,7 @@ class MainActivity : ComponentActivity() {
                             onTriggerManualAdSkip = viewModel::triggerManualAdSkip,
                             onCancelAdSkip = viewModel::cancelAdSkipAndReturn
                         )
+                        }
                         }
                     }
 
@@ -1533,6 +1556,7 @@ class MainActivity : ComponentActivity() {
                         onCopiedNotice = viewModel::showFeedback
                     )
                 }
+            }
             }
             }
         }

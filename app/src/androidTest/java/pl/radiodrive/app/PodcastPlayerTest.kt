@@ -67,7 +67,7 @@ class PodcastPlayerTest {
                         onCollapse = {}, onEnterCarMode = {}, onTogglePlayPause = {},
                         onSkipNext = { skips++ }, onSkipPrevious = {},
                         onSeekTo = { seeks += it }, onSeekDelta = { deltas += it },
-                        onToggleShuffle = {}, onCycleRepeatMode = {}, onJumpToQueueIndex = {}, onOpenEqualizer = {}, onOpenLyrics = {},
+                        onToggleShuffle = {}, onCycleRepeatMode = {}, onJumpToQueueIndex = { _, _ -> }, onOpenEqualizer = {}, onOpenLyrics = {},
                         onOpenCurrentAlbum = null, onOpenCurrentBookDetail = null, onToggleCurrentFavorite = {},
                         onTriggerManualAdSkip = {}, onCancelAdSkip = {}, onPlayAudiobookChapter = { _, _, _ -> },
                         onSetAudiobookSpeed = {}, onSetAudiobookAudioFx = { _, _, _ -> }, onSetSleepTimerMinutes = {},

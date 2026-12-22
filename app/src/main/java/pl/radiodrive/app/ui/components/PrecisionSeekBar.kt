@@ -1,6 +1,7 @@
 package pl.radiodrive.app.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import pl.radiodrive.app.util.TimeFormatters
@@ -54,13 +57,19 @@ fun PrecisionSeekBar(
     onSeekCommitted: (Long) -> Unit,
     modifier: Modifier = Modifier,
     centerLabel: String? = null,
-    showFineNudgeButtons: Boolean = false
+    showFineNudgeButtons: Boolean = false,
+    /** The played part waves while this is on. */
+    isPlaying: Boolean = false
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }
     var dragPositionMs by remember { mutableLongStateOf(positionMs) }
     var settleLockUntilCommit by remember { mutableStateOf(false) }
     var showRemaining by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val primary = MaterialTheme.colorScheme.primary
+    val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
 
     // Clear brief settle lock once player catches up (max 450ms)
     LaunchedEffect(settleLockUntilCommit, dragPositionMs) {
@@ -87,14 +96,17 @@ fun PrecisionSeekBar(
                 val target = dragPositionMs.coerceIn(0L, safeDuration)
                 isDragging = false
                 settleLockUntilCommit = true
+                haptics.step()
                 onSeekCommitted(target)
             },
             valueRange = 0f..safeDuration.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
+            interactionSource = interaction,
+            thumb = {
+                SliderDefaults.Thumb(interaction, colors = SliderDefaults.colors(thumbColor = primary), thumbSize = DpSize(4.dp, 26.dp))
+            },
+            track = {
+                WavyTrack({ displayedPosMs / safeDuration.toFloat() }, waving = isPlaying && !isDragging, color = primary, rest = rest)
+            },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -153,6 +165,7 @@ fun PrecisionSeekBar(
                             val next = SeekBarMath.applyNudge(displayedPosMs, delta, safeDuration)
                             dragPositionMs = next
                             settleLockUntilCommit = true
+                            haptics.step()
                             onSeekCommitted(next)
                         },
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),

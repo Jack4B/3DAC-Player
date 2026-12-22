@@ -97,6 +97,9 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import pl.radiodrive.app.ui.components.appGlass
+import pl.radiodrive.app.ui.components.step
+import pl.radiodrive.app.util.stableKeys
+import androidx.compose.ui.platform.LocalHapticFeedback
 import pl.radiodrive.app.ui.components.CoverTheme
 import androidx.compose.material.icons.rounded.Close
 import kotlinx.coroutines.launch
@@ -136,6 +139,7 @@ fun MainScreen(
     onOpenAlbumDetail: (OfflineGroup) -> Unit,
     onOpenCurrentAlbum: (() -> Unit)?,
     onQuickBookmark: () -> Unit,
+    onOpenCurrentPodcast: (() -> Unit)? = null,
     onClearRadioHistory: () -> Unit,
     onOpenGlobalSearch: () -> Unit = {},
     podcastCount: Int = 0,
@@ -285,7 +289,9 @@ fun MainScreen(
     LaunchedEffect(state.settings.defaultAudiobookFilter) {
         bookFilter = state.settings.defaultAudiobookFilter
     }
+    val haptics = LocalHapticFeedback.current
     val selectTab: (MainTab) -> Unit = { tab ->
+        if (tab != selectedTab) haptics.step()
         userManuallySwitchedTab = true
         if (tab == MainTab.PODCASTS && tab == selectedTab && podcastTab?.hasSubPage == true) {
             // Re-tapping Podcasts inside a podcast or the directory goes back to the overview.
@@ -407,6 +413,10 @@ fun MainScreen(
         }
     }
 
+    val favoriteTracksKeys = remember(favoriteTracks) { favoriteTracks.stableKeys("fav_") { it.uriString } }
+    val singleTracksKeys = remember(singleTracks) { singleTracks.stableKeys("single_") { it.uriString } }
+    val sortedAllTracksKeys = remember(sortedAllTracks) { sortedAllTracks.stableKeys("track_") { it.uriString } }
+
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Landscape gets one extra column on top of the user's setting instead of ignoring it.
     val gridCols = state.settings.gridColumns.coerceIn(2, 3) + if (isLandscape) 1 else 0
@@ -524,7 +534,8 @@ fun MainScreen(
                                 onOpenLyrics = onOpenLyrics,
                                 onOpenCurrentAlbum = onOpenCurrentAlbum,
                                 onOpenRadioHistory = { showRadioHistorySheet = true },
-                                onQuickBookmark = onQuickBookmark
+                                onQuickBookmark = onQuickBookmark,
+                                onOpenCurrentPodcast = onOpenCurrentPodcast
                             ) }
                             if (radioLibraryMatch != null) {
                                 RadioToHiFiBridgeBanner(
@@ -621,6 +632,7 @@ fun MainScreen(
                                                         compact = true,
                                                         badgeText = if (totalDur > 0L) TimeFormatters.formatCompactRemaining(totalDur) else null,
                                                         onCardClick = { onOpenAlbumDetail(group) },
+                                                        heroKey = "album:${group.id}",
                                                         onPlayClick = { onPlayQueue(group.title, group.tracks, 0) }
                                                     )
                                                 }
@@ -779,7 +791,8 @@ fun MainScreen(
                             onOpenLyrics = onOpenLyrics,
                             onOpenCurrentAlbum = onOpenCurrentAlbum,
                             onOpenRadioHistory = { showRadioHistorySheet = true },
-                            onQuickBookmark = onQuickBookmark
+                            onQuickBookmark = onQuickBookmark,
+                            onOpenCurrentPodcast = onOpenCurrentPodcast
                         ) }
                     }
 
@@ -921,6 +934,7 @@ fun MainScreen(
                                                 compact = true,
                                                 badgeText = if (totalDur > 0L) TimeFormatters.formatCompactRemaining(totalDur) else null,
                                                 onCardClick = { onOpenAlbumDetail(group) },
+                                                heroKey = "album:${group.id}",
                                                 onPlayClick = { onPlayQueue(group.title, group.tracks, 0) }
                                             )
                                         }
@@ -1116,7 +1130,8 @@ fun MainScreen(
                                 isFavorite = station.id in state.settings.favoriteStationIds,
                                 onClick = { onPlayStation(station) },
                                 onToggleFavorite = { onToggleFavoriteStation(station.id) },
-                                onDelete = { pendingRemoveStation = station }
+                                onDelete = { pendingRemoveStation = station },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -1305,6 +1320,7 @@ fun MainScreen(
                                                     compact = compactTiles,
                                                     badgeText = badge,
                                                     onCardClick = { onOpenAlbumDetail(group) },
+                                                    heroKey = "album:${group.id}",
                                                     onLongClick = { onRequestDeleteGroup(group) },
                                                     onPlayClick = { onPlayQueue(group.title, group.tracks, 0) },
                                                     modifier = Modifier.weight(1f)
@@ -1340,6 +1356,7 @@ fun MainScreen(
                                                     compact = compactTiles,
                                                     badgeText = if (totalDurMs > 0L) TimeFormatters.formatCompactRemaining(totalDurMs) else null,
                                                     onCardClick = { onOpenAlbumDetail(group) },
+                                                    heroKey = "album:${group.id}",
                                                     onLongClick = { onRequestDeleteGroup(group) },
                                                     onPlayClick = { onPlayQueue(group.title, group.tracks, 0) },
                                                     modifier = Modifier.weight(1f)
@@ -1388,8 +1405,9 @@ fun MainScreen(
                                             Text("Odtwórz ulubione (${favoriteTracks.size})")
                                         }
                                     }
-                                    itemsIndexed(favoriteTracks, key = { idx, t -> "fav_${idx}_${t.uriString}" }) { idx, track ->
+                                    itemsIndexed(favoriteTracks, key = { idx, _ -> favoriteTracksKeys[idx] }) { idx, track ->
                                         TrackListItemCard(
+                                            modifier = Modifier.animateItem(),
                                             track = track,
                                             isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentTrack?.uriString == track.uriString,
                                             isPlaying = state.isPlaying,
@@ -1419,8 +1437,9 @@ fun MainScreen(
                                             Text("Odtwórz wszystkie single (${singleTracks.size})")
                                         }
                                     }
-                                    itemsIndexed(singleTracks, key = { idx, t -> "single_${idx}_${t.uriString}" }) { idx, track ->
+                                    itemsIndexed(singleTracks, key = { idx, _ -> singleTracksKeys[idx] }) { idx, track ->
                                         TrackListItemCard(
+                                            modifier = Modifier.animateItem(),
                                             track = track,
                                             isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentTrack?.uriString == track.uriString,
                                             isPlaying = state.isPlaying,
@@ -1450,8 +1469,9 @@ fun MainScreen(
                                             Text("Odtwórz wszystko (${sortedAllTracks.size})")
                                         }
                                     }
-                                    itemsIndexed(sortedAllTracks, key = { idx, t -> "track_${idx}_${t.uriString}" }) { idx, track ->
+                                    itemsIndexed(sortedAllTracks, key = { idx, _ -> sortedAllTracksKeys[idx] }) { idx, track ->
                                         TrackListItemCard(
+                                            modifier = Modifier.animateItem(),
                                             track = track,
                                             isActive = state.activeSource == PlaybackSource.OFFLINE && state.currentTrack?.uriString == track.uriString,
                                             isPlaying = state.isPlaying,
@@ -1655,6 +1675,7 @@ fun MainScreen(
                                                 else -> "${book.chapters.size} rozdz."
                                             },
                                             onCardClick = { onOpenAudiobookDetail(book) },
+                                            heroKey = "book:${book.id}",
                                             onLongClick = { onOpenAudiobookOptions(book) },
                                             onPlayClick = { onPlayAudiobookQuick(book) },
                                             modifier = Modifier.weight(1f)
@@ -1701,6 +1722,7 @@ fun MainScreen(
                                             else -> "${book.chapters.size} rozdz."
                                         },
                                         onCardClick = { onOpenAudiobookDetail(book) },
+                                        heroKey = "book:${book.id}",
                                         onLongClick = { onOpenAudiobookOptions(book) },
                                         onPlayClick = { onPlayAudiobookQuick(book) },
                                         modifier = Modifier.weight(1f)

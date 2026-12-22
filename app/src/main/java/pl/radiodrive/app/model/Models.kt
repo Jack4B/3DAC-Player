@@ -503,6 +503,8 @@ data class PlayerUiState(
     val currentQueueTitle: String = "",
     val currentQueueTracks: List<OfflineTrack> = emptyList(),
     val currentQueueIndex: Int = 0,
+    val nextQueueIndex: Int = -1,
+    val previousQueueIndex: Int = -1,
     val currentFolder: OfflineFolder? = null,
     val currentTrack: OfflineTrack? = null,
     val currentAudiobook: Audiobook? = null,

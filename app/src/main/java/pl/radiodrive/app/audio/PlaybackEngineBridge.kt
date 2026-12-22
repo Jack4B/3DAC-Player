@@ -21,6 +21,9 @@ data class ServicePlaybackSnapshot(
     val currentQueueTitle: String = "",
     val currentQueueTracks: List<OfflineTrack> = emptyList(),
     val currentQueueIndex: Int = 0,
+    /** What "next" and "previous" lead to in the queue (they depend on the shuffled order); -1 = nothing. */
+    val nextQueueIndex: Int = -1,
+    val previousQueueIndex: Int = -1,
     val currentFolder: OfflineFolder? = null,
     val currentTrack: OfflineTrack? = null,
     val currentAudiobook: Audiobook? = null,
@@ -69,7 +72,8 @@ interface ServiceCommandReceiver {
     fun playStation(station: RadioStation)
     fun playOfflineFolder(folder: OfflineFolder, startTrackIndex: Int = 0)
     fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int = 0, startPositionMs: Long = 0L)
-    fun jumpToQueueIndex(index: Int)
+    /** [play] false: a paused queue stays paused. */
+    fun jumpToQueueIndex(index: Int, play: Boolean = true)
     /** Inserts tracks right after the current one ([playNext]) or at the end of the offline queue. */
     fun enqueueTracks(tracks: List<OfflineTrack>, playNext: Boolean)
     fun playAudiobook(

@@ -6,7 +6,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.CompositionLocalProvider
 import pl.radiodrive.app.util.plural
 import androidx.compose.material3.TextButton
-import androidx.activity.compose.BackHandler
+import pl.radiodrive.app.ui.components.backPreview
+import pl.radiodrive.app.ui.components.rememberBackPreview
+import pl.radiodrive.app.ui.components.toggled
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -224,6 +227,7 @@ fun SettingsScreen(
     hearingActions: HearingActions? = null,
     podcastActions: PodcastActions? = null,
     onGlassEffectsChange: (GlassEffects) -> Unit = {},
+    onHapticsChange: (Boolean) -> Unit = {},
     initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
@@ -244,7 +248,9 @@ fun SettingsScreen(
         if (activeSection != null) activeSection = null else if (query.isNotBlank()) query = "" else onClose()
     }
 
-    BackHandler { back() }
+    val backGesture = rememberBackPreview(enabled = true) { back() }
+    // inside a section only its page moves; the list of sections closes the whole screen
+    val closes = activeSection == null && query.isBlank()
 
     val totalTracks = remember(state.offlineFolders) { state.offlineFolders.sumOf { it.trackCount } }
     val totalMusicMs = remember(state.offlineFolders) {
@@ -257,7 +263,7 @@ fun SettingsScreen(
 
     Surface(
         color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxSize()
+        modifier = if (closes) Modifier.fillMaxSize().backPreview(backGesture) else Modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
@@ -307,7 +313,7 @@ fun SettingsScreen(
                 },
                 label = "settings_nav",
                 contentAlignment = Alignment.TopCenter,
-                modifier = Modifier.weight(1f)
+                modifier = if (closes) Modifier.weight(1f) else Modifier.weight(1f).backPreview(backGesture)
             ) { section ->
                 Column(
                     modifier = Modifier
@@ -479,6 +485,13 @@ fun SettingsScreen(
                                 )
 
                                 GlassEffectsRow(onGlassEffectsChange)
+
+                                SettingsSwitchRow(
+                                    title = "Wibracje przy dotyku",
+                                    subtitle = "Krótka wibracja przycisków i gestów: odtwarzanie, następny utwór, karty, przewijanie.",
+                                    checked = extras.haptics,
+                                    onCheckedChange = onHapticsChange
+                                )
 
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
@@ -1631,12 +1644,13 @@ internal fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     // the whole row switches, not only the small switch at its end
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .settingsTarget(title)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .toggleable(value = checked, role = Role.Switch) { haptics.toggled(it); onCheckedChange(it) },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

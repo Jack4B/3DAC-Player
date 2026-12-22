@@ -90,6 +90,9 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.heroFade
+import pl.radiodrive.app.ui.components.heroTarget
+import androidx.compose.ui.zIndex
 import pl.radiodrive.app.util.TimeFormatters
 import java.io.File
 import java.util.Locale
@@ -265,7 +268,10 @@ fun AudiobookDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
+                            // on its way from the library it passes over the texts below
+                            .zIndex(1f)
                             .size(coverDp)
+                            .heroTarget(if (isLandscape) Corners.large else Corners.extraLarge)
                             .clip((if (isLandscape) AppShapes.large else AppShapes.extraLarge))
                             .border(
                                 1.5.dp,
@@ -289,6 +295,7 @@ fun AudiobookDetailScreen(
                         )
                     }
 
+                    Column(Modifier.fillMaxWidth().heroFade(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
 
                     Text(
@@ -408,6 +415,7 @@ fun AudiobookDetailScreen(
                             Text(if (isLandscape) "Opcje" else "Okładka / Opcje", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                         }
                     }
+                    }
                 }
             }
 
@@ -507,7 +515,7 @@ fun AudiobookDetailScreen(
                 if (book.bookmarks.isNotEmpty()) {
                     item(key = "book_bookmarks_header") {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            modifier = Modifier.heroFade().fillMaxWidth().padding(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -534,7 +542,7 @@ fun AudiobookDetailScreen(
                             onClick = { onPlayChapter(bm.chapterIndex, bm.positionMs) },
                             shape = AppShapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.animateItem().heroFade().fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -571,12 +579,13 @@ fun AudiobookDetailScreen(
                 }
 
                 if (series != null) {
-                    item(key = "book_series") { BookSeriesCard(series, book.id, onOpenBook) }
+                    item(key = "book_series") { Box(Modifier.heroFade()) { BookSeriesCard(series, book.id, onOpenBook) } }
                 }
 
                 item(key = "book_chapters_header") {
                     Row(
                         modifier = Modifier
+                            .heroFade()
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -619,7 +628,7 @@ fun AudiobookDetailScreen(
                         color = if (isActiveChapter) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                         else MaterialTheme.colorScheme.surfaceContainer,
                         border = if (isActiveChapter) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.heroFade().fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -724,9 +733,9 @@ fun AudiobookDetailScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item(key = "book_top_bar") { bookTopBar() }
-                    item(key = "book_hero") { bookHero() }
-                    item(key = "book_description_card") { bookDescriptionCard() }
+                    item(key = "book_top_bar") { Box(Modifier.heroFade()) { bookTopBar() } }
+                    item(key = "book_hero") { Box(Modifier.zIndex(1f)) { bookHero() } }
+                    item(key = "book_description_card") { Box(Modifier.heroFade()) { bookDescriptionCard() } }
                     addBookmarksAndChapters()
                 }
             }

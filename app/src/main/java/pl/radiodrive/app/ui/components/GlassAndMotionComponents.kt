@@ -43,11 +43,13 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Podcasts
+import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.YouTubeChannels
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
@@ -217,12 +219,18 @@ fun UniversalHeroPlayerCard(
     onOpenCurrentAlbum: (() -> Unit)?,
     onOpenRadioHistory: () -> Unit,
     onQuickBookmark: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The page of the podcast that plays. */
+    onOpenCurrentPodcast: (() -> Unit)? = null
 ) {
     val livePositionMs = LocalPlaybackPositionMs.current.value
     val isRadio = state.activeSource == PlaybackSource.RADIO
     val isMusic = state.activeSource == PlaybackSource.OFFLINE
     val isBook = state.activeSource == PlaybackSource.AUDIOBOOK
+    val isEpisode = isMusic && PodcastCodec.isEpisode(state.currentTrack)
+    val isYouTube = isMusic && state.currentTrack?.uriString?.let(YouTubeChannels::isYouTubeAudio) == true
+    /** Long recordings: the side buttons move in time, "previous" would lose the place. */
+    val seeks = isBook || isEpisode
     val book = state.currentAudiobook
     val isAdBusy = isRadio && (state.adGuard.isStrippingPreRoll || state.adGuard.isSkippingAd)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -278,13 +286,15 @@ fun UniversalHeroPlayerCard(
         isMusic -> {
             val artist = state.currentTrack?.artist.orEmpty()
             val album = state.currentTrack?.album.orEmpty()
-            listOf(artist, album).filter { it.isNotBlank() }.joinToString(" · ")
+            // a podcast has its name in both
+            listOf(artist, album).filter { it.isNotBlank() }.distinct().joinToString(" · ")
                 .ifBlank { state.liveSubtitle }
         }
         else -> state.liveSubtitle.ifBlank { state.currentStation?.subtitle ?: "Na żywo" }
     }
 
-    val formatText = state.audioFormat.toCompactBadgeString()
+    // what a YouTube page hands over is always plain PCM: that says nothing about the sound
+    val formatText = if (isYouTube) "" else state.audioFormat.toCompactBadgeString()
     val cardShape = AppShapes.extraLarge
     val baseGlassColor = when {
         isAdBusy -> MaterialTheme.colorScheme.tertiaryContainer
@@ -303,6 +313,7 @@ fun UniversalHeroPlayerCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .heroSourceWindow("player", Corners.extraLarge)
             .clip(cardShape)
             .background(baseGlassColor)
             .border(1.dp, glassBorderBrush, cardShape)
@@ -377,6 +388,8 @@ fun UniversalHeroPlayerCard(
                                     isRadio && state.adGuard.isSkippingAd -> "AD-GUARD"
                                     isRadio && state.currentStation?.isAdFree == true -> "RADIO · BEZ REKLAM"
                                     isRadio -> "RADIO · LIVE"
+                                    isYouTube -> "YOUTUBE"
+                                    isEpisode -> "PODCAST"
                                     isMusic -> "MUZYKA"
                                     else -> "KSIĄŻKA · ${String.format(Locale.US, "%.2gx", state.playbackSpeed)}"
                                 },
@@ -457,6 +470,7 @@ fun UniversalHeroPlayerCard(
                     Box(
                         modifier = Modifier
                             .size(76.dp)
+                            .heroSource("player", Corners.large)
                             .clip(AppShapes.large)
                             .border(
                                 1.dp,
@@ -576,6 +590,7 @@ fun UniversalHeroPlayerCard(
                         else -> null
                     },
                     showFineNudgeButtons = false,
+                    isPlaying = state.isPlaying && !state.isBuffering,
                     onSeekCommitted = onSeekTo
                 )
             }
@@ -587,18 +602,15 @@ fun UniversalHeroPlayerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    onClick = { if (isBook) onSeekDelta(-15_000L) else onSkipPrevious() },
+                    onClick = { if (seeks) onSeekDelta(-15_000L) else onSkipPrevious() },
                     shape = AppShapes.medium,
                     color = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
                     modifier = Modifier.size(50.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.SkipPrevious,
-                            contentDescription = if (isBook) "Cofnij 15 s" else "Poprzedni",
-                            modifier = Modifier.size(26.dp)
-                        )
+                        if (seeks) Back15Icon(Modifier.size(26.dp))
+                        else Icon(Icons.Rounded.SkipPrevious, contentDescription = "Poprzedni", modifier = Modifier.size(26.dp))
                     }
                 }
 
@@ -636,7 +648,7 @@ fun UniversalHeroPlayerCard(
                 }
 
                 Surface(
-                    onClick = { if (isBook) onSeekDelta(30_000L) else onSkipNext() },
+                    onClick = { if (seeks) onSeekDelta(30_000L) else onSkipNext() },
                     shape = AppShapes.medium,
                     color = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f)),
@@ -644,8 +656,8 @@ fun UniversalHeroPlayerCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isBook) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
-                            contentDescription = if (isBook) "Do przodu 30 s" else "Następny",
+                            imageVector = if (seeks) Icons.Rounded.Forward30 else Icons.Rounded.SkipNext,
+                            contentDescription = if (seeks) "Do przodu 30 s" else "Następny",
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -678,6 +690,29 @@ fun UniversalHeroPlayerCard(
                                 icon = if (rec.state.active) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
                                 highlighted = rec.state.active,
                                 onClick = rec.toggle,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        GlassActionPill(
+                            label = "EQ",
+                            icon = Icons.Rounded.Equalizer,
+                            highlighted = state.settings.eqEnabled,
+                            onClick = onOpenEqualizer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    isEpisode -> {
+                        GlassActionPill(
+                            label = "Zakładka",
+                            icon = Icons.Rounded.BookmarkAdd,
+                            onClick = onQuickBookmark,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onOpenCurrentPodcast != null) {
+                            GlassActionPill(
+                                label = "Podcast",
+                                icon = Icons.Rounded.Podcasts,
+                                onClick = onOpenCurrentPodcast,
                                 modifier = Modifier.weight(1f)
                             )
                         }

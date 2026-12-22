@@ -76,6 +76,7 @@ import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.ui.components.AnimatedAudioBars
 import pl.radiodrive.app.ui.components.CoverArtworkBox
+import pl.radiodrive.app.ui.components.heroSource
 import pl.radiodrive.app.util.TimeFormatters
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -219,6 +220,7 @@ internal fun TrackListItemCard(
     isPlaying: Boolean,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
     onDelete: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
@@ -230,7 +232,7 @@ internal fun TrackListItemCard(
         shape = AppShapes.medium,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
         else MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
@@ -439,7 +441,7 @@ internal fun FeaturedAudiobookResumeCard(
                 fallbackLabel = book.title,
                 fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
                 cornerRadius = Corners.medium,
-                modifier = Modifier.size(68.dp)
+                modifier = Modifier.size(68.dp).heroSource("book:${book.id}", Corners.medium)
             )
             Column(
                 modifier = Modifier.weight(1f),

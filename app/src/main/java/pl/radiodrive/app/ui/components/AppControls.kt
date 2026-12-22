@@ -28,7 +28,9 @@ fun ValueSlider(
     @IntRange(from = 0) steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
     colors: SliderColors = SliderDefaults.colors(),
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    thumb: @Composable (SliderState) -> Unit = { SliderDefaults.Thumb(interactionSource, colors = colors, enabled = enabled) },
+    track: @Composable (SliderState) -> Unit = { SliderDefaults.Track(it, colors = colors, enabled = enabled) }
 ) {
     val state = remember(steps, valueRange) { SliderState(value, steps, valueRange) }
     state.value = value
@@ -39,7 +41,9 @@ fun ValueSlider(
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
-        interactionSource = interactionSource
+        interactionSource = interactionSource,
+        thumb = thumb,
+        track = track
     )
 }
 

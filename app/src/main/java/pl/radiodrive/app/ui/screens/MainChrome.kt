@@ -87,6 +87,9 @@ import pl.radiodrive.app.ui.components.MiniPlayerSwipeAction
 import pl.radiodrive.app.ui.components.PlayerGestureMath
 import pl.radiodrive.app.ui.components.CoverTheme
 import pl.radiodrive.app.ui.components.appGlass
+import pl.radiodrive.app.ui.components.heroSource
+import pl.radiodrive.app.ui.components.heroSourceWindow
+import pl.radiodrive.app.ui.components.rememberPlayShape
 import pl.radiodrive.app.ui.components.appGlassBar
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
@@ -127,6 +130,7 @@ internal fun MiniPlayer(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .heroSourceWindow("player", Corners.extraLarge)
             .background(if (isAdBusy) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f) else Color.Transparent)
             .graphicsLayer {
                 translationX = shiftX.value
@@ -200,7 +204,7 @@ internal fun MiniPlayer(
                     cornerRadius = Corners.small,
                     brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
                     isLogoMode = isRadio,
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(46.dp).heroSource("player", Corners.small)
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -257,7 +261,7 @@ internal fun MiniPlayer(
 
                 FilledTonalIconButton(
                     onClick = onTogglePlayPause,
-                    shape = AppShapes.medium,
+                    shape = rememberPlayShape(state.isPlaying),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary

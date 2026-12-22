@@ -173,7 +173,9 @@ fun MediaCoverTileCard(
     compact: Boolean = false,
     progressFraction: Float? = null,
     badgeText: String? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    /** The page that grows out of this cover, see [HeroScreen]. */
+    heroKey: String? = null
 ) {
     val cardRadius = if (compact) Corners.medium else Corners.large
     val artRadius = if (compact) Corners.small else Corners.medium
@@ -199,6 +201,7 @@ fun MediaCoverTileCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
+                    .heroSource(heroKey, artRadius)
             ) {
                 CoverArtworkBox(
                     artworkPathOrUrl = artworkPath,

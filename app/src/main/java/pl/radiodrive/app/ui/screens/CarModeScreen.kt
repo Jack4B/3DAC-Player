@@ -1,5 +1,7 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.stableKeys
+import pl.radiodrive.app.ui.components.Back15Icon
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
@@ -947,15 +949,16 @@ private fun CarTilesEditorSheet(
             // Current pinned tiles list (reorderable & removable)
             if (draftTiles.isNotEmpty()) {
                 Text("Aktywne kafle (${draftTiles.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                val draftKeys = remember(draftTiles) { draftTiles.stableKeys("draft_") { "${it.type.id}_${it.targetId}" } }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().height(175.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    itemsIndexed(draftTiles, key = { idx, t -> "draft_${t.type.id}_${t.targetId}_$idx" }) { idx, tile ->
+                    itemsIndexed(draftTiles, key = { idx, _ -> draftKeys[idx] }) { idx, tile ->
                         Surface(
                             shape = AppShapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.animateItem().fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

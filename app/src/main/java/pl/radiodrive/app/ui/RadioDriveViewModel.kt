@@ -165,6 +165,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { prefs.updateExtras { it.copy(glassEffects = choice) } }
     }
 
+    fun setHaptics(enabled: Boolean) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(haptics = enabled) } }
+    }
+
     fun hideBatteryHint() {
         viewModelScope.launch { prefs.updateExtras { it.copy(batteryHintHiddenOn = android.os.Build.MODEL) } }
     }
@@ -738,6 +742,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             currentQueueTitle = snap.currentQueueTitle,
             currentQueueTracks = snap.currentQueueTracks,
             currentQueueIndex = snap.currentQueueIndex,
+            nextQueueIndex = snap.nextQueueIndex,
+            previousQueueIndex = snap.previousQueueIndex,
             currentFolder = snap.currentFolder,
             currentTrack = snap.currentTrack,
             currentAudiobook = activeBook,
@@ -1408,7 +1414,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun jumpToQueueIndex(index: Int) = ensureServiceCommand { it.jumpToQueueIndex(index) }
+    fun jumpToQueueIndex(index: Int, play: Boolean = true) = ensureServiceCommand { it.jumpToQueueIndex(index, play) }
 
     fun playTracksNext(tracks: List<OfflineTrack>) {
         if (tracks.isEmpty()) return

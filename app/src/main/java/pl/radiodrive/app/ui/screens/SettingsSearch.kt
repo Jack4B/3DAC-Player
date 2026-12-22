@@ -31,6 +31,7 @@ internal object SettingsSearch {
         Entry(SettingsSection.APPEARANCE, "Motyw i paleta barw", "ciemny jasny kolor akcent wygląd dark"),
         Entry(SettingsSection.APPEARANCE, "Czarne tło", "amoled oled czerń ciemny bateria"),
         Entry(SettingsSection.APPEARANCE, "Efekty szkła", "glass rozmycie blur przezroczystość dolny pasek płynność"),
+        Entry(SettingsSection.APPEARANCE, "Wibracje przy dotyku", "haptyka drganie wibracja dotyk przyciski"),
         Entry(SettingsSection.APPEARANCE, "Neonowe intro przy uruchomieniu", "animacja start"),
         Entry(SettingsSection.APPEARANCE, "Dolny pasek nawigacji (kolejność)", "zakładki karty menu"),
         Entry(SettingsSection.APPEARANCE, "Domyślne ekrany i siatka", "startowa zakładka kolumny kafelki"),

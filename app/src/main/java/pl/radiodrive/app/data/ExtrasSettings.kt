@@ -148,6 +148,8 @@ data class ExtrasSettings(
     val lastSyncMs: Long = 0L,
     val lastSyncResult: String = "",
     val glassEffects: GlassEffects = GlassEffects.FULL,
+    /** Short vibrations of buttons and gestures. */
+    val haptics: Boolean = true,
     /** The phone on which the battery warning was closed (a new phone has to be set up again). */
     val batteryHintHiddenOn: String = ""
 ) {
@@ -219,6 +221,7 @@ data class ExtrasSettings(
         .put("syncLast", lastSyncMs)
         .put("syncRes", lastSyncResult)
         .put("glass", glassEffects.name)
+        .put("haptics", haptics)
         .put("batHint", batteryHintHiddenOn)
         .toString()
 
@@ -292,6 +295,7 @@ data class ExtrasSettings(
                     lastSyncMs = o.optLong("syncLast"),
                     lastSyncResult = o.optString("syncRes"),
                     glassEffects = GlassEffects.entries.firstOrNull { it.name == o.optString("glass") } ?: GlassEffects.FULL,
+                    haptics = o.optBoolean("haptics", true),
                     batteryHintHiddenOn = o.optString("batHint")
                 )
             }.getOrDefault(ExtrasSettings())

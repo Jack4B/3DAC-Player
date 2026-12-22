@@ -9,7 +9,6 @@ import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,7 +19,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +77,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Shuffle
@@ -127,7 +124,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,7 +131,16 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import pl.radiodrive.app.ui.components.Back15Icon
+import pl.radiodrive.app.ui.components.CoverPager
 import pl.radiodrive.app.ui.components.appGlass
+import pl.radiodrive.app.ui.components.heroFade
+import pl.radiodrive.app.ui.components.heroProgress
+import pl.radiodrive.app.ui.components.heroTarget
+import pl.radiodrive.app.ui.components.rememberPlayShape
+import pl.radiodrive.app.util.stableKeys
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.LrcParser
@@ -235,7 +240,8 @@ fun UnifiedPlayerScreen(
     onSeekDelta: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeatMode: () -> Unit,
-    onJumpToQueueIndex: (Int) -> Unit,
+    /** The place in the queue, and whether a paused player should start. */
+    onJumpToQueueIndex: (Int, Boolean) -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenCurrentAlbum: (() -> Unit)?,
@@ -265,11 +271,8 @@ fun UnifiedPlayerScreen(
         PlaybackSource.OFFLINE -> state.currentTrack?.uriString?.let { it in state.settings.favoriteTrackUris } ?: false
         PlaybackSource.AUDIOBOOK -> false
     }
-    val playBtnRadius by animateDpAsState(
-        targetValue = if (state.isPlaying) 38.dp else 24.dp,
-        animationSpec = tween(250),
-        label = "unified_play_radius"
-    )
+    val playShape = rememberPlayShape(state.isPlaying)
+    val openProgress = heroProgress()
 
     var showChaptersSheet by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
@@ -294,6 +297,14 @@ fun UnifiedPlayerScreen(
         episodeChapters.getOrNull(idx)?.let { onSeekTo((it.startMs / (podcastInfo?.timeFactor ?: 1f)).toLong()) }
     }
     var tapFeedbackLabel by remember { mutableStateOf<String?>(null) }
+    val feedbackScope = rememberCoroutineScope()
+    val showTapFeedback: (String) -> Unit = { label ->
+        tapFeedbackLabel = label
+        feedbackScope.launch {
+            delay(700L)
+            if (tapFeedbackLabel == label) tapFeedbackLabel = null
+        }
+    }
 
     val activeChapterIdx = if (book != null) {
         state.currentChapterIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
@@ -313,6 +324,9 @@ fun UnifiedPlayerScreen(
         state.liveArtworkPath.startsWith("http") || File(state.liveArtworkPath).exists()
     )
     val hazeState = remember { HazeState() }
+    val neighbours = remember(state.activeSource, state.currentStation?.id, state.stations, state.currentQueueTracks, state.previousQueueIndex, state.nextQueueIndex) {
+        coverNeighbours(state)
+    }
     val dynamicColors = rememberDynamicArtworkColors(
         artworkPathOrUrl = state.liveArtworkPath,
         brandColorHex = if (isRadio) state.currentStation?.brandColorHex else null,
@@ -340,7 +354,7 @@ fun UnifiedPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = backdropAlpha))
+            .drawBehind { drawRect(Color.Black, alpha = backdropAlpha * openProgress()) }
             .pointerInput(collapseThresholdPx, fastFlickDeltaPx) {
                 detectVerticalDragGestures(
                     onDragStart = { lastDragDeltaY = 0f },
@@ -379,19 +393,23 @@ fun UnifiedPlayerScreen(
             }
     ) {
     Surface(
-        color = bgColor,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         shape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp),
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = currentOffsetY
-                scaleX = collapseScale
-                scaleY = collapseScale
+                // pulled down and let go: on its way to the mini-player it leaves this behind
+                val open = openProgress()
+                translationY = currentOffsetY * open
+                val scale = 1f - (1f - collapseScale) * open
+                scaleX = scale
+                scaleY = scale
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // What the glass bar of buttons shows through: the moving colours of the cover
-            Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            Box(Modifier.fillMaxSize().heroFade(0f, 0.25f).background(bgColor).hazeSource(hazeState)) {
             DynamicAmbientMeshBackground(
                 colors = dynamicColors,
                 isPlaying = state.isPlaying
@@ -425,7 +443,7 @@ fun UnifiedPlayerScreen(
             ) {
                 // ==================== 1. SWIPE-DOWN HANDLE + UNIFIED TOP TOOLBAR ====================
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heroFade(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (!isLandscape) {
@@ -543,7 +561,7 @@ fun UnifiedPlayerScreen(
                         onClick = { showSleepSheet = true },
                         shape = AppShapes.pill,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                        modifier = Modifier.align(Alignment.CenterHorizontally).heroFade()
                     ) {
                         Text(
                             text = when {
@@ -571,9 +589,50 @@ fun UnifiedPlayerScreen(
                         // as big as fits: the controls below take their height first
                         val coverSize = minOf(maxWidth, maxHeight, 440.dp).coerceAtLeast(100.dp)
                         val wideWidth = minOf(maxWidth, maxHeight * 16f / 9f, 600.dp).coerceAtLeast(160.dp)
-                        Box(
+                        CoverPager(
+                            itemKey = when {
+                                isMusic -> "${state.currentQueueIndex}|${state.currentTrack?.uriString}"
+                                isRadio -> state.currentStation?.id
+                                else -> null
+                            },
+                            hasPrevious = neighbours.first != null,
+                            hasNext = neighbours.second != null,
+                            // a book has no next cover: a swipe jumps in time
+                            stepWithoutNeighbour = isBook,
+                            clipToCover = isLandscape,
+                            onStep = { step ->
+                                when {
+                                    isBook -> {
+                                        onSeekDelta(if (step > 0) 30_000L else -15_000L)
+                                        showTapFeedback(if (step > 0) "+30 s ↻" else "↺ -15 s")
+                                    }
+                                    step > 0 -> onSkipNext()
+                                    // "previous" would start a song again from its beginning; here the one before was picked
+                                    isMusic -> onJumpToQueueIndex(state.previousQueueIndex, false)
+                                    else -> onSkipPrevious()
+                                }
+                            },
+                            neighbour = { step ->
+                                (if (step > 0) neighbours.second else neighbours.first)?.let {
+                                    CoverArtworkBox(
+                                        artworkPathOrUrl = it.artwork,
+                                        fallbackLabel = it.label,
+                                        fallbackIcon = if (isRadio) Icons.Rounded.Radio else Icons.Rounded.Album,
+                                        cornerRadius = Corners.large,
+                                        brandColorHex = it.brandColor,
+                                        isLogoMode = isRadio,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            },
                             modifier = Modifier
                                 .then(if (isWideArt) Modifier.size(wideWidth, wideWidth * 9f / 16f) else Modifier.size(coverSize))
+                                .testTag("player_cover")
+                                .heroTarget(Corners.large)
+                        ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
                                 .clip(AppShapes.large)
                                 .border(
                                     1.5.dp,
@@ -586,20 +645,6 @@ fun UnifiedPlayerScreen(
                                     ),
                                     AppShapes.large
                                 )
-                                .pointerInput(state.activeSource) {
-                                    var totalDrag = 0f
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { totalDrag = 0f },
-                                        onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
-                                        onDragEnd = {
-                                            if (totalDrag < -90f) {
-                                                if (isBook) onSeekDelta(30_000L) else onSkipNext()
-                                            } else if (totalDrag > 90f) {
-                                                if (isBook) onSeekDelta(-15_000L) else onSkipPrevious()
-                                            }
-                                        }
-                                    )
-                                }
                                 .pointerInput(state.activeSource, book?.id, isEpisode) {
                                     detectTapGestures(
                                         onTap = {
@@ -624,11 +669,7 @@ fun UnifiedPlayerScreen(
                                                     if (state.isPlaying) "Pauza" else "Odtwarzanie"
                                                 }
                                             }
-                                            tapFeedbackLabel = label
-                                            scope.launch {
-                                                delay(700L)
-                                                if (tapFeedbackLabel == label) tapFeedbackLabel = null
-                                            }
+                                            showTapFeedback(label)
                                         }
                                     )
                                 }
@@ -717,6 +758,7 @@ fun UnifiedPlayerScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1091,6 +1133,7 @@ fun UnifiedPlayerScreen(
                             durationMs = effectiveDur,
                             centerLabel = if (isBook && book != null) "${(book.progressFraction * 100).toInt()}% całości" else null,
                             showFineNudgeButtons = isBook,
+                            isPlaying = state.isPlaying && !state.isBuffering,
                             onSeekCommitted = onSeekTo
                         )
                     }
@@ -1123,7 +1166,7 @@ fun UnifiedPlayerScreen(
 
                         Button(
                             onClick = onTogglePlayPause,
-                            shape = RoundedCornerShape(playBtnRadius),
+                            shape = playShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1382,7 +1425,7 @@ fun UnifiedPlayerScreen(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            controlsStage()
+                            Column(Modifier.fillMaxWidth().heroFade(), horizontalAlignment = Alignment.CenterHorizontally) { controlsStage() }
                         }
                     }
                 } else {
@@ -1392,7 +1435,7 @@ fun UnifiedPlayerScreen(
                             .weight(1f)
                             .padding(vertical = 8.dp)
                     )
-                    controlsStage()
+                    Column(Modifier.fillMaxWidth().heroFade(), horizontalAlignment = Alignment.CenterHorizontally) { controlsStage() }
                 }
             }
         }
@@ -1504,12 +1547,31 @@ fun UnifiedPlayerScreen(
             tracks = state.currentQueueTracks,
             currentIndex = state.currentQueueIndex,
             onSelectTrack = { idx ->
-                onJumpToQueueIndex(idx)
+                onJumpToQueueIndex(idx, true)
                 showQueueSheet = false
             },
             onDismiss = { showQueueSheet = false }
         )
     }
+}
+
+/** The covers on both sides of the one that plays. */
+internal data class NeighbourCover(val artwork: String, val label: String, val brandColor: Long? = null)
+
+/** Previous and next; null where a swipe leads nowhere (one song, one station, a book). */
+internal fun coverNeighbours(state: PlayerUiState): Pair<NeighbourCover?, NeighbourCover?> = when (state.activeSource) {
+    PlaybackSource.OFFLINE -> {
+        fun at(index: Int) = state.currentQueueTracks.getOrNull(index)?.let { NeighbourCover(it.artworkPath, state.currentQueueTitle.ifBlank { "MP3" }) }
+        at(state.previousQueueIndex) to at(state.nextQueueIndex)
+    }
+    PlaybackSource.RADIO -> {
+        val index = state.stations.indexOfFirst { it.id == state.currentStation?.id }
+        // the order "next" goes in, round the ends
+        fun at(step: Int) = state.stations.takeIf { index >= 0 && it.size > 1 }?.let { it[(index + step).mod(it.size)] }
+            ?.let { NeighbourCover(it.faviconUrl, it.code, it.brandColorHex) }
+        at(-1) to at(1)
+    }
+    PlaybackSource.AUDIOBOOK -> null to null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1522,6 +1584,7 @@ private fun UnifiedMusicQueueSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberExpandedSheetState()
+    val keys = remember(tracks) { tracks.stableKeys { it.uriString } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -1536,11 +1599,12 @@ private fun UnifiedMusicQueueSheet(
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(tracks.indices.toList(), key = { idx -> "${idx}_${tracks[idx].uriString}" }) { idx ->
+                items(tracks.size, key = { keys[it] }) { idx ->
                     val t = tracks[idx]
                     val active = idx == currentIndex
                     Row(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .clip(AppShapes.medium)
                             .background(
@@ -1975,25 +2039,6 @@ private fun RadioTimeshiftRow(
         FilledTonalIconButton(onClick = onSaveSong, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Rounded.SaveAlt, contentDescription = "Zapisz ten utwór do pliku")
         }
-    }
-}
-
-/** Back 15 s: Material has the arrow with 5, 10 and 30, so the number is written in. */
-@Composable
-internal fun Back15Icon(modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val side = maxWidth
-        Icon(Icons.Rounded.Replay, contentDescription = "Cofnij 15 s", modifier = Modifier.fillMaxSize())
-        val size = with(LocalDensity.current) { (side * 0.27f).toSp() }
-        Text(
-            "15",
-            fontSize = size,
-            lineHeight = size,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(top = side * 0.09f).clearAndSetSemantics { }
-        )
     }
 }
 

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.stableKeys
 import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.data.PodcastSearchHistory
 import pl.radiodrive.app.data.PodcastRecommendations
@@ -343,8 +344,10 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
     if (queue.isNotEmpty()) {
         item(key = "pod_queue_h") { SectionHeader("Do posłuchania (${queue.size})") }
-        items(queue.size, key = { "q_${it}_" + queue[it].audioUrl }) { idx ->
+        val keys = queue.stableKeys("q_") { it.audioUrl }
+        items(queue.size, key = { keys[it] }) { idx ->
             val q = queue[idx]
+            Box(Modifier.animateItem()) {
             QueueRow(
                 item = q,
                 stored = model.progress[q.audioUrl],
@@ -354,6 +357,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
                 onMove = { delta -> actions.moveQueue(q.audioUrl, delta) },
                 onRemove = { actions.removeFromQueue(q.audioUrl) }
             )
+            }
         }
     }
 
@@ -428,8 +432,10 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             )
         }
     }
-    items(latest.size, key = { "new_${it}_" + latest[it].episode.audioUrl }) { i ->
+    val latestKeys = latest.stableKeys("new_") { it.episode.audioUrl }
+    items(latest.size, key = { latestKeys[it] }) { i ->
         val fe = latest[i]
+        Box(Modifier.animateItem()) {
         NewEpisodeRow(
             item = fe,
             stored = model.progress[fe.episode.audioUrl],
@@ -438,6 +444,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             onPlay = { actions.play(fe.feed, fe.index) },
             onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
         )
+        }
     }
 
     if (inbox.isNotEmpty() || model.inProgress.isNotEmpty()) {

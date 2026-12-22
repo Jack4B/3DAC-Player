@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import pl.radiodrive.app.util.stableKeys
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastInbox
@@ -163,7 +164,8 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
                 }
             }
             val visible = eps.take(PER_PODCAST_IN_GROUPS)
-            visible.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, "ig_${url}_$i", browse.inboxDividerMs) }
+            val keys = visible.stableKeys("ig_${url}_") { it.episode.audioUrl }
+            visible.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, keys[i], browse.inboxDividerMs) }
             if (eps.size > visible.size) {
                 item(key = "ig_more_$url") {
                     TextButton(onClick = { actions.setInboxFilter(url) }) { Text("Pokaż wszystkie (${eps.size})") }
@@ -173,6 +175,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     } else {
         // By date: Dzisiaj, Wczoraj, W tym tygodniu, Wcześniej.
         var lastGroup: PodcastInbox.DateGroup? = null
+        val keys = shown.stableKeys("ie_") { it.episode.audioUrl }
         shown.forEachIndexed { i, fe ->
             val group = PodcastInbox.groupOf(fe.episode.pubDateMs, model.nowMs)
             if (group != lastGroup) {
@@ -186,7 +189,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
                     )
                 }
             }
-            inboxEpisodeItem(model, fe, "ie_${i}_" + fe.episode.audioUrl, browse.inboxDividerMs)
+            inboxEpisodeItem(model, fe, keys[i], browse.inboxDividerMs)
         }
     }
 
@@ -197,12 +200,14 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
 
 private fun LazyListScope.inboxEpisodeItem(model: PodcastTabModel, fe: FeedEpisode, key: String, dividerMs: Long) {
     item(key = key) {
+        Box(Modifier.animateItem()) {
         InboxEpisodeRow(
             fe = fe,
             stored = model.progress[fe.episode.audioUrl],
             sinceLastVisit = dividerMs > 0 && fe.episode.pubDateMs > dividerMs,
             actions = model.actions
         )
+        }
     }
 }
 
