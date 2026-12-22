@@ -84,16 +84,6 @@ internal fun LibrarySettings(
     totalBooksMs: Long,
     cacheLabel: String
 ) {
-    SettingsGroupCard("Audyt biblioteki") {
-        Text(
-            "Znajdzie duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i nagrania w niskiej jakości. " +
-                "Tagi poprawisz od razu w pliku (także z menu ⋮ przy każdym utworze).",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        FilledTonalButton(onClick = onOpenLibraryAudit, shape = AppShapes.medium) { Text("Sprawdź bibliotekę") }
-    }
-
     SettingsGroupCard("Zawartość biblioteki") {
         Text(
             text = "Muzyka: ${plural(totalTracks, "utwór", "utwory", "utworów")} w ${plural(state.offlineFolders.size, "folderze", "folderach", "folderach")}" +
@@ -104,11 +94,6 @@ internal fun LibrarySettings(
             text = "Audiobooki: ${plural(state.audiobooks.size, "książka", "książki", "książek")} w ${plural(state.audiobookFolderUris.size, "folderze", "folderach", "folderach")}" +
                 if (totalBooksMs > 0L) " (${TimeFormatters.formatCompactRemaining(totalBooksMs)})" else "",
             style = MaterialTheme.typography.bodyLarge
-        )
-        Text(
-            text = "Zajętość pamięci podręcznej (okładki, teksty, opisy): $cacheLabel",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -139,7 +124,7 @@ internal fun LibrarySettings(
         ) {
             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Przeskanuj przyrostowo muzykę i książki")
+            Text("Szukaj nowych plików")
         }
     }
 
@@ -191,15 +176,15 @@ internal fun LibrarySettings(
         }
     }
 
-    SettingsGroupCard("Okładki, audiobooki i pamięć podręczna") {
+    SettingsGroupCard("Okładki i audiobooki") {
         SettingsSwitchRow(
             title = "Pobieraj brakujące okładki z internetu",
-            subtitle = "Automatycznie uzupełnia okładki płyt i książek w pamięci offline.",
+            subtitle = "Automatycznie uzupełnia okładki płyt i książek (zapisują się w telefonie).",
             checked = state.settings.fetchCoversOnline,
             onCheckedChange = onFetchCoversOnlineChange
         )
 
-        Text("Auto-cofnięcie przy wznowieniu audiobooka", style = MaterialTheme.typography.labelLarge)
+        Text("Cofnij audiobook przy wznowieniu", style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -211,26 +196,6 @@ internal fun LibrarySettings(
                     label = { Text(label, maxLines = 1, softWrap = false) }
                 )
             }
-        }
-
-        OutlinedButton(
-            onClick = onResetMusicCoversAndRescan,
-            shape = AppShapes.medium,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Wyczyść błędne okładki płyt i przeskanuj")
-        }
-
-        OutlinedButton(
-            onClick = onClearMetadataCache,
-            shape = AppShapes.medium,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Wyczyść cache tekstów i opisów płyt")
         }
 
         if (hiddenLibraryCount > 0) {
@@ -246,9 +211,9 @@ internal fun LibrarySettings(
         }
     }
 
-    SettingsGroupCard("Kopia zapasowa (plik JSON)") {
+    SettingsGroupCard("Kopia zapasowa") {
         Text(
-            "Ustawienia, stacje, ulubione, Radar oraz postęp i zakładki audiobooków. " +
+            "Ustawienia, stacje, ulubione, utwory zapisane z radia oraz postęp i zakładki audiobooków. " +
                 "Foldery z muzyką trzeba po przywróceniu wskazać ponownie (Android nie przenosi uprawnień).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -285,21 +250,60 @@ internal fun LibrarySettings(
         ProgressSyncSettings(extras, syncActions)
     }
 
-    SettingsGroupCard("ListenBrainz (scrobbling)") {
-        ListenBrainzSettings(
-            state = listenBrainz,
-            onConnect = onConnectListenBrainz,
-            onDisconnect = onDisconnectListenBrainz,
-            onEnabledChange = onListenBrainzEnabledChange,
-            onFlush = onFlushListenBrainz
-        )
-    }
-
     if (listeningStatsLabel.isNotBlank()) {
         SettingsGroupCard("Statystyki słuchania") {
             Text(listeningStatsLabel, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onOpenListeningStats) { Text("Wykres, seria i najczęściej słuchane") }
             if (onOpenYearSummary != null) TextButton(onClick = onOpenYearSummary) { Text("Podsumowanie roku") }
+        }
+    }
+
+    SettingsGroupCard("Audyt biblioteki") {
+        Text(
+            "Znajdzie duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i nagrania w niskiej jakości. " +
+                "Tagi poprawisz od razu w pliku (także z menu ⋮ przy każdym utworze).",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FilledTonalButton(onClick = onOpenLibraryAudit, shape = AppShapes.medium) { Text("Sprawdź bibliotekę") }
+    }
+
+    SettingsAdvanced("Pamięć podręczna i wysyłanie odsłuchów do ListenBrainz") {
+        SettingsGroupCard("Pamięć podręczna") {
+            Text(
+                text = "Okładki, teksty i opisy zajmują $cacheLabel.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onResetMusicCoversAndRescan,
+                shape = AppShapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pobierz od nowa okładki płyt")
+            }
+
+            OutlinedButton(
+                onClick = onClearMetadataCache,
+                shape = AppShapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pobierz od nowa teksty i opisy płyt")
+            }
+        }
+
+        SettingsGroupCard("ListenBrainz") {
+            ListenBrainzSettings(
+                state = listenBrainz,
+                onConnect = onConnectListenBrainz,
+                onDisconnect = onDisconnectListenBrainz,
+                onEnabledChange = onListenBrainzEnabledChange,
+                onFlush = onFlushListenBrainz
+            )
         }
     }
 }

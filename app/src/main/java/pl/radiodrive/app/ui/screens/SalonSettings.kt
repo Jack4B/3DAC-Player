@@ -79,7 +79,7 @@ class SalonActions(
 /** Hub card subtitle for Settings → Salon mode. */
 internal fun salonHubSubtitle(state: PlayerUiState, salon: SalonSettings): String = when {
     !salon.enabled -> "Wyłączony · korekcja szumu suszarki w słuchawkach"
-    state.settings.bitPerfectDirect -> "Nie działa przy Bit-Perfect Direct"
+    state.settings.bitPerfectDirect -> "Nie działa przy „Dźwięk bez żadnych zmian”"
     salon.profileFor(state.activeDeviceKey) == null -> "Skalibruj te słuchawki przy suszarce"
     state.salonActive -> "Korekcja włączona teraz"
     salon.autoDetect -> "Czeka na suszarkę (mikrofon)"
@@ -116,7 +116,7 @@ internal fun SalonSettingsSection(
         )
         if (salon.enabled) {
             val status = when {
-                state.settings.bitPerfectDirect -> "Bit-Perfect Direct jest włączony, więc Tryb Salon nie zmienia dźwięku."
+                state.settings.bitPerfectDirect -> "„Dźwięk bez żadnych zmian” jest włączony, więc Tryb Salon nie zmienia dźwięku."
                 profile == null -> "Brak kalibracji dla: $deviceLabel. Skalibruj je poniżej."
                 state.salonActive -> "Teraz: korekcja włączona."
                 salon.autoDetect && listening -> if (dryer) "Słychać suszarkę." else "Teraz: cisza, korekcja czeka na suszarkę."

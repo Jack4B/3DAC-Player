@@ -152,7 +152,7 @@ fun AlarmSheet(
                 else -> Unit
             }
             Text(
-                "Gdy radio nie ruszy w 25 s (brak sieci), zagra losowa muzyka offline, a bez niej dzwonek systemowy.",
+                "Gdy radio nie ruszy w 25 s (brak sieci), zagra losowa muzyka z telefonu, a bez niej dzwonek systemowy.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

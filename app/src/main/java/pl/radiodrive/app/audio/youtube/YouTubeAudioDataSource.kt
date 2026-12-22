@@ -23,6 +23,9 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
     private var headerPos = 0
     private var remaining = C.LENGTH_UNSET.toLong()
     private var opened = false
+    /** Bytes of the stream up to here, and how many make a second. */
+    private var position = 0L
+    private var bytesPerSec = 1L
     /** True when a header-only probe reused loaded [YouTubeAudioEngine.StreamInfo] without seeking yet. */
     private var deferredStartSec: Double? = null
 
@@ -57,6 +60,8 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
             WavHeader.build(info.sampleRate, YouTubeAudioEngine.CHANNELS, dataBytes).copyOfRange(dataSpec.position.toInt(), WavHeader.SIZE)
         } else null
         headerPos = 0
+        position = dataSpec.position
+        bytesPerSec = bps
         remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else (total - dataSpec.position).coerceAtLeast(0)
         opened = true
         transferStarted(dataSpec)
@@ -79,10 +84,13 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
                 deferredStartSec = null
                 YouTubeAudioEngine.open(id, startSec)
             }
-            YouTubeAudioEngine.read(id, buffer, offset, want)
+            YouTubeAudioEngine.read(id, buffer, offset, want).also {
+                if (it < 0) YouTubeAudioEngine.noteStreamEnd(id, (position - WavHeader.SIZE).coerceAtLeast(0L) * 1000 / bytesPerSec)
+            }
         }
         if (n < 0) return C.RESULT_END_OF_INPUT
         if (remaining > 0) remaining -= n
+        position += n
         bytesTransferred(n)
         return n
     }
@@ -106,7 +114,8 @@ class YouTubeAudioDataSource : BaseDataSource(/* isNetwork = */ true) {
     companion object {
         /**
          * Adverts play inside the stream (at 1x), so it must be longer than the video: a long
-         * episode can carry several breaks. The stream really ends when the video does.
+         * episode can carry several breaks. The stream really ends when the video does; ExoPlayer would
+         * wait in silence for the declared end, so the service goes on by [YouTubeAudioEngine.streamEndMs].
          */
         private const val SLACK_FIXED_SEC = 120.0
         private const val SLACK_SHARE = 0.15

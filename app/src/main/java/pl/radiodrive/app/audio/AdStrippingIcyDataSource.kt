@@ -123,7 +123,7 @@ class AdStrippingIcyDataSource(
                         expectedDurationMs = adVerdict.durationMs
                         listener.onPreRollSkipState(
                             isSkipping = true,
-                            reason = adVerdict.reason ?: "Pomijam reklamę startową (pre-roll)",
+                            reason = adVerdict.reason ?: "Pomijam reklamę na początku",
                             estimatedDurationMs = expectedDurationMs
                         )
                     }

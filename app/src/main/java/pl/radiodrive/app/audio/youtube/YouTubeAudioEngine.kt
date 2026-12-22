@@ -23,6 +23,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -189,6 +190,7 @@ object YouTubeAudioEngine {
      */
     fun open(id: String, startSec: Double, timeoutMs: Long = 30_000): StreamInfo {
         check(this::appContext.isInitialized) { "YouTubeAudioEngine.init not called" }
+        streamEnds.remove(id)
         val latchRef = AtomicReference<CountDownLatch>()
         val setup = CountDownLatch(1)
         main.post {
@@ -229,12 +231,25 @@ object YouTubeAudioEngine {
         return info ?: throw IOException("YouTube: brak danych o nagraniu")
     }
 
+    /** Where (ms of the player's time) the stream of a video ended; forgotten when it is opened again. */
+    private val streamEnds = ConcurrentHashMap<String, Long>()
+
+    fun streamEndMs(id: String): Long? = streamEnds[id]
+
+    /** The data source has read [id] to its end, [streamMs] into the stream. */
+    fun noteStreamEnd(id: String, streamMs: Long) {
+        // the stream also stops when another video takes the page over: that is no end
+        if (videoId == id) streamEnds[id] = streamMs
+    }
+
     /** Next PCM bytes; blocks while YouTube buffers. -1 when the video has ended. */
     fun read(id: String, dst: ByteArray, off: Int, len: Int): Int {
         while (true) {
             // Another video took over the page (the user moved on): this stream is over.
             if (videoId != id) return -1
             val n = pipe.read(dst, off, len, 1_000)
+            // a page that broke in the middle also closes the pipe: ExoPlayer has to open it again
+            if (n < 0) error?.let { throw IOException("YouTube: $it") }
             if (n != 0) {
                 if (backpressurePaused && pipe.available() < LOW_WATER) main.post { resumeIfBackpressured() }
                 return n
@@ -510,7 +525,8 @@ object YouTubeAudioEngine {
         lastStateT = t
         // after the silence above, so the note matches the audio written for this moment
         if (seekTargetSec < 0) clock.mark(t, ad)
-        if (ended) pipe.end()
+        // right after a seek the page may still report the end it was at before
+        if (ended && seekTargetSec < 0) pipe.end()
     }
 
     private fun onPcm(bytes: ByteArray) {

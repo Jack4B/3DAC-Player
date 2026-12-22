@@ -107,6 +107,11 @@ internal class EpisodePlayback(private val host: Host) {
         PlaybackEngineBridge.postUserMessage("Pominięto końcówkę odcinka")
         finishedPodcastDownloads += track.uriString
         host.app.applicationScope.launch { host.app.preferencesRepository.finishPodcastEpisode(track.uriString) }
+        endEpisode()
+    }
+
+    /** The episode is over: on to the next one, or stop when nothing follows or the sleep timer waited for it. */
+    private fun endEpisode() {
         if (host.sleepAtEnd || sleepChapterUri != null || !host.player.hasNextMediaItem()) {
             sleepNow()
         } else {
@@ -114,6 +119,23 @@ internal class EpisodePlayback(private val host: Host) {
             applyPodcastSpeedIfNeeded()
             skipPodcastIntroIfNeeded()
         }
+    }
+
+    /** The YouTube episode has been heard to its end, although the stream declares more (room for adverts). */
+    private fun youTubeEpisodeOver(track: OfflineTrack): Boolean {
+        val endMs = YouTubeChannels.videoIdOf(track.uriString)?.let { YouTubeAudioEngine.streamEndMs(it) } ?: return false
+        currentMediaPositionMs(track) // settles a seek the page has caught up with
+        return pendingSeek == null && host.player.currentPosition >= endMs - STREAM_END_MARGIN_MS
+    }
+
+    fun goOnAfterYouTubeEpisode() {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex) ?: return
+        if (!isYouTubeTrack(track) || !host.player.playWhenReady || !youTubeEpisodeOver(track)) return
+        AppLog.i("YouTubeAudio", "${track.uriString}: koniec odcinka, " + if (host.player.hasNextMediaItem()) "gra następny" else "nic dalej na liście")
+        if (host.progress[track.uriString] != PodcastCodec.FINISHED) {
+            host.app.applicationScope.launch { host.app.preferencesRepository.finishPodcastEpisode(track.uriString) }
+        }
+        endEpisode()
     }
 
     /** Per-podcast speed and silence skipping for the episode now playing (music keeps 1.0x). */
@@ -388,6 +410,12 @@ internal class EpisodePlayback(private val host: Host) {
             pausedAtMs = now
             return
         }
+        if (isYouTubeTrack(track) && youTubeEpisodeOver(track)) {
+            // play pressed after the end of the last episode: from its beginning
+            pausedUri = null
+            seekToMediaMs(track, 0L)
+            return
+        }
         val back = if (pausedUri == track.uriString) PodcastResume.rewindAfterPauseMs(now - pausedAtMs, isYouTubeTrack(track)) else 0L
         pausedUri = null
         if (back <= 0L) return
@@ -446,5 +474,6 @@ internal class EpisodePlayback(private val host: Host) {
 
     private companion object {
         const val SOFT_SEEK_STEP_MS = 15L
+        const val STREAM_END_MARGIN_MS = 100L
     }
 }

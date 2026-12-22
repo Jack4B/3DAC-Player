@@ -25,7 +25,7 @@ import pl.radiodrive.app.ui.theme.AppShapes
 /** What can be found by typing in the settings. Titles are the same as on the screens. */
 internal object SettingsSearch {
     /** [words] are other names people use for it, the technical one included. */
-    data class Entry(val section: SettingsSection, val title: String, val words: String)
+    data class Entry(val section: SettingsSection, val title: String, val words: String, val advanced: Boolean = false)
 
     val entries = listOf(
         Entry(SettingsSection.APPEARANCE, "Motyw i paleta barw", "ciemny jasny kolor akcent wygląd dark"),
@@ -39,24 +39,25 @@ internal object SettingsSearch {
         Entry(SettingsSection.APPEARANCE, "Zawartość ekranu Start", "sekcje kolejność ukryj kontynuuj miks dojazd strona główna"),
         Entry(SettingsSection.APPEARANCE, "Domyślne ekrany i siatka", "startowa zakładka kolumny kafelki"),
         Entry(SettingsSection.AUDIO, "Korektor i brzmienie", "eq equalizer bas preset dsp studio"),
-        Entry(SettingsSection.AUDIO, "Dźwięk bez żadnych zmian", "bit-perfect pure direct flac hi-res dac usb"),
-        Entry(SettingsSection.AUDIO, "Osobne ustawienia dla każdego urządzenia", "profil bluetooth słuchawki głośnik dac auto-profile"),
+        Entry(SettingsSection.AUDIO, "Dźwięk bez żadnych zmian", "bit-perfect pure direct flac hi-res dac usb", advanced = true),
+        Entry(SettingsSection.AUDIO, "Osobne ustawienia dla każdego urządzenia", "profil bluetooth słuchawki głośnik dac auto-profile dsp", advanced = true),
         Entry(SettingsSection.AUDIO, "Pełny dźwięk przy cichym słuchaniu", "iso-226 kontur loudness fletcher bas noc"),
-        Entry(SettingsSection.AUDIO, "Korektor dobierany do źródła", "auto-eq radio audiobook muzyka"),
+        Entry(SettingsSection.AUDIO, "Korektor dobierany do źródła", "auto-eq radio audiobook muzyka", advanced = true),
         Entry(SettingsSection.AUDIO, "Wyrównanie głośności w aucie", "kompresor dynamika samochód cicho głośno"),
-        Entry(SettingsSection.AUDIO, "Ochrona przed przesterem", "limiter true-peak clipping trzaski zniekształcenia"),
+        Entry(SettingsSection.AUDIO, "Ochrona przed przesterem", "limiter true-peak clipping trzaski zniekształcenia", advanced = true),
         Entry(SettingsSection.AUDIO, "Odtwarzanie i pamięć sesji", "powtarzanie crossfade fade wyciszanie gapless przerwa między utworami"),
         Entry(SettingsSection.AUDIO, "Pamiętaj, co grało ostatnio", "wznów sesja start"),
         Entry(SettingsSection.AUDIO, "Graj od razu po uruchomieniu", "autoodtwarzanie autoplay start"),
         Entry(SettingsSection.AUDIO, "Odtwarzanie losowe", "shuffle mieszaj"),
         Entry(SettingsSection.AUDIO, "Prawdziwe przenikanie", "crossfade mix płynne przejście"),
-        Entry(SettingsSection.RADIO, "Budzik", "alarm drzemka pobudka zegar budzenie"),
+        Entry(SettingsSection.ALARM, "Budzik", "alarm drzemka pobudka zegar budzenie"),
         Entry(SettingsSection.RADIO, "Nagrywanie według harmonogramu", "nagraj audycja zapis"),
-        Entry(SettingsSection.RADIO, "Cofanie radia (timeshift)", "przewiń na żywo pauza bufor"),
+        Entry(SettingsSection.RADIO, "Cofanie i pauza radia", "timeshift przewiń na żywo bufor wstrzymaj"),
         Entry(SettingsSection.RADIO, "Pomijanie reklam", "ad-guard reklama sekundy cisza akcja"),
         Entry(SettingsSection.RADIO, "Wycinaj reklamy startowe i bloki reklam", "pre-roll icy ad-guard"),
-        Entry(SettingsSection.RADIO, "Rozpoznawaj reklamy po dźwięku", "analiza akustyczna pcm"),
-        Entry(SettingsSection.RADIO, "Zaawansowane filtry i Radio 357", "patron słowa kluczowe link"),
+        Entry(SettingsSection.RADIO, "Rozpoznawaj reklamy po dźwięku", "analiza akustyczna pcm", advanced = true),
+        Entry(SettingsSection.RADIO, "Rozpoznawanie reklam", "słowa kluczowe czas powrotu filtry", advanced = true),
+        Entry(SettingsSection.RADIO, "Link Patrona Radia 357", "patron strumień adres", advanced = true),
         Entry(SettingsSection.SALON, "Tryb Salon (praca przy suszarce)", "groomer szum suszarka hałas"),
         Entry(SettingsSection.SALON, "Kalibracja słuchawek", "mikrofon pomiar"),
         Entry(SettingsSection.SALON, "Wyraźna mowa (audiobooki i podcasty)", "lektor głos"),
@@ -67,17 +68,18 @@ internal object SettingsSearch {
         Entry(SettingsSection.LIBRARY, "Zawartość biblioteki", "skanuj odśwież utwory statystyki"),
         Entry(SettingsSection.LIBRARY, "Podpięte foldery biblioteki", "katalog dodaj muzyka folder"),
         Entry(SettingsSection.LIBRARY, "Pobieraj brakujące okładki z internetu", "cover artwork"),
-        Entry(SettingsSection.LIBRARY, "Okładki, audiobooki i pamięć podręczna", "cache wyczyść cofnij rewind ukryte"),
-        Entry(SettingsSection.LIBRARY, "Kopia zapasowa (plik JSON)", "backup eksport import przywróć nowy telefon"),
+        Entry(SettingsSection.LIBRARY, "Okładki i audiobooki", "cofnij rewind ukryte"),
+        Entry(SettingsSection.LIBRARY, "Pamięć podręczna", "cache wyczyść okładki teksty miejsce", advanced = true),
+        Entry(SettingsSection.LIBRARY, "Kopia zapasowa", "backup eksport import przywróć nowy telefon json"),
         Entry(SettingsSection.LIBRARY, "Synchronizacja postępów", "drugi telefon drive sync tablet"),
-        Entry(SettingsSection.LIBRARY, "ListenBrainz (scrobbling)", "last.fm odsłuchy"),
+        Entry(SettingsSection.LIBRARY, "ListenBrainz", "last.fm odsłuchy scrobbling", advanced = true),
         Entry(SettingsSection.LIBRARY, "Statystyki słuchania", "wykres czas ranking podsumowanie roku karty wrapped"),
-        Entry(SettingsSection.CAR_BATTERY, "Auto-start po połączeniu Bluetooth", "samochód radio auto"),
+        Entry(SettingsSection.CAR_BATTERY, "Graj po połączeniu z autem", "bluetooth samochód autostart auto-start"),
         Entry(SettingsSection.CAR_BATTERY, "Nie wygaszaj ekranu w Trybie Auta", "ekran jazda"),
-        Entry(SettingsSection.CAR_BATTERY, "Auto-Postój: zakładka przy rozłączeniu Bluetooth", "parking audiobook"),
-        Entry(SettingsSection.CAR_BATTERY, "Potrząśnij, aby przedłużyć minutnik snu", "sen wyłącznik czasowy shake"),
+        Entry(SettingsSection.CAR_BATTERY, "Zakładka po zgaszeniu silnika", "auto-postój parking bluetooth audiobook"),
+        Entry(SettingsSection.ALARM, "Potrząśnij, aby przedłużyć minutnik snu", "sen wyłącznik czasowy shake sleep timer"),
         Entry(SettingsSection.CAR_BATTERY, "Dopasowanie do szumu jazdy", "gps road-noise prędkość opony akustyka"),
-        Entry(SettingsSection.CAR_BATTERY, "Shizuku (dla zaawansowanych)", "oem ekspert adb"),
+        Entry(SettingsSection.CAR_BATTERY, "Shizuku", "oem ekspert adb kodek ldac", advanced = true),
         Entry(SettingsSection.CAR_BATTERY, "Praca w tle", "bateria ubijanie oszczędzanie zatrzymuje się przerywa"),
         Entry(SettingsSection.UPDATES, "Aktualizacje", "wersja github nowa pobierz"),
         Entry(SettingsSection.UPDATES, "Zgłoś problem", "błąd dziennik log pomoc diagnostyka"),
@@ -89,6 +91,9 @@ internal object SettingsSearch {
         Entry(SettingsSection.PODCASTS, "Powiadamiaj o nowych odcinkach", "powiadomienia"),
         Entry(SettingsSection.PODCASTS, "Pobieraj nowe odcinki przez Wi‑Fi", "pobieranie automatyczne offline limit miejsca pobrane")
     )
+
+    /** Whether [title] sits in the closed "Zaawansowane" part of its page. */
+    fun isAdvanced(title: String?): Boolean = title != null && entries.any { it.advanced && it.title == title }
 
     internal fun normalize(text: String): String =
         Normalizer.normalize(text.lowercase().replace('ł', 'l'), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")

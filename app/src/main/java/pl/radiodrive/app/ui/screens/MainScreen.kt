@@ -82,8 +82,10 @@ import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.RecentPlays
 import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.AudiobookFilter
 import pl.radiodrive.app.model.AudiobookSortOrder
 import pl.radiodrive.app.model.MainTab
+import pl.radiodrive.app.model.OfflineCategory
 import pl.radiodrive.app.model.OfflineFolder
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.OfflineSortOrder
@@ -117,7 +119,10 @@ fun MainScreen(
     onQuickBookmark: () -> Unit,
     onOpenCurrentPodcast: (() -> Unit)? = null,
     onClearRadioHistory: () -> Unit,
-    onOpenGlobalSearch: () -> Unit = {},
+    onOpenGlobalSearch: (MainTab) -> Unit = {},
+    /** What the search asked to show in "Muzyka" or "Książki". */
+    libraryFilter: LibraryFilter? = null,
+    onLibraryFilterShown: () -> Unit = {},
     podcastCount: Int = 0,
     onSaveHistoryEntryToRadar: (RadioHistoryEntry) -> Unit,
     onRemoveSavedRadioTrack: (String) -> Unit,
@@ -222,10 +227,6 @@ fun MainScreen(
     var selectedCommuteMin by selectedCommuteMinState
     val expandedFolderUriState = remember { mutableStateOf<String?>(null) }
     var expandedFolderUri by expandedFolderUriState
-    val showSortMenuState = remember { mutableStateOf(false) }
-    var showSortMenu by showSortMenuState
-    val showBookSortMenuState = remember { mutableStateOf(false) }
-    var showBookSortMenu by showBookSortMenuState
     val showAddStationSheetState = remember { mutableStateOf(false) }
     var showAddStationSheet by showAddStationSheetState
     val showRadioHistorySheetState = remember { mutableStateOf(false) }
@@ -290,6 +291,21 @@ fun MainScreen(
     LaunchedEffect(state.settings.defaultAudiobookFilter) {
         bookFilter = state.settings.defaultAudiobookFilter
     }
+    // "Pokaż wszystkie" in the search: the tab opens on the matches only
+    LaunchedEffect(libraryFilter) {
+        val wanted = libraryFilter ?: return@LaunchedEffect
+        if (wanted.tab == MainTab.AUDIOBOOKS) {
+            bookSearchQuery = wanted.query
+            bookFilter = AudiobookFilter.ALL
+        } else {
+            searchQuery = wanted.query
+            offlineCategory = OfflineCategory.TRACKS
+        }
+        userManuallySwitchedTab = true
+        selectedTab = wanted.tab
+        tabListStates.getValue(wanted.tab).scrollToItem(0)
+        onLibraryFilterShown()
+    }
     val haptics = LocalHapticFeedback.current
     val openTab: (MainTab) -> Unit = { tab ->
         userManuallySwitchedTab = true
@@ -346,6 +362,10 @@ fun MainScreen(
     val albumGroups = remember(filteredTracks, sortOrder) {
         OfflineLibraryOrganizer.groupByAlbums(filteredTracks, sortOrder)
     }
+    // Start and the trip are about the whole library, not what is being looked for in "Muzyka"
+    val libraryAlbums = remember(albumGroups, allOfflineTracks, searchQuery.isBlank()) {
+        if (searchQuery.isBlank()) albumGroups else OfflineLibraryOrganizer.groupByAlbums(allOfflineTracks, sortOrder)
+    }
     val favoriteTracks = remember(filteredTracks, state.settings.favoriteTrackUris, sortOrder) {
         val favSet = state.settings.favoriteTrackUris
         OfflineLibraryOrganizer.sortTracks(filteredTracks.filter { it.uriString in favSet }, sortOrder)
@@ -372,9 +392,9 @@ fun MainScreen(
             SmartLibraryEngine.findOfflineMatchForRadioTrack(state.liveSubtitle, allOfflineTracks)
         } else null
     }
-    val commutePlan = remember(selectedCommuteMin, state.audiobooks, albumGroups) {
+    val commutePlan = remember(selectedCommuteMin, state.audiobooks, libraryAlbums) {
         selectedCommuteMin?.let { mins ->
-            SmartLibraryEngine.matchForDriveMinutes(mins, state.audiobooks, albumGroups)
+            SmartLibraryEngine.matchForDriveMinutes(mins, state.audiobooks, libraryAlbums)
         }
     }
     // Podcasts for the trip: "Do posłuchania" first, then started ones, then new ones.
@@ -452,7 +472,7 @@ fun MainScreen(
     val topSubtitle = when (selectedTab) {
         MainTab.HOME -> "3DAC Player · 3-w-1"
         MainTab.RADIO -> "${plural(state.stations.size, "stacja", "stacje", "stacji")}"
-        MainTab.MUSIC -> "${plural(allOfflineTracks.size, "utwór", "utwory", "utworów")} · ${plural(albumGroups.size, "płyta", "płyty", "płyt")}"
+        MainTab.MUSIC -> "${plural(allOfflineTracks.size, "utwór", "utwory", "utworów")} · ${plural(libraryAlbums.size, "płyta", "płyty", "płyt")}"
         MainTab.AUDIOBOOKS -> "${plural(state.audiobooks.size, "audiobook", "audiobooki", "audiobooków")}"
         MainTab.PODCASTS -> podcastTab?.let { pt ->
             val newTotal = pt.newTotal
@@ -502,7 +522,7 @@ fun MainScreen(
             podcastCommutePlan = podcastCommutePlan,
             orderedStations = orderedStations,
             onPlayStation = onPlayStation,
-            albumGroups = albumGroups,
+            albumGroups = libraryAlbums,
             onOpenAlbumDetail = onOpenAlbumDetail,
             onPlayQueue = onPlayQueue,
             onAddFolderClick = onAddFolderClick,
@@ -615,7 +635,7 @@ fun MainScreen(
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        IconButton(onClick = onOpenGlobalSearch) {
+                                        IconButton(onClick = { onOpenGlobalSearch(selectedTab) }) {
                                             Icon(Icons.Rounded.Search, contentDescription = "Szukaj wszędzie")
                                         }
                                     }
@@ -721,7 +741,6 @@ fun MainScreen(
                         sortOrderState = sortOrderState,
                         searchQueryState = searchQueryState,
                         expandedFolderUriState = expandedFolderUriState,
-                        showSortMenuState = showSortMenuState,
                         pendingRemoveFolderState = pendingRemoveFolderState,
                         openPlaylistIdState = openPlaylistIdState,
                         showCreatePlaylistState = showCreatePlaylistState
@@ -752,8 +771,7 @@ fun MainScreen(
                         gridCols = gridCols,
                         compactTiles = compactTiles,
                         bookSearchQueryState = bookSearchQueryState,
-                        bookFilterState = bookFilterState,
-                        showBookSortMenuState = showBookSortMenuState
+                        bookFilterState = bookFilterState
                     )
                 }
             }
@@ -783,7 +801,7 @@ fun MainScreen(
                     hazeState = hazeState,
                     onEnterCarMode = onEnterCarMode,
                     onOpenSettings = onOpenSettings,
-                    onOpenSearch = onOpenGlobalSearch,
+                    onOpenSearch = { onOpenGlobalSearch(selectedTab) },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .onSizeChanged { topBarHeightPx = it.height }
@@ -909,7 +927,7 @@ fun MainScreen(
         AlertDialog(
             onDismissRequest = { pendingRemoveFolder = null },
             title = { Text("Usunąć folder z biblioteki?") },
-            text = { Text("Folder „$label” zostanie odpięty z aplikacji i usunięty z cache. Pliki audio w pamięci telefonu pozostaną nietknięte.") },
+            text = { Text("Folder „$label” zostanie odpięty z aplikacji. Pliki w telefonie zostaną nietknięte.") },
             confirmButton = {
                 Button(onClick = {
                     if (isAudiobook) onRemoveAudiobookFolder(uri) else onRemoveFolder(uri)

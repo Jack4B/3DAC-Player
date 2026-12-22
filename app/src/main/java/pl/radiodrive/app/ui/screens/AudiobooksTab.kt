@@ -1,32 +1,21 @@
 package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.MutableState
@@ -34,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,7 +34,6 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.ui.BookSplitState
 import pl.radiodrive.app.ui.components.MediaCoverTileCard
-import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.TimeFormatters
 
 /** The "Książki" tab. */
@@ -69,21 +56,20 @@ internal fun LazyListScope.audiobooksTabItems(
     gridCols: Int,
     compactTiles: Boolean,
     bookSearchQueryState: MutableState<String>,
-    bookFilterState: MutableState<AudiobookFilter>,
-    showBookSortMenuState: MutableState<Boolean>
+    bookFilterState: MutableState<AudiobookFilter>
 ) {
     var bookSearchQuery by bookSearchQueryState
     var bookFilter by bookFilterState
-    var showBookSortMenu by showBookSortMenuState
     if (bookSplit != null) {
         item(key = "book_split") { BookSplitCard(bookSplit, onCancelBookSplit) }
     }
-    if (featuredAudiobook != null && bookSearchQuery.isBlank() && bookFilter == AudiobookFilter.ALL) {
+    // the book in the player is right below, in the mini player
+    val featuredPlays = state.activeSource == PlaybackSource.AUDIOBOOK && state.currentAudiobook?.id == featuredAudiobook?.id
+    if (featuredAudiobook != null && !featuredPlays && bookSearchQuery.isBlank() && bookFilter == AudiobookFilter.ALL) {
         item(key = "book_featured_resume") {
             FeaturedAudiobookResumeCard(
                 book = featuredAudiobook,
-                isCurrentlyPlaying = state.activeSource == PlaybackSource.AUDIOBOOK &&
-                    state.currentAudiobook?.id == featuredAudiobook.id && state.isPlaying,
+                isCurrentlyPlaying = false,
                 onCardClick = { onOpenAudiobookDetail(featuredAudiobook) },
                 onPlayClick = { onPlayAudiobookQuick(featuredAudiobook) },
                 note = featuredBookNote
@@ -91,100 +77,37 @@ internal fun LazyListScope.audiobooksTabItems(
         }
     }
 
-    item(key = "audiobooks_toolbar") {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (state.audiobookSync.isSyncing) "Skanuję książki..." else "Twoja półka (${state.audiobooks.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (state.audiobookSync.isSyncing) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        }
-                    }
-                    Text(
-                        text = if (state.audiobookSync.lastMessage.isNotBlank()) state.audiobookSync.lastMessage
-                        else "Sortowanie: ${bookSortOrder.labelPl}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onRefreshAudiobooksLibrary) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Odśwież przyrostowo")
-                    }
-                    Box {
-                        IconButton(onClick = { showBookSortMenu = true }) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "Sortuj książki",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showBookSortMenu,
-                            onDismissRequest = { showBookSortMenu = false }
-                        ) {
-                            AudiobookSortOrder.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (option == bookSortOrder) "✓ ${option.labelPl}" else option.labelPl,
-                                            fontWeight = if (option == bookSortOrder) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        onBookSortOrderChange(option)
-                                        showBookSortMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    FilledTonalButton(
-                        onClick = onAddAudiobookFolderClick,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        shape = AppShapes.medium
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Folder", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-
-            if (state.audiobooks.isNotEmpty()) {
-                SonoraPillSearchBar(
-                    query = bookSearchQuery,
-                    onQueryChange = { bookSearchQuery = it },
-                    placeholder = "Szukaj tytułu lub autora..."
+    if (state.audiobooks.isNotEmpty() || state.audiobookFolderUris.isNotEmpty() || state.audiobookSync.isSyncing) item(key = "audiobooks_toolbar") {
+        LibraryToolbar(
+            sortOptions = AudiobookSortOrder.entries,
+            sortOrder = bookSortOrder,
+            sortLabel = { it.labelPl },
+            onSort = onBookSortOrderChange,
+            query = bookSearchQuery,
+            onClearQuery = { bookSearchQuery = "" },
+            syncing = if (state.audiobookSync.isSyncing) state.audiobookSync.lastMessage.ifBlank { "Szukam nowych książek…" } else null,
+            menu = { close ->
+                LibraryMenuNote(state.audiobookSync.lastMessage)
+                DropdownMenuItem(
+                    text = { Text("Dodaj folder z książkami") },
+                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
+                    onClick = { close(); onAddAudiobookFolderClick() }
                 )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(AudiobookFilter.entries) { f ->
-                        val cnt = when (f) {
-                            AudiobookFilter.ALL -> state.audiobooks.size
-                            AudiobookFilter.CURRENT -> state.audiobooks.count { it.isStarted }
-                            AudiobookFilter.NOT_STARTED -> state.audiobooks.count { !it.isStarted && !it.isCompleted }
-                            AudiobookFilter.COMPLETED -> state.audiobooks.count { it.isCompleted }
-                        }
-                        FilterChip(
-                            selected = bookFilter == f,
-                            onClick = { bookFilter = f },
-                            label = { Text("${f.labelPl} ($cnt)") }
-                        )
-                    }
+                DropdownMenuItem(
+                    text = { Text("Szukaj nowych plików") },
+                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                    onClick = { close(); onRefreshAudiobooksLibrary() }
+                )
+            }
+        ) {
+            items(AudiobookFilter.entries, key = { it.name }) { f ->
+                val cnt = when (f) {
+                    AudiobookFilter.ALL -> state.audiobooks.size
+                    AudiobookFilter.CURRENT -> state.audiobooks.count { it.isStarted }
+                    AudiobookFilter.NOT_STARTED -> state.audiobooks.count { !it.isStarted && !it.isCompleted }
+                    AudiobookFilter.COMPLETED -> state.audiobooks.count { it.isCompleted }
                 }
+                FilterChip(selected = bookFilter == f, onClick = { bookFilter = f }, label = { Text("${f.labelPl} ($cnt)") })
             }
         }
     }

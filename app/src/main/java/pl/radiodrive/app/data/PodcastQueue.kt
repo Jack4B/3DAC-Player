@@ -40,6 +40,10 @@ object PodcastQueue {
     fun withoutFinished(queue: List<QueuedEpisode>, progress: Map<String, Long>): List<QueuedEpisode> =
         queue.filterNot { progress[it.audioUrl] == PodcastCodec.FINISHED }
 
+    /** Without announced premieres too: one in the middle would stop everything after it. */
+    fun playable(queue: List<QueuedEpisode>, progress: Map<String, Long>, nowMs: Long): List<QueuedEpisode> =
+        withoutFinished(queue, progress).filterNot { it.episode.isUpcoming(nowMs) }
+
     fun encode(queue: List<QueuedEpisode>): JSONArray = JSONArray().apply {
         queue.forEach { q ->
             val e = q.episode

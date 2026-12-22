@@ -77,7 +77,7 @@ internal fun RadioHistorySheet(
     val context = LocalContext.current
     val sheetState = rememberExpandedSheetState()
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Historia, 1 = Radar (Zapisane)
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Historia, 1 = Zapisane
     var historyQuery by remember { mutableStateOf("") }
     var historyStation by remember { mutableStateOf<String?>(null) }
     val historyStations = remember(entries) { entries.map { it.stationName }.filter { it.isNotBlank() }.distinct() }
@@ -103,7 +103,7 @@ internal fun RadioHistorySheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Historia i Radar z radia", style = MaterialTheme.typography.titleLarge)
+                    Text("Historia radia", style = MaterialTheme.typography.titleLarge)
                     Text(
                         text = "Zapamiętuj utwory z trasy, sprawdzaj teksty i kopiuj tytuły.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -119,8 +119,8 @@ internal fun RadioHistorySheet(
                         onClick = {
                             val exported = SmartLibraryEngine.formatRadarPlaylistText(savedTracks)
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player Radar", exported))
-                            onCopied("Lista Radar (${plural(savedTracks.size, "utwór", "utwory", "utworów")})")
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", exported))
+                            onCopied("Zapisane utwory (${plural(savedTracks.size, "utwór", "utwory", "utworów")})")
                         },
                         shape = AppShapes.small,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -141,7 +141,7 @@ internal fun RadioHistorySheet(
                 FilterChip(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    label = { Text("Radar · Zapisane (${savedTracks.size})") }
+                    label = { Text("Zapisane (${savedTracks.size})") }
                 )
             }
 
@@ -153,7 +153,7 @@ internal fun RadioHistorySheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Historia jest pusta. Gdy stacja prześle tytuł utworu (ICY), pojawi się tutaj automatycznie.",
+                            text = "Historia jest pusta. Gdy stacja prześle tytuł utworu, pojawi się tutaj.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(18.dp)
@@ -235,7 +235,7 @@ internal fun RadioHistorySheet(
                                                 Text(entry.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                             }
                                             IconButton(onClick = { onSaveEntryToRadar(entry) }, modifier = Modifier.size(48.dp)) {
-                                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Zapisz do Radaru", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Zapisz utwór", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                             }
                                             IconButton(onClick = { onOpenLyrics(entry.trackTitle) }, modifier = Modifier.size(48.dp)) {
                                                 Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -261,7 +261,7 @@ internal fun RadioHistorySheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Radar jest pusty. W Trybie Auta kliknij „ZAPISZ” lub kliknij ikonę zakładki w Historii, aby zapamiętać utwór z radia na stałe.",
+                            text = "Nie ma tu jeszcze utworów. Zapiszesz je zakładką na liście „Ostatnio” albo przyciskiem „ZAPISZ” w Trybie Auta.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(18.dp)

@@ -13,7 +13,7 @@ object DefaultStations {
             // Direct RedCDN stream with preroll=0 (zero pre-roll ad!) + Revma backup
             streamUrl = "https://n-11-21.dcs.redcdn.pl/sc/o2/radio357/live/radio357_pr.livx?preroll=0",
             backupStreamUrl = "https://stream.rcs.revma.com/ye5kghkgcm0uv",
-            subtitle = "Domyślna · Bez pre-roll · AAC",
+            subtitle = "Muzyka i rozmowy",
             isAdFree = true,
             isTalkHeavy = true,
             faviconUrl = "https://radio357.pl/wp-content/uploads/2022/04/c5399c0d-1b8e-43d5-b23b-e5cef1857856.png",
@@ -25,7 +25,7 @@ object DefaultStations {
             name = "Radio Nowy Świat",
             streamUrl = "https://stream.rcs.revma.com/ypqt40u0x1zuv",
             backupStreamUrl = "https://stream.nowyswiat.online/mp3",
-            subtitle = "Bez reklam · MP3",
+            subtitle = "Muzyka i kultura",
             isAdFree = true,
             isTalkHeavy = true,
             faviconUrl = "https://dabplus.live/logo/ea4141ebdcca43ef81e6f8e7351b4309.png",
@@ -38,7 +38,7 @@ object DefaultStations {
             // Interia stream emits exact START_AD_BREAK / STOP_AD_BREAK ICY markers!
             streamUrl = "http://rmfstream1.interia.pl:8000/rmf_classic",
             backupStreamUrl = "https://rs9-krk2.rmfstream.pl/RMFCLASSIC48",
-            subtitle = "Muzyka filmowa · Sygnał START/STOP reklam",
+            subtitle = "Klasyka i film",
             isAdFree = false,
             isTalkHeavy = false,
             faviconUrl = "https://www.rmfclassic.pl/dist-v2021/images/logo-ua.png?a",
@@ -50,7 +50,7 @@ object DefaultStations {
             name = "Antyradio",
             streamUrl = "https://n-4-4.dcs.redcdn.pl/sc/o2/Eurozet/live/antyradio.livx?preroll=0",
             backupStreamUrl = "https://an.cdn.eurozet.pl/ant-waw.mp3",
-            subtitle = "Rock · Bez pre-roll + Filtr akustyczny",
+            subtitle = "Rock",
             isAdFree = false,
             isTalkHeavy = false,
             faviconUrl = "https://gfx.antyradio.pl/design/antyradio/src/images/favicon/favicon_180x180.png",
@@ -61,7 +61,7 @@ object DefaultStations {
             code = "PR3",
             name = "Polskie Radio Trójka",
             streamUrl = "https://stream13.polskieradio.pl/pr3/pr3.sdp/playlist.m3u8",
-            subtitle = "Program 3 · HLS · Filtr reklam",
+            subtitle = "Program 3",
             isAdFree = false,
             isTalkHeavy = true,
             faviconUrl = "https://static2.mytuner.mobi/media/tvos_radios/260/polskie-radio-program-iii-pr3-trojka.00c2edf5.png",
@@ -72,7 +72,7 @@ object DefaultStations {
             code = "PR2",
             name = "Polskie Radio Dwójka",
             streamUrl = "https://stream12.polskieradio.pl/pr2/pr2.sdp/playlist.m3u8",
-            subtitle = "Kultura i jazz · HLS",
+            subtitle = "Kultura i jazz",
             isAdFree = false,
             isTalkHeavy = true,
             faviconUrl = "https://static.prsa.pl/images/f6a64c44-8b84-4e3f-8b50-8f03df25884a.jpg",
@@ -83,7 +83,7 @@ object DefaultStations {
             code = "TOK",
             name = "TOK FM",
             streamUrl = "https://radiostream.pl/tuba10-1.mp3",
-            subtitle = "Informacje i publicystyka · Filtr reklam",
+            subtitle = "Informacje",
             isAdFree = false,
             isTalkHeavy = true,
             faviconUrl = "https://static.tokfm.pl/prodstatic360/img/logo_tokfm_fb.png",
@@ -94,7 +94,7 @@ object DefaultStations {
             code = "ZET",
             name = "Radio ZET",
             streamUrl = "https://zt.cdn.eurozet.pl/zet-net.mp3",
-            subtitle = "Przeboje · Filtr ICY + akustyczny",
+            subtitle = "Przeboje",
             isAdFree = false,
             isTalkHeavy = false,
             faviconUrl = "https://gfx-player.radiozet.pl/design/player_radiozet/images/favicon/apple-touch-icon.png",
@@ -113,7 +113,7 @@ object DefaultStations {
                 if (station.id == RADIO_357_ID && patron357Url.isNotBlank()) {
                     station.copy(
                         streamUrl = patron357Url.trim(),
-                        subtitle = "Domyślna · Strumień Patrona 357"
+                        subtitle = "Strumień Patrona"
                     )
                 } else {
                     station

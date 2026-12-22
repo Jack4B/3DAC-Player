@@ -250,7 +250,7 @@ fun CarModeScreen(
                                 )
                                 Text(
                                     text = when {
-                                        state.adGuard.isStrippingPreRoll -> "PRE-ROLL"
+                                        state.adGuard.isStrippingPreRoll -> "REKLAMA"
                                         state.adGuard.isSkippingAd -> "REKLAMA · ${formatSeconds(state.adGuard.secondsRemaining)}"
                                         isBook -> "AUTO · KSIĄŻKA"
                                         isRadio -> "AUTO · RADIO"
@@ -386,11 +386,11 @@ fun CarModeScreen(
                                     } ?: 0L
                                     "ROZDZ. ${state.currentChapterIndex + 1} · ${TimeFormatters.formatTimestamp(livePositionMs)} · -${TimeFormatters.formatRemainingHms(rem, state.playbackSpeed)}"
                                 }
-                                PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { state.currentFolder?.displayName ?: "OFFLINE" }.uppercase()
+                                PlaybackSource.OFFLINE -> state.currentQueueTitle.ifBlank { state.currentFolder?.displayName ?: "MUZYKA" }.uppercase()
                             }
                             val subtitleText = when {
-                                state.adGuard.isStrippingPreRoll -> "Blokuję reklamę pre-roll z serwera..."
-                                state.isBuffering -> "Łączenie ze strumieniem..."
+                                state.adGuard.isStrippingPreRoll -> "Pomijam reklamę na początku…"
+                                state.isBuffering -> "Łączę…"
                                 else -> state.liveSubtitle
                             }
 
@@ -642,7 +642,7 @@ fun CarModeScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = when {
-                                            state.adGuard.isStrippingPreRoll -> "PRE-ROLL..."
+                                            state.adGuard.isStrippingPreRoll -> "POMIJAM…"
                                             state.adGuard.isSkippingAd -> "WRÓĆ (${formatSeconds(state.adGuard.secondsRemaining)})"
                                             else -> "POMIŃ REKLAMĘ"
                                         },

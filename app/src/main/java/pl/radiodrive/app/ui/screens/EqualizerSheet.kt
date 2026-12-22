@@ -157,7 +157,7 @@ fun EqualizerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Silnik Audio 64-bit DSP",
+                        text = "Korektor",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -165,10 +165,10 @@ fun EqualizerSheet(
                     )
                     Text(
                         text = when {
-                            pureDirect -> "Bit-Perfect Pure Direct · 0 modyfikacji PCM"
-                            settings.eqEnabled -> "64-bit Float · ${settings.eqPreset.labelPl}" +
-                                if (autoHeadroomDb < -0.05) String.format(Locale.US, " · Pre-Amp %.1f dB", autoHeadroomDb) else ""
-                            else -> "64-bit Float · Korektor wyłączony (Flat)"
+                            pureDirect -> "Wyłączony: dźwięk bez żadnych zmian"
+                            settings.eqEnabled -> settings.eqPreset.labelPl +
+                                if (autoHeadroomDb < -0.05) String.format(Locale.US, " · ściszone o %.1f dB", -autoHeadroomDb) else ""
+                            else -> "Wyłączony"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (pureDirect) StatusColors.good
@@ -180,77 +180,12 @@ fun EqualizerSheet(
                 }
                 Switch(
                     checked = !pureDirect && settings.eqEnabled,
-                    enabled = !pureDirect,
-                    onCheckedChange = onToggleEq
-                )
-            }
-
-            // 1. Live Audio Signal Path HUD
-            SignalPathCard(
-                audioFormat = audioFormat,
-                settings = settings,
-                autoHeadroomDb = autoHeadroomDb,
-                outputRoute = outputRoute,
-                activeDeviceProfileLabel = activeDeviceProfileLabel,
-                onRefresh = onRefreshOutputRoute
-            )
-
-            AutoEqCard(
-                activeDeviceKey = activeDeviceKey,
-                profiles = autoEqProfiles,
-                pureDirect = pureDirect,
-                onImport = onImportAutoEq,
-                onRemove = onRemoveAutoEq
-            )
-
-            // 1B. Live Studio Mastering HUD & Forensic Fake-FLAC Spectral Auditor (works even in Bit-Perfect!)
-            MasteringAuditHudCard(
-                telemetry = masteringTelemetry,
-                audioFormat = audioFormat
-            )
-
-            // 2. Bit-Perfect Pure Direct Master Switch
-            Surface(
-                shape = AppShapes.large,
-                color = if (pureDirect) StatusColors.good.copy(alpha = 0.14f)
-                else MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(
-                    1.dp,
-                    if (pureDirect) StatusColors.good.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.HighQuality,
-                        contentDescription = null,
-                        tint = if (pureDirect) StatusColors.good else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Bit-Perfect Pure Direct",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (pureDirect) StatusColors.good else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Omija 100% efektów — czysty strumień 32-bit Float / 24-bit FLAC prosto na DAC.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    onCheckedChange = { on ->
+                        // the equalizer cannot work with the sound left untouched: turning it on ends that
+                        if (pureDirect) onToggleBitPerfect(false)
+                        if (on != settings.eqEnabled) onToggleEq(on)
                     }
-                    Switch(checked = pureDirect, onCheckedChange = onToggleBitPerfect)
-                }
+                )
             }
 
             // DSP Controls (dimmed cleanly when Bit-Perfect Pure Direct is active)
@@ -272,14 +207,14 @@ fun EqualizerSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Krzywa EQ (10 pasm · 64-bit)",
+                                text = "10 pasm",
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             DspValuePill(
-                                text = if (!pureDirect && settings.eqEnabled) "±6 dB" else "Bypass",
+                                text = if (!pureDirect && settings.eqEnabled) "±6 dB" else "Wyłączony",
                                 highlighted = !pureDirect && settings.eqEnabled
                             )
                         }
@@ -296,7 +231,7 @@ fun EqualizerSheet(
 
                 // 4. Audiophile & Car Presets
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Presety brzmienia", style = MaterialTheme.typography.labelLarge)
+                    Text("Gotowe brzmienia", style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -383,7 +318,7 @@ fun EqualizerSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Scena 3D, Lampa i Mastering",
+                                text = "Dodatkowe efekty",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -395,8 +330,8 @@ fun EqualizerSheet(
 
                         // Analog Tube Warmth (Class-A 2nd Harmonic)
                         DspSliderControlBlock(
-                            title = "Ocieplenie lampowe (Klasa A)",
-                            subtitle = "Subtelna 2. harmoniczna z filtrem DC-Blocker — aksamitna głębia wokalu i basu.",
+                            title = "Ocieplenie lampowe",
+                            subtitle = "Dodaje brzmienie wzmacniacza lampowego: cieplejszy wokal i bas.",
                             valueLabel = if (settings.tubeWarmthPercent == 0) "Wył." else "${settings.tubeWarmthPercent}%",
                             highlighted = settings.tubeWarmthPercent > 0,
                             value = settings.tubeWarmthPercent.toFloat(),
@@ -409,8 +344,8 @@ fun EqualizerSheet(
 
                         // 3D Mid/Side Stereo Soundstage Width with 120 Hz Bass Mono-Lock
                         DspSliderControlBlock(
-                            title = "Szerokość sceny 3D (Mid/Side)",
-                            subtitle = "Poszerza przestrzeń powyżej 120 Hz, trzymając subbas punktowo w centrum (Bass Mono-Lock).",
+                            title = "Szerokość sceny",
+                            subtitle = "Poszerza przestrzeń między kanałami. Najniższy bas zostaje na środku.",
                             valueLabel = "${settings.stereoWidthPercent}%",
                             highlighted = settings.stereoWidthPercent != 100,
                             value = settings.stereoWidthPercent.toFloat(),
@@ -434,9 +369,9 @@ fun EqualizerSheet(
                                 modifier = Modifier.size(20.dp)
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("BS2B Crossfeed (Słuchawki)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Text("Naturalny dźwięk w słuchawkach", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 Text(
-                                    text = "Miesza pasmo poniżej 700 Hz L↔R jak w pokoju odsłuchowym — zero zmęczenia ucha.",
+                                    text = "Crossfeed: miesza trochę lewy i prawy kanał, jak przy głośnikach. Mniej męczy ucho.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -448,8 +383,8 @@ fun EqualizerSheet(
 
                         // ISO-226 Fletcher-Munson Psychoacoustic Contour
                         DspToggleRow(
-                            title = "Kontur ISO-226 (Cichy odsłuch)",
-                            subtitle = "Adaptacyjna krzywa Fletcher-Munson — przy niskiej głośności dodaje głęboki bas i powietrze, a głośno znika do 0 dB.",
+                            title = "Pełny dźwięk przy cichym słuchaniu",
+                            subtitle = "Gdy grasz cicho, lekko podbija bas i górę, które ucho wtedy gorzej słyszy.",
                             checked = settings.psychoacousticContourEnabled,
                             enabled = !pureDirect,
                             onCheckedChange = onTogglePsychoacousticContour
@@ -461,7 +396,7 @@ fun EqualizerSheet(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Wyrównanie głośności (ReplayGain / R128)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             Text(
-                                text = if (pureDirect) "Niedostępne w trybie Bit-Perfect (sygnał bez zmian)."
+                                text = if (pureDirect) "Niedostępne przy „Dźwięk bez żadnych zmian”."
                                 else "Czyta tagi ReplayGain i R128 z plików FLAC/MP3/M4A/Opus. „Album” zachowuje różnice głośności między utworami płyty. Ochrona przed przesterowaniem według wartości szczytowej.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -523,13 +458,13 @@ fun EqualizerSheet(
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Akustyka Jazdy GPS (Road-Noise DSP)",
+                                    text = "Dopasowanie do szumu jazdy",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (settings.roadNoiseDspEnabled) StatusColors.info else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Powyżej 35 km/h płynnie kompensuje w 64-bit szum opon (62 Hz) i wiatru (2.8 kHz), nie zmieniając presetu EQ.",
+                                    text = "Powyżej 35 km/h (prędkość z GPS) podbija to, co zagłuszają opony i wiatr. Twój korektor się nie zmienia.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -591,7 +526,7 @@ fun EqualizerSheet(
 
                             DspSliderControlBlock(
                                 title = "Symulator prędkości (podgląd na żywo)",
-                                subtitle = "Przetestuj krzywą kompensacji autostradowej nawet na postoju (0 = czysty GPS).",
+                                subtitle = "Posłuchaj na postoju, jak zmieni się dźwięk w trasie (0 = prędkość z GPS).",
                                 valueLabel = if (settings.simulatedSpeedKmh == 0) "GPS" else "${settings.simulatedSpeedKmh} km/h",
                                 highlighted = settings.simulatedSpeedKmh > 0,
                                 value = settings.simulatedSpeedKmh.toFloat(),
@@ -614,7 +549,7 @@ fun EqualizerSheet(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Dynamika, Headroom i Sub-Bas",
+                            text = "Bas i ochrona dźwięku",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -623,8 +558,8 @@ fun EqualizerSheet(
                         )
 
                         DspToggleRow(
-                            title = "Auto-Headroom (Zero clippingu)",
-                            subtitle = "Automatycznie obniża Pre-Amp o podbicie EQ, chroniąc pełną dynamikę FLAC.",
+                            title = "Zapas głośności",
+                            subtitle = "Ścisza całość o tyle, o ile podbija korektor, żeby dźwięk się nie przesterował.",
                             checked = settings.autoHeadroomEnabled,
                             enabled = !pureDirect,
                             onCheckedChange = onToggleAutoHeadroom
@@ -633,7 +568,7 @@ fun EqualizerSheet(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                         DspToggleRow(
-                            title = "Kompresor kabinowy (Tryb Auta)",
+                            title = "Wyrównanie głośności w aucie",
                             subtitle = "3-pasmowe wyrównanie głośności wydobywa cichy wokal i dialogi ponad szum drogi.",
                             checked = settings.carCompressorEnabled,
                             enabled = !pureDirect,
@@ -643,8 +578,8 @@ fun EqualizerSheet(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                         DspToggleRow(
-                            title = "True-Peak Soft Limiter (-0.5 dBFS)",
-                            subtitle = "Miękka krzywa tanh chroni DAC i głośniki przed przesterem szczytowym.",
+                            title = "Ochrona przed przesterem",
+                            subtitle = "Łagodnie ogranicza szczyty (limiter).",
                             checked = settings.limiterEnabled,
                             enabled = !pureDirect,
                             onCheckedChange = onToggleLimiter
@@ -653,8 +588,8 @@ fun EqualizerSheet(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                         DspSliderControlBlock(
-                            title = "Sub-Bas Analog Shelf (55 Hz)",
-                            subtitle = "Czyste analogowe dociążenie najniższego basu bez dudnienia średnicy.",
+                            title = "Najniższy bas",
+                            subtitle = "Dociąża dźwięki poniżej 55 Hz, bez dudnienia.",
                             valueLabel = "${settings.bassBoostStrength / 10}%",
                             highlighted = settings.bassBoostStrength > 0,
                             value = settings.bassBoostStrength.toFloat(),
@@ -665,6 +600,73 @@ fun EqualizerSheet(
                     }
                 }
             }
+
+            // Bit-Perfect Pure Direct
+            Surface(
+                shape = AppShapes.large,
+                color = if (pureDirect) StatusColors.good.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(
+                    1.dp,
+                    if (pureDirect) StatusColors.good.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.HighQuality,
+                        contentDescription = null,
+                        tint = if (pureDirect) StatusColors.good else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Dźwięk bez żadnych zmian",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (pureDirect) StatusColors.good else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Plik trafia prosto do przetwornika (bit-perfect), z pominięciem korektora i efektów.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = pureDirect, onCheckedChange = onToggleBitPerfect)
+                }
+            }
+
+            AutoEqCard(
+                activeDeviceKey = activeDeviceKey,
+                profiles = autoEqProfiles,
+                pureDirect = pureDirect,
+                onImport = onImportAutoEq,
+                onRemove = onRemoveAutoEq
+            )
+
+            // measurements, last: they only show what is going on
+            SignalPathCard(
+                audioFormat = audioFormat,
+                settings = settings,
+                autoHeadroomDb = autoHeadroomDb,
+                outputRoute = outputRoute,
+                activeDeviceProfileLabel = activeDeviceProfileLabel,
+                onRefresh = onRefreshOutputRoute
+            )
+
+            MasteringAuditHudCard(
+                telemetry = masteringTelemetry,
+                audioFormat = audioFormat
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -767,7 +769,7 @@ private fun SignalPathCard(
 ) {
     val sourceStr = audioFormat.toDisplayString().ifBlank { "Oczekiwanie na strumień" }
     val dspStr = if (settings.bitPerfectDirect) {
-        "Bit-Perfect Pure Direct (32-bit Float Bypass)"
+        "bez zmian (bit-perfect)"
     } else {
         val parts = buildList {
             add("64-bit Float")
@@ -819,7 +821,7 @@ private fun SignalPathCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (audioFormat.isHiRes) "Ścieżka sygnału · HI-RES" else "Ścieżka sygnału (Signal Path)",
+                        text = if (audioFormat.isHiRes) "Droga dźwięku · Hi-Res" else "Droga dźwięku",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (audioFormat.isHiRes || settings.bitPerfectDirect) StatusColors.good else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -917,7 +919,7 @@ private fun MasteringAuditHudCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Studio Mastering HUD & Audytor FLAC",
+                    text = "Pomiar dźwięku i jakości pliku",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = verdictColor,
@@ -1012,12 +1014,12 @@ private fun MasteringAuditHudCard(
             Text(
                 text = buildString {
                     if (telemetry.momentaryLufs <= -58f && telemetry.analyzedFrames == 0) {
-                        append("Włącz muzykę, radio lub audiobooka, aby uruchomić audyt 64-bit na żywo.")
+                        append("Włącz muzykę, radio lub audiobooka, aby zobaczyć pomiary.")
                     } else {
                         append(telemetry.dynamicRangeGradePl())
                         append(" · ")
                         if (telemetry.auditVerdict == LosslessAuditVerdict.ANALYZING) {
-                            append("Analizuję spektrum 64-bit (${telemetry.analyzedFrames.coerceAtMost(10)}/10)...")
+                            append("Mierzę (${telemetry.analyzedFrames.coerceAtMost(10)}/10)...")
                         } else {
                             append(telemetry.auditVerdict.labelPl)
                         }

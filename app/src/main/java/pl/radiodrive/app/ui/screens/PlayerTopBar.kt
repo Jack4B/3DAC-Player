@@ -113,13 +113,13 @@ internal fun PlayerTopBar(
                 )
                 Text(
                     text = when {
-                        state.adGuard.isStrippingPreRoll -> "PRE-ROLL BLOKADA"
+                        state.adGuard.isStrippingPreRoll -> "POMIJAM REKLAMĘ"
                         state.adGuard.isSkippingAd -> "REKLAMA · ${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)}"
                         isRadio && state.radioBehindLiveMs > 0L -> "RADIO · −${TimeFormatters.formatTimestamp(state.radioBehindLiveMs)}"
                         isRadio -> "RADIO NA ŻYWO"
                         isMusic && podcastInfo?.isYouTube == true -> "YOUTUBE"
                         isEpisode -> "PODCAST"
-                        isMusic -> "MUZYKA OFFLINE"
+                        isMusic -> "MUZYKA"
                         else -> "AUDIOBOOK"
                     },
                     style = MaterialTheme.typography.labelMedium,

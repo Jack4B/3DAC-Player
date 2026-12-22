@@ -489,7 +489,7 @@ internal class RadioPlayback(
         reconnectJob?.cancel()
         if (reconnectAttempt >= 6) {
             PlaybackEngineBridge.updateSnapshot {
-                it.copy(errorMessage = "Brak sieci. Przełącz na Muzykę lub Audiobooki offline.")
+                it.copy(errorMessage = "Brak sieci. Muzyka i książki z telefonu grają dalej.")
             }
             return
         }
@@ -726,7 +726,7 @@ internal class RadioPlayback(
                     adPlayer.volume = 1f
                     adPlayer.prepare()
                     adPlayer.play()
-                    fallbackSubtitle = "Reklama pominięta · Offline: ${track.title}"
+                    fallbackSubtitle = "Reklama pominięta · Gra: ${track.title}"
                 } else {
                     fallbackSubtitle = startRadio357FallbackOrMute(originStation)
                 }

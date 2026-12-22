@@ -1220,8 +1220,10 @@ class PodcastController(
     fun playPodcastQueue(index: Int) {
         val queue = PodcastQueue.withoutFinished(extras.value.podcastQueue, podcastProgress.value)
         val item = queue.getOrNull(index) ?: return
-        val tracks = queue.map { PodcastCodec.toTrack(it.subscription, it.episode) }
-        playQueue("Do posłuchania", tracks, index, podcastStartMs(item.subscription.feedUrl, item.episode, null))
+        if (refuseUpcoming(item.episode)) return
+        val playable = PodcastQueue.playable(queue, emptyMap(), System.currentTimeMillis())
+        val tracks = playable.map { PodcastCodec.toTrack(it.subscription, it.episode) }
+        playQueue("Do posłuchania", tracks, playable.indexOf(item), podcastStartMs(item.subscription.feedUrl, item.episode, null))
     }
 
     /** An announced premiere or live stream cannot be played yet: say when it starts. */
@@ -1254,7 +1256,7 @@ class PodcastController(
     private fun podcastPlayOrder(feed: PodcastFeed, index: Int): Pair<List<OfflineTrack>, Int> {
         val ep = feed.episodes[index]
         if (extras.value.podcastContinueQueue) {
-            val rest = PodcastQueue.withoutFinished(extras.value.podcastQueue, podcastProgress.value)
+            val rest = PodcastQueue.playable(extras.value.podcastQueue, podcastProgress.value, System.currentTimeMillis())
                 .filterNot { it.audioUrl == ep.audioUrl }
             if (rest.isNotEmpty()) {
                 val first = PodcastCodec.toTrack(feed.subscription, ep)

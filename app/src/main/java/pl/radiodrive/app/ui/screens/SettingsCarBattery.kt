@@ -53,7 +53,6 @@ internal fun CarAndBatterySettings(
     onRoadNoiseDspChange: (Boolean) -> Unit,
     onCarCabinProfileChange: (CarCabinProfile) -> Unit,
     onAutoParkingBookmarkChange: (Boolean) -> Unit,
-    onSleepShakeExtendChange: (Boolean) -> Unit,
     onCarKeepScreenOnChange: (Boolean) -> Unit,
     onBluetoothAutoPlayChange: (Boolean) -> Unit,
     onRefreshBatteryStatus: () -> Unit,
@@ -66,8 +65,8 @@ internal fun CarAndBatterySettings(
 ) {
     SettingsGroupCard("Samochód i Bluetooth") {
         SettingsSwitchRow(
-            title = "Auto-start po połączeniu Bluetooth",
-            subtitle = "Automatycznie wznawia ostatnie źródło po połączeniu z audio samochodu.",
+            title = "Graj po połączeniu z autem",
+            subtitle = "Wznawia to, co grało ostatnio, gdy telefon połączy się z samochodem przez Bluetooth.",
             checked = state.settings.bluetoothAutoPlay,
             onCheckedChange = onBluetoothAutoPlayChange
         )
@@ -78,26 +77,20 @@ internal fun CarAndBatterySettings(
             onCheckedChange = onCarKeepScreenOnChange
         )
         SettingsSwitchRow(
-            title = "Auto-Postój: zakładka przy rozłączeniu Bluetooth",
-            subtitle = "Gdy wyłączysz silnik i rozłączy się Bluetooth, 3DAC Player automatycznie zapisze zakładkę „Postój (Bluetooth)” w audiobooku.",
+            title = "Zakładka po zgaszeniu silnika",
+            subtitle = "Gdy samochód rozłączy Bluetooth, w audiobooku zapisze się zakładka „Postój (Bluetooth)”.",
             checked = state.settings.autoParkingBookmarkEnabled,
             onCheckedChange = onAutoParkingBookmarkChange
-        )
-        SettingsSwitchRow(
-            title = "Potrząśnij, aby przedłużyć minutnik snu",
-            subtitle = "W ostatniej minucie minutnika potrząśnij telefonem – odliczanie wydłuży się o 10 minut, a głośność wróci do normy.",
-            checked = state.settings.sleepShakeExtend,
-            onCheckedChange = onSleepShakeExtendChange
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         SettingsSwitchRow(
             title = "Dopasowanie do szumu jazdy",
-            subtitle = "Akustyka Jazdy GPS: powyżej 35 km/h podbija to, co zagłuszają opony i wiatr. Twój korektor się nie zmienia.",
+            subtitle = "Powyżej 35 km/h (prędkość z GPS) podbija to, co zagłuszają opony i wiatr. Twój korektor się nie zmienia.",
             checked = state.settings.roadNoiseDspEnabled,
             onCheckedChange = onRoadNoiseDspChange
         )
         if (state.settings.roadNoiseDspEnabled) {
-            Text("Profil akustyczny kabiny auta", style = MaterialTheme.typography.labelLarge)
+            Text("Rodzaj auta", style = MaterialTheme.typography.labelLarge)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -113,7 +106,7 @@ internal fun CarAndBatterySettings(
             Text(
                 text = String.format(
                     Locale.US,
-                    "Aktywne: %d km/h · Bas %+.1f dB · Wokal %+.1f dB (symulator w Studio DSP)",
+                    "Aktywne: %d km/h · Bas %+.1f dB · Wokal %+.1f dB",
                     state.activeVehicleSpeedKmh.toInt(),
                     state.roadSubBassBoostDb,
                     state.roadVocalBoostDb
@@ -121,132 +114,6 @@ internal fun CarAndBatterySettings(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-        }
-    }
-
-    SettingsGroupCard("Shizuku (dla zaawansowanych)") {
-        val isReady = shizukuStatus.state == ShizukuConnectionState.READY
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Terminal,
-                    contentDescription = null,
-                    tint = if (isReady) StatusColors.good else MaterialTheme.colorScheme.primary
-                )
-                Column {
-                    Text(
-                        text = shizukuStatus.state.labelPl,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isReady) StatusColors.good else MaterialTheme.colorScheme.onSurface
-                    )
-                    if (shizukuStatus.shizukuVersion.isNotBlank()) {
-                        Text(
-                            text = "Shizuku ${shizukuStatus.shizukuVersion}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            IconButton(onClick = onRefreshShizuku) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Sprawdź status Shizuku")
-            }
-        }
-
-        Text(
-            text = "Z Shizuku (bez roota) 3DAC Player odblokowuje 1-klikową ochronę przed ubijaniem OEM (Realme / Xiaomi / OPPO) oraz podgląd aktywnego kodeka Bluetooth (LDAC / aptX / AAC) i AudioFlingera.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Surface(
-            shape = AppShapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.BluetoothAudio,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${shizukuStatus.outputRoute.routeName} · ${shizukuStatus.outputRoute.toCompactBadge()}",
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Źródło odczytu: ${shizukuStatus.outputRoute.sourceLabel}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        if (shizukuStatus.lastGuardSummary.isNotBlank()) {
-            Text(
-                text = shizukuStatus.lastGuardSummary,
-                style = MaterialTheme.typography.labelLarge,
-                color = StatusColors.good
-            )
-        }
-
-        when (shizukuStatus.state) {
-            ShizukuConnectionState.READY -> {
-                Button(
-                    onClick = onApplyShizukuOemGuard,
-                    shape = AppShapes.medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("1-Klik: Ochrona OEM w tle (Shizuku)")
-                }
-                FilledTonalButton(
-                    onClick = onInspectShizukuAudio,
-                    shape = AppShapes.medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.BluetoothAudio, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Skanuj kodek Bluetooth i tor AudioFlinger")
-                }
-            }
-            ShizukuConnectionState.PERMISSION_REQUIRED -> {
-                Button(
-                    onClick = onRequestShizukuPermission,
-                    shape = AppShapes.medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Przyznaj dostęp Shizuku dla 3DAC Player")
-                }
-            }
-            else -> {
-                OutlinedButton(
-                    onClick = onInspectShizukuAudio,
-                    shape = AppShapes.medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Sprawdź aktywne wyjście audio (natywnie)")
-                }
-            }
         }
     }
 
@@ -289,13 +156,141 @@ internal fun CarAndBatterySettings(
                 onClick = { BatteryGuardHelper.openOemAutostartSettings(context) },
                 shape = AppShapes.medium,
                 modifier = Modifier.weight(1f)
-            ) { Text("2. Autostart OEM", maxLines = 1) }
+            ) { Text("2. Autostart", maxLines = 1) }
 
             OutlinedButton(
                 onClick = { BatteryGuardHelper.openOemBatterySettings(context) },
                 shape = AppShapes.medium,
                 modifier = Modifier.weight(1f)
-            ) { Text("3. Bateria OEM", maxLines = 1) }
+            ) { Text("3. Bateria", maxLines = 1) }
+        }
+    }
+
+    SettingsAdvanced("Shizuku: ochrona w tle i podgląd jakości Bluetooth") {
+        SettingsGroupCard("Shizuku") {
+            val isReady = shizukuStatus.state == ShizukuConnectionState.READY
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = null,
+                        tint = if (isReady) StatusColors.good else MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            text = shizukuStatus.state.labelPl,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isReady) StatusColors.good else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (shizukuStatus.shizukuVersion.isNotBlank()) {
+                            Text(
+                                text = "Shizuku ${shizukuStatus.shizukuVersion}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onRefreshShizuku) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Sprawdź status Shizuku")
+                }
+            }
+
+            Text(
+                text = "Z Shizuku (bez roota) 3DAC Player jednym przyciskiem wyłącza zamykanie aplikacji w tle (Realme, Xiaomi, OPPO) i pokazuje, w jakiej jakości telefon wysyła dźwięk przez Bluetooth (LDAC, aptX, AAC).",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Surface(
+                shape = AppShapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.BluetoothAudio,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${shizukuStatus.outputRoute.routeName} · ${shizukuStatus.outputRoute.toCompactBadge()}",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Źródło odczytu: ${shizukuStatus.outputRoute.sourceLabel}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (shizukuStatus.lastGuardSummary.isNotBlank()) {
+                Text(
+                    text = shizukuStatus.lastGuardSummary,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StatusColors.good
+                )
+            }
+
+            when (shizukuStatus.state) {
+                ShizukuConnectionState.READY -> {
+                    Button(
+                        onClick = onApplyShizukuOemGuard,
+                        shape = AppShapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Wyłącz zamykanie w tle")
+                    }
+                    FilledTonalButton(
+                        onClick = onInspectShizukuAudio,
+                        shape = AppShapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.BluetoothAudio, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sprawdź jakość dźwięku Bluetooth")
+                    }
+                }
+                ShizukuConnectionState.PERMISSION_REQUIRED -> {
+                    Button(
+                        onClick = onRequestShizukuPermission,
+                        shape = AppShapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Przyznaj dostęp Shizuku dla 3DAC Player")
+                    }
+                }
+                else -> {
+                    OutlinedButton(
+                        onClick = onInspectShizukuAudio,
+                        shape = AppShapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Sprawdź, gdzie gra dźwięk")
+                    }
+                }
+            }
         }
     }
 }

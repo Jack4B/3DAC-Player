@@ -267,14 +267,14 @@ fun UniversalHeroPlayerCard(
     val heroTitle = state.liveTitle.ifBlank {
         when (state.activeSource) {
             PlaybackSource.RADIO -> state.currentStation?.name ?: "Radio 357"
-            PlaybackSource.OFFLINE -> state.currentTrack?.title ?: "Muzyka Offline"
+            PlaybackSource.OFFLINE -> state.currentTrack?.title ?: "Muzyka"
             PlaybackSource.AUDIOBOOK -> book?.title ?: "Audiobook"
         }
     }
     val heroSubtitle = when {
-        isRadio && state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową ze strumienia..."
+        isRadio && state.adGuard.isStrippingPreRoll -> "Pomijam reklamę na początku…"
         isRadio && state.adGuard.isSkippingAd -> "Reklama pominięta · powrót za ${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)}"
-        state.isBuffering -> "Łączenie i buforowanie..."
+        state.isBuffering -> "Łączę…"
         isBook && book != null -> {
             val chTotal = book.chapters.size.coerceAtLeast(1)
             val chPos = (state.currentChapterIndex + 1).coerceIn(1, chTotal)
@@ -384,10 +384,10 @@ fun UniversalHeroPlayerCard(
                             )
                             Text(
                                 text = when {
-                                    isRadio && state.adGuard.isStrippingPreRoll -> "PRE-ROLL BLOKADA"
-                                    isRadio && state.adGuard.isSkippingAd -> "AD-GUARD"
+                                    isRadio && state.adGuard.isStrippingPreRoll -> "POMIJAM REKLAMĘ"
+                                    isRadio && state.adGuard.isSkippingAd -> "POMIJAM REKLAMĘ"
                                     isRadio && state.currentStation?.isAdFree == true -> "RADIO · BEZ REKLAM"
-                                    isRadio -> "RADIO · LIVE"
+                                    isRadio -> "RADIO · NA ŻYWO"
                                     isYouTube -> "YOUTUBE"
                                     isEpisode -> "PODCAST"
                                     isMusic -> "MUZYKA"

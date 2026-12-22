@@ -1,44 +1,34 @@
 package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.UserPlaylist
 import pl.radiodrive.app.model.OfflineCategory
@@ -87,7 +77,6 @@ internal fun LazyListScope.musicTabItems(
     sortOrderState: MutableState<OfflineSortOrder>,
     searchQueryState: MutableState<String>,
     expandedFolderUriState: MutableState<String?>,
-    showSortMenuState: MutableState<Boolean>,
     pendingRemoveFolderState: MutableState<Triple<String, String, Boolean>?>,
     openPlaylistIdState: MutableState<String?>,
     showCreatePlaylistState: MutableState<Boolean>
@@ -96,110 +85,63 @@ internal fun LazyListScope.musicTabItems(
     var sortOrder by sortOrderState
     var searchQuery by searchQueryState
     var expandedFolderUri by expandedFolderUriState
-    var showSortMenu by showSortMenuState
     var pendingRemoveFolder by pendingRemoveFolderState
     var openPlaylistId by openPlaylistIdState
     var showCreatePlaylist by showCreatePlaylistState
-    item(key = "offline_toolbar") {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (state.musicSync.isSyncing) "Indeksowanie..." else "${state.offlineFolders.size} katalogi",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (state.musicSync.isSyncing) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        }
-                    }
-                    if (state.musicSync.lastMessage.isNotBlank()) {
-                        Text(
-                            text = state.musicSync.lastMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onRefreshMusicLibrary, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Odśwież przyrostowo", modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
+    if (state.offlineFolders.isNotEmpty() || state.musicSync.isSyncing) item(key = "offline_toolbar") {
+        LibraryToolbar(
+            sortOptions = OfflineSortOrder.entries,
+            sortOrder = sortOrder,
+            sortLabel = { it.labelPl },
+            onSort = { sortOrder = it },
+            query = searchQuery,
+            onClearQuery = { searchQuery = "" },
+            syncing = if (state.musicSync.isSyncing) state.musicSync.lastMessage.ifBlank { "Szukam nowych plików…" } else null,
+            menu = { close ->
+                LibraryMenuNote(state.musicSync.lastMessage)
+                DropdownMenuItem(
+                    text = { Text("Dodaj folder z muzyką") },
+                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
+                    onClick = { close(); onAddFolderClick() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Szukaj nowych plików") },
+                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                    onClick = { close(); onRefreshMusicLibrary() }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (state.settings.shuffleOffline) "Losowo: włączone" else "Losowo: wyłączone") },
+                    leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = "Losowo",
-                            tint = if (state.settings.shuffleOffline) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            Icons.Rounded.Shuffle,
+                            contentDescription = null,
+                            tint = if (state.settings.shuffleOffline) MaterialTheme.colorScheme.primary else LocalContentColor.current
                         )
-                    }
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sortuj", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        }
-                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                            OfflineSortOrder.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (option == sortOrder) "✓ ${option.labelPl}" else option.labelPl,
-                                            fontWeight = if (option == sortOrder) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        sortOrder = option
-                                        showSortMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    FilledTonalButton(
-                        onClick = onAddFolderClick,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = AppShapes.medium
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("Folder", style = MaterialTheme.typography.labelMedium)
-                    }
+                    },
+                    onClick = { close(); onToggleShuffle() }
+                )
+            }
+        ) {
+            if (allOfflineTracks.isNotEmpty() && searchQuery.isBlank()) {
+                item(key = "mix") {
+                    AssistChip(
+                        onClick = onPlayMix,
+                        label = { Text("Miks") },
+                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = "Zagraj", modifier = Modifier.size(18.dp)) }
+                    )
                 }
             }
-
-            if (state.offlineFolders.isNotEmpty()) {
-                SonoraPillSearchBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    placeholder = "Szukaj artysty, płyty, utworu..."
-                )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(OfflineCategory.entries) { cat ->
-                        val count = when (cat) {
-                            OfflineCategory.ALBUMS -> albumGroups.size
-                            OfflineCategory.ARTISTS -> artistGroups.size
-                            OfflineCategory.FOLDERS -> sortedFolders.size
-                            OfflineCategory.FAVORITES -> favoriteTracks.size
-                            OfflineCategory.PLAYLISTS -> userPlaylists.size + smartPlaylists.size
-                            OfflineCategory.SINGLES -> singleTracks.size
-                            OfflineCategory.TRACKS -> sortedAllTracks.size
-                        }
-                        FilterChip(
-                            selected = offlineCategory == cat,
-                            onClick = { offlineCategory = cat },
-                            label = { Text("${cat.labelPl} ($count)") }
-                        )
-                    }
+            items(OfflineCategory.entries, key = { it.name }) { cat ->
+                val count = when (cat) {
+                    OfflineCategory.ALBUMS -> albumGroups.size
+                    OfflineCategory.ARTISTS -> artistGroups.size
+                    OfflineCategory.FOLDERS -> sortedFolders.size
+                    OfflineCategory.FAVORITES -> favoriteTracks.size
+                    OfflineCategory.PLAYLISTS -> userPlaylists.size + smartPlaylists.size
+                    OfflineCategory.SINGLES -> singleTracks.size
+                    OfflineCategory.TRACKS -> sortedAllTracks.size
                 }
+                FilterChip(selected = offlineCategory == cat, onClick = { offlineCategory = cat }, label = { Text("${cat.labelPl} ($count)") })
             }
         }
     }
@@ -208,16 +150,13 @@ internal fun LazyListScope.musicTabItems(
         item(key = "empty_folders") {
             EmptyLibraryCard(
                 icon = Icons.Rounded.LibraryMusic,
-                title = "Brak dodanych katalogów z muzyką",
-                description = "Wskaż foldery FLAC / MP3. Biblioteka zapisze się w SQLite (przyrostowe skanowanie) z okładkami, czasami płyt i tekstami piosenek.",
+                title = "Nie ma tu jeszcze muzyki",
+                description = "Wskaż folder z plikami MP3 lub FLAC. Aplikacja ułoży z nich płyty i wykonawców, doda okładki i teksty piosenek.",
                 buttonLabel = "Dodaj folder z muzyką",
                 onClick = onAddFolderClick
             )
         }
     } else {
-        if (allOfflineTracks.isNotEmpty() && searchQuery.isBlank()) {
-            item(key = "music_mix") { MixCard(onPlay = onPlayMix) }
-        }
         when (offlineCategory) {
             OfflineCategory.PLAYLISTS -> {
                 item(key = "playlists_toolbar") {

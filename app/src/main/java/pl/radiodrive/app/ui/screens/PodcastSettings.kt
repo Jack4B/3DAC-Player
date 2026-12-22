@@ -81,7 +81,7 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
                 )
                 SwitchRow(
                     title = "Wyrównaj głośność głosów",
-                    subtitle = "Cichy rozmówca i głośny prowadzący na podobnym poziomie, także między podcastami. Nie działa w trybie Pure Direct.",
+                    subtitle = "Cichy rozmówca i głośny prowadzący na podobnym poziomie, także między podcastami. Nie działa przy „Dźwięk bez żadnych zmian”.",
                     checked = extras.podcastLeveling,
                     onChange = actions.setLeveling
                 )

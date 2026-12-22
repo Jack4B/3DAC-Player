@@ -198,7 +198,7 @@ internal class AlarmPlayback(
                 val folders = ensureMusicLibraryLoaded()
                 val all = OfflineLibraryOrganizer.allTracks(folders)
                 if (all.isNotEmpty()) {
-                    player.playOfflineQueue("Budzik (offline)", all.shuffled().take(50), 0)
+                    player.playOfflineQueue("Budzik", all.shuffled().take(50), 0)
                     withTimeoutOrNull(10_000L) { while (!isAnythingPlaying()) delay(500L) }
                 }
                 if (!isAnythingPlaying()) {
@@ -278,7 +278,7 @@ internal class AlarmPlayback(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
             play()
         }
-        show(notification("Brak sieci i muzyki offline – dzwonek systemowy."))
+        show(notification("Brak sieci i muzyki w telefonie – dzwonek systemowy."))
         val playing = ringtone
         scope.launch {
             delay(5 * 60_000L)

@@ -60,7 +60,7 @@ class LyricsController(
                         queryTitle = "",
                         queryArtist = "",
                         canSeekToLine = false,
-                        error = "Stacja nie przesłała jeszcze tytułu granego utworu (ICY). Możesz wpisać go ręcznie poniżej."
+                        error = "Stacja nie przesłała jeszcze tytułu granego utworu. Możesz wpisać go ręcznie poniżej."
                     )
                 } else {
                     val (artist, title) = LrcParser.parseArtistAndTitle(rawTitle)

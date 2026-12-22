@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -47,14 +46,6 @@ internal fun AudioSettings(
     onTrueCrossfadeChange: (Boolean) -> Unit
 ) {
     SettingsGroupCard("Korektor i brzmienie") {
-        val fmt = state.audioFormat.toDisplayString()
-        if (fmt.isNotBlank()) {
-            Text(
-                text = "Aktywny strumień: $fmt",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
         Button(
             onClick = onOpenEqualizer,
             shape = AppShapes.medium,
@@ -62,10 +53,10 @@ internal fun AudioSettings(
         ) {
             Icon(Icons.Rounded.Equalizer, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Otwórz Studio 64-bit DSP & EQ", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Otwórz korektor", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
-        Text("Szybki wybór presetu", style = MaterialTheme.typography.labelLarge)
+        Text("Gotowe brzmienia", style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -80,40 +71,16 @@ internal fun AudioSettings(
         }
 
         SettingsSwitchRow(
-            title = "Dźwięk bez żadnych zmian",
-            subtitle = "Bit-Perfect Pure Direct: plik trafia prosto do przetwornika (DAC), z pominięciem korektora i efektów.",
-            checked = state.settings.bitPerfectDirect,
-            onCheckedChange = onBitPerfectDirectChange
-        )
-        SettingsSwitchRow(
-            title = "Osobne ustawienia dla każdego urządzenia",
-            subtitle = "Auto-Profile DSP: korektor, lampa i scena 3D zapamiętane oddzielnie dla auta, słuchawek, USB DAC i głośnika.",
-            checked = state.settings.perDeviceAudioProfilesEnabled,
-            onCheckedChange = onPerDeviceAudioProfilesChange
-        )
-        SettingsSwitchRow(
             title = "Pełny dźwięk przy cichym słuchaniu",
-            subtitle = "Kontur ISO-226: gdy grasz cicho, ucho gorzej słyszy bas i górę, więc są lekko podbijane.",
+            subtitle = "Gdy grasz cicho, ucho gorzej słyszy bas i górę, więc są lekko podbijane.",
             checked = state.settings.psychoacousticContourEnabled,
             onCheckedChange = onPsychoacousticContourChange
         )
         SettingsSwitchRow(
-            title = "Korektor dobierany do źródła",
-            subtitle = "Auto-EQ: automatycznie przełącza profil na Wokal przy audiobookach, wyważa Radio 357 i zachowuje pełny bas dla muzyki FLAC/MP3.",
-            checked = state.settings.autoSourceEqEnabled,
-            onCheckedChange = onAutoSourceEqChange
-        )
-        SettingsSwitchRow(
             title = "Wyrównanie głośności w aucie",
-            subtitle = "3-pasmowy kompresor wydobywa ciche dialogi i wokal ponad szum opon i silnika.",
+            subtitle = "Podgłaśnia ciche dialogi i wokal, żeby było je słychać mimo szumu opon i silnika.",
             checked = state.settings.carCompressorEnabled,
             onCheckedChange = onCarCompressorChange
-        )
-        SettingsSwitchRow(
-            title = "Ochrona przed przesterem",
-            subtitle = "True-Peak Soft Limiter (-0.5 dBFS): łagodnie ogranicza szczyty, gdy podbijesz bas.",
-            checked = state.settings.limiterEnabled,
-            onCheckedChange = onLimiterChange
         )
     }
 
@@ -132,7 +99,7 @@ internal fun AudioSettings(
         )
         SettingsSwitchRow(
             title = "Odtwarzanie losowe",
-            subtitle = "Miesza kolejność utworów w kolejkach offline.",
+            subtitle = "Miesza kolejność utworów z telefonu.",
             checked = state.settings.shuffleOffline,
             onCheckedChange = { onToggleShuffle() }
         )
@@ -144,9 +111,9 @@ internal fun AudioSettings(
             Text("Tryb powtarzania: ${state.settings.repeatMode.labelPl}")
         }
 
-        Text("Płynne wyciszanie między utworami (fade)", style = MaterialTheme.typography.labelLarge)
+        Text("Płynne przejścia między utworami", style = MaterialTheme.typography.labelLarge)
         Text(
-            "Końcówka utworu łagodnie cichnie, a następny wchodzi płynnie. Kolejne utwory tej samej płyty grają bez przerw i bez wyciszeń (gapless). Wyłączone w trybie Bit-Perfect.",
+            "Końcówka utworu łagodnie cichnie, a następny wchodzi płynnie. Kolejne utwory tej samej płyty grają bez przerw i bez wyciszeń. Nie działa przy „Dźwięk bez żadnych zmian”.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -162,9 +129,46 @@ internal fun AudioSettings(
         SettingsSwitchRow(
             title = "Prawdziwe przenikanie",
             subtitle = "Następny utwór startuje, zanim poprzedni się skończy — oba grają naraz przez wybrany czas (jak w radiu). " +
-                "Bez przenikania zostają: płyty grane gapless, podcasty i powtarzanie jednego utworu.",
+                "Bez przenikania zostają: kolejne utwory z płyty, podcasty i powtarzanie jednego utworu.",
             checked = extras.trueCrossfade,
             onCheckedChange = onTrueCrossfadeChange
         )
+    }
+
+    SettingsAdvanced("Dźwięk bez zmian, osobne ustawienia dla urządzeń, ochrona przed przesterem") {
+        SettingsGroupCard("Obróbka dźwięku") {
+            val fmt = state.audioFormat.toDisplayString()
+            if (fmt.isNotBlank()) {
+                Text(
+                    text = "Teraz gra: $fmt",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            SettingsSwitchRow(
+                title = "Dźwięk bez żadnych zmian",
+                subtitle = "Plik trafia prosto do przetwornika (bit-perfect), z pominięciem korektora i efektów.",
+                checked = state.settings.bitPerfectDirect,
+                onCheckedChange = onBitPerfectDirectChange
+            )
+            SettingsSwitchRow(
+                title = "Osobne ustawienia dla każdego urządzenia",
+                subtitle = "Korektor i efekty zapamiętane oddzielnie dla auta, słuchawek, przetwornika USB i głośnika.",
+                checked = state.settings.perDeviceAudioProfilesEnabled,
+                onCheckedChange = onPerDeviceAudioProfilesChange
+            )
+            SettingsSwitchRow(
+                title = "Korektor dobierany do źródła",
+                subtitle = "Sam wybiera brzmienie: wyraźny głos przy książkach, łagodniejsze przy Radiu 357, pełny bas przy muzyce.",
+                checked = state.settings.autoSourceEqEnabled,
+                onCheckedChange = onAutoSourceEqChange
+            )
+            SettingsSwitchRow(
+                title = "Ochrona przed przesterem",
+                subtitle = "Łagodnie ogranicza szczyty (limiter), gdy podbijesz bas.",
+                checked = state.settings.limiterEnabled,
+                onCheckedChange = onLimiterChange
+            )
+        }
     }
 }

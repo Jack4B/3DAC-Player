@@ -15,7 +15,7 @@ class SettingsSearchTest {
         assertEquals("Budzik", first("alarm"))
         assertEquals("Czarne tło", first("AMOLED"))
         assertEquals("Dźwięk bez żadnych zmian", first("bit-perfect"))
-        assertEquals("Kopia zapasowa (plik JSON)", first("backup"))
+        assertEquals("Kopia zapasowa", first("backup"))
         assertEquals("Praca w tle", first("bateria tle"))
     }
 
@@ -31,6 +31,35 @@ class SettingsSearchTest {
         assertTrue(SettingsSearch.find("  ").isEmpty())
         assertTrue(SettingsSearch.find("xyzabc").isEmpty())
         assertTrue(SettingsSearch.find("suszarka", setOf(SettingsSection.SALON)).isEmpty())
+    }
+
+    @Test
+    fun oldNamesStillLeadToTheRenamedOptions() {
+        assertEquals("Graj po połączeniu z autem", first("auto-start po połączeniu Bluetooth"))
+        assertEquals("Zakładka po zgaszeniu silnika", first("auto-postój"))
+        assertEquals("Cofanie i pauza radia", first("timeshift"))
+        assertEquals("ListenBrainz", first("scrobbling"))
+        assertEquals(SettingsSection.ALARM, SettingsSearch.find("budzik").first().section)
+    }
+
+    /** The search opens "Zaawansowane" by [SettingsSearch.Entry.advanced], so it must match where the option is. */
+    @Test
+    fun advancedMeansInsideTheClosedPart() {
+        val pages = mapOf(
+            SettingsSection.AUDIO to "SettingsAudio", SettingsSection.RADIO to "SettingsRadio",
+            SettingsSection.LIBRARY to "SettingsLibrary", SettingsSection.CAR_BATTERY to "SettingsCarBattery"
+        )
+        pages.forEach { (section, file) ->
+            val source = File("src/main/java/pl/radiodrive/app/ui/screens/$file.kt").readText()
+            val advancedFrom = source.indexOf("    SettingsAdvanced(")
+            assertTrue(file, advancedFrom > 0)
+            SettingsSearch.entries.filter { it.section == section }.forEach {
+                assertEquals(it.title, source.indexOf("\"${it.title}\"") > advancedFrom, it.advanced)
+            }
+        }
+        assertTrue(SettingsSearch.entries.filter { it.section !in pages }.none { it.advanced })
+        assertTrue(SettingsSearch.isAdvanced("Shizuku"))
+        assertTrue(!SettingsSearch.isAdvanced("Budzik") && !SettingsSearch.isAdvanced(null))
     }
 
     /** A renamed option would still be found, but not scrolled to. */

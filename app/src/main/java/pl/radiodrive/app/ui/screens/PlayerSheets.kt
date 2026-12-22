@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -357,7 +356,7 @@ internal fun UnifiedSpeedAudioSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Pomiń ciszę (Skip Silence)", style = MaterialTheme.typography.bodyLarge)
+                    Text("Pomijaj ciszę", style = MaterialTheme.typography.bodyLarge)
                     Text("Skraca przerwy lektora.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = skipSilence, onCheckedChange = { onAudioFxChange(it, gainDb) })
@@ -401,7 +400,7 @@ internal fun UnifiedSleepTimerSheet(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Wyłącznik czasowy (Sleep Timer)", style = MaterialTheme.typography.titleLarge)
+            Text("Minutnik snu", style = MaterialTheme.typography.titleLarge)
             if (activeRemainingSec != 0) {
                 Text(
                     text = if (activeRemainingSec == SleepTimer.END_OF_EPISODE_CHAPTER) "Aktywny: koniec rozdziału"

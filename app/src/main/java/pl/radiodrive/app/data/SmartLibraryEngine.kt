@@ -1,15 +1,16 @@
 package pl.radiodrive.app.data
 
-import pl.radiodrive.app.model.Audiobook
-import pl.radiodrive.app.model.OfflineGroup
-import pl.radiodrive.app.model.OfflineTrack
-import pl.radiodrive.app.model.SavedRadioTrack
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
+import pl.radiodrive.app.model.Audiobook
+import pl.radiodrive.app.model.OfflineGroup
+import pl.radiodrive.app.model.OfflineTrack
+import pl.radiodrive.app.model.SavedRadioTrack
+import pl.radiodrive.app.util.plural
 
 data class CommuteBookMatch(
     val book: Audiobook,
@@ -207,7 +208,7 @@ object SmartLibraryEngine {
             ext == "wav" -> "WAV"
             ext == "alac" -> "ALAC"
             ext.isNotBlank() -> ext.uppercase(Locale.US)
-            else -> "OFFLINE"
+            else -> "PLIK"
         }
         return RadioLibraryMatch(track = winner, isLossless = isLossless, formatTag = formatTag)
     }
@@ -230,7 +231,7 @@ object SmartLibraryEngine {
         if (savedTracks.isEmpty()) return ""
         val fmt = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault())
         return buildString {
-            appendLine("3DAC Player · Radar Radiowy (${savedTracks.size} utworów)")
+            appendLine("3DAC Player · Zapisane z radia (${plural(savedTracks.size, "utwór", "utwory", "utworów")})")
             appendLine()
             savedTracks.forEachIndexed { idx, item ->
                 val date = fmt.format(Date(item.savedAtMs))

@@ -222,7 +222,7 @@ class AudioDspController {
                     eqEnabled = settings.eqEnabled,
                     bandGainsDb = settings.eqBandGainsDb,
                     bassBoostStrength = settings.bassBoostStrength,
-                    activeProfileLabel = if (settings.eqEnabled) settings.eqPreset.labelPl else "Flat"
+                    activeProfileLabel = if (settings.eqEnabled) settings.eqPreset.labelPl else "bez korekcji"
                 )
             }
             return when (source) {
@@ -245,7 +245,7 @@ class AudioDspController {
                             eqEnabled = settings.eqEnabled,
                             bandGainsDb = settings.eqBandGainsDb,
                             bassBoostStrength = settings.bassBoostStrength,
-                            activeProfileLabel = if (settings.eqEnabled) settings.eqPreset.labelPl else "Flat"
+                            activeProfileLabel = if (settings.eqEnabled) settings.eqPreset.labelPl else "bez korekcji"
                         )
                     }
                 }
@@ -253,7 +253,7 @@ class AudioDspController {
                     eqEnabled = settings.eqEnabled,
                     bandGainsDb = settings.eqBandGainsDb,
                     bassBoostStrength = settings.bassBoostStrength,
-                    activeProfileLabel = if (settings.eqEnabled) settings.eqPreset.labelPl else "Flat"
+                    activeProfileLabel = if (settings.eqEnabled) settings.eqPreset.labelPl else "bez korekcji"
                 )
             }
         }

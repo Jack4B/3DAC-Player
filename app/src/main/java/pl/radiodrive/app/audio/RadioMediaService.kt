@@ -79,6 +79,7 @@ import pl.radiodrive.app.data.HearingCorrection
 import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.ParametricEq
+import pl.radiodrive.app.data.EpisodeOrder
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastGroups
@@ -460,8 +461,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val prevSettings = currentSettings
                 currentSettings = settings
                 if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
-                    localPlayer.shuffleModeEnabled = settings.shuffleOffline
-                    localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
+                    applyPlayOrder(settings)
                 }
 
                 radio.updateStations(stations, settings.defaultStationId)
@@ -644,8 +644,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                         }
                         applyEffectiveDspForActiveSource()
                         updateGpsRoadNoiseTracker()
-                        localPlayer.shuffleModeEnabled = settings.shuffleOffline
-                        localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
+                        applyPlayOrder(settings)
                         localPlayer.setMediaItems(queue.map { mediaItems.track(it) }, safeIdx, safePos)
                         localPlayer.prepare()
                         if (settings.autoPlayOnStartup) {
@@ -752,8 +751,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         applyEffectiveDspForActiveSource()
         updateGpsRoadNoiseTracker()
-        localPlayer.shuffleModeEnabled = settings.shuffleOffline
-        localPlayer.repeatMode = mapRepeatMode(settings.repeatMode)
+        applyPlayOrder(settings)
         localPlayer.setMediaItems(queue.map { mediaItems.track(it) }, 0, playerMs)
         episodes.applyPodcastSpeedIfNeeded()
     }
@@ -1102,6 +1100,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     if (tickCount % 10 == 0 && localPlayer.isPlaying) {
                         persistLastSessionSnapshot(force = false)
                     }
+                    if (src == PlaybackSource.OFFLINE) episodes.goOnAfterYouTubeEpisode()
                     if (src == PlaybackSource.OFFLINE && tickCount % 2 == 0) {
                         episodes.skipSponsorSegmentIfNeeded()
                         episodes.skipOutroIfNeeded()
@@ -1173,6 +1172,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             app.preferencesRepository.extrasFlow.collect { extras ->
                 val before = currentExtras
                 currentExtras = extras
+                if (before.podcastQueue != extras.podcastQueue) mainHandler.post { followListenQueue(before.podcastQueue) }
                 if (before.podcastPrefs != extras.podcastPrefs) mainHandler.post { episodes.applyPodcastSpeedIfNeeded() }
                 if (before.autoEqByDevice != extras.autoEqByDevice || before.salon != extras.salon || before.hearing != extras.hearing ||
                     before.podcastLeveling != extras.podcastLeveling
@@ -1661,6 +1661,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     override fun playOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int, startPositionMs: Long) {
+        // an episode with nothing after it (from the history, a bookmark, a shared link) goes on to "Do posłuchania"
+        if (currentExtras.podcastContinueQueue && startTrackIndex >= tracks.lastIndex && PodcastCodec.isEpisode(tracks.lastOrNull())) {
+            val rest = EpisodeOrder.upcoming(tracks, emptyList(), listenQueueTracks(), emptySet())
+            if (rest.isNotEmpty()) return startOfflineQueue(queueTitle, tracks + rest, startTrackIndex, startPositionMs)
+        }
+        startOfflineQueue(queueTitle, tracks, startTrackIndex, startPositionMs)
+    }
+
+    private fun startOfflineQueue(queueTitle: String, tracks: List<OfflineTrack>, startTrackIndex: Int, startPositionMs: Long) {
         hasUserInitiatedPlayback = true
         restoredEpisodeWaits = false
         trueCrossfade.cancel()
@@ -1684,8 +1693,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         localPlayer.skipSilenceEnabled = false
         applyLoudnessGain(0)
         localPlayer.playbackParameters = PlaybackParameters(1.0f)
-        localPlayer.shuffleModeEnabled = currentSettings.shuffleOffline
-        localPlayer.repeatMode = mapRepeatMode(currentSettings.repeatMode)
+        applyPlayOrder(currentSettings)
 
         val safeIndex = startTrackIndex.coerceIn(0, tracks.lastIndex)
         val selected = tracks[safeIndex]
@@ -1772,9 +1780,36 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         persistLastSessionSnapshot(force = true)
     }
 
+    /** "Losowo" and "Powtarzanie" are for music: with an episode their buttons are not even shown. */
+    private fun applyPlayOrder(settings: AppSettings) {
+        val episode = currentOfflineQueue.isNotEmpty() && currentOfflineQueue.all { PodcastCodec.isPodcastTrack(it) }
+        localPlayer.shuffleModeEnabled = settings.shuffleOffline && !episode
+        localPlayer.repeatMode = if (episode) Player.REPEAT_MODE_OFF else mapRepeatMode(settings.repeatMode)
+    }
+
+    private fun listenQueueTracks(): List<OfflineTrack> =
+        library.listenQueue().map { PodcastCodec.toTrack(it.subscription, it.episode) }
+
+    /** "Do posłuchania" changed while an episode plays: what follows it changes too. */
+    private fun followListenQueue(before: List<QueuedEpisode>) {
+        if (!currentExtras.podcastContinueQueue || PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
+        val index = localPlayer.currentMediaItemIndex
+        val played = currentOfflineQueue.take(index + 1)
+        if (!PodcastCodec.isPodcastTrack(played.lastOrNull()) || localPlayer.mediaItemCount != currentOfflineQueue.size) return
+        val now = currentOfflineQueue.drop(index + 1)
+        val next = EpisodeOrder.upcoming(played, now, listenQueueTracks(), before.map { it.audioUrl }.toSet())
+        // the next one may be loading already: what stays in place is not touched
+        val same = now.zip(next).takeWhile { (a, b) -> a.uriString == b.uriString }.size
+        if (same == now.size && same == next.size) return
+        val from = index + 1 + same
+        localPlayer.replaceMediaItems(from, localPlayer.mediaItemCount, next.drop(same).map { mediaItems.track(it) })
+        currentOfflineQueue = played + next
+        PlaybackEngineBridge.updateSnapshot { it.copy(currentQueueTracks = currentOfflineQueue, currentQueueIndex = index) }
+    }
+
     override fun setRepeatMode(mode: RepeatModeOption) {
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
-            localPlayer.repeatMode = mapRepeatMode(mode)
+            applyPlayOrder(currentSettings.copy(repeatMode = mode))
         }
     }
 
@@ -1975,7 +2010,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val tracks = feed.episodes.subList(from, (idx + 100).coerceAtMost(feed.episodes.size))
                     .map { PodcastCodec.toTrack(feed.subscription, it) }
                 val start = episodeStartMs(feed.subscription.feedUrl, ep)
-                mainHandler.post { playOfflineQueue(feed.subscription.title, tracks, idx - from, start) }
+                // the same as in the app: "Do posłuchania" follows when there is something on it
+                val chosen = tracks[idx - from]
+                val listFollows = currentExtras.podcastContinueQueue && listenQueueTracks().any { it.uriString != chosen.uriString }
+                mainHandler.post {
+                    if (listFollows) playOfflineQueue(feed.subscription.title, listOf(chosen), 0, start)
+                    else playOfflineQueue(feed.subscription.title, tracks, idx - from, start)
+                }
             }
             mediaId.startsWith("podgroupplay:") -> {
                 val group = mediaId.removePrefix("podgroupplay:")
@@ -2345,7 +2386,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     override fun setShuffle(enabled: Boolean) {
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE) {
-            localPlayer.shuffleModeEnabled = enabled
+            applyPlayOrder(currentSettings.copy(shuffleOffline = enabled))
         }
     }
 

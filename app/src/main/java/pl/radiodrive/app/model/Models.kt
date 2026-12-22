@@ -62,19 +62,19 @@ enum class EqPreset(
     val bandGainsDb: List<Float>,
     val defaultBassBoost: Int
 ) {
-    FLAT("Flat (Pure)", listOf(0f, 0f, 0f, 0f, 0f), 0),
+    FLAT("Bez korekcji", listOf(0f, 0f, 0f, 0f, 0f), 0),
     CAR("Samochód", listOf(3.5f, 1.0f, 1.5f, 2.5f, 2.0f), 350),
-    HIFI_FLAC("Hi-Fi / FLAC", listOf(2.0f, 0.5f, -0.5f, 1.5f, 3.0f), 200),
+    HIFI_FLAC("Hi-Fi", listOf(2.0f, 0.5f, -0.5f, 1.5f, 3.0f), 200),
     VOCAL("Wokal / Książka", listOf(-2.0f, 0.5f, 3.5f, 3.0f, 0.5f), 0),
     ROCK("Rock", listOf(3.5f, 1.5f, -1.0f, 2.5f, 3.5f), 400),
     JAZZ("Jazz", listOf(1.5f, 2.0f, 0.5f, 2.0f, 1.5f), 150),
     CLASSICAL("Klasyka", listOf(1.0f, 0.0f, 0.0f, 1.5f, 2.5f), 0),
-    BASS_BOOST("Bass Boost", listOf(5.5f, 3.5f, 0.0f, 0.5f, 1.0f), 700),
+    BASS_BOOST("Mocny bas", listOf(5.5f, 3.5f, 0.0f, 0.5f, 1.0f), 700),
     CUSTOM("Własny", listOf(0f, 0f, 0f, 0f, 0f), 0)
 }
 
 enum class AdSkipAction(val labelPl: String, val shortPl: String) {
-    SWITCH_TO_OFFLINE("Przełącz na folder offline", "Folder Offline"),
+    SWITCH_TO_OFFLINE("Graj muzykę z telefonu", "Muzyka z telefonu"),
     SWITCH_TO_RADIO_357("Przełącz na Radio 357", "Radio 357"),
     MUTE("Wycisz na czas reklamy", "Wycisz")
 }

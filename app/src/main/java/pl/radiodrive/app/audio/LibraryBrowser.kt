@@ -69,7 +69,7 @@ internal class LibraryBrowser(
 
     /** "Do posłuchania" without finished episodes (same list as in the app). */
     fun listenQueue(): List<QueuedEpisode> =
-        PodcastQueue.withoutFinished(host.extras.podcastQueue, host.progress)
+        PodcastQueue.playable(host.extras.podcastQueue, host.progress, System.currentTimeMillis())
 
     fun podcastFeedFor(feedUrl: String): PodcastFeed? {
         val sub = host.podcasts.firstOrNull { it.feedUrl == feedUrl } ?: return null

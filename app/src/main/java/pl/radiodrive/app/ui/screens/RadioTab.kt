@@ -110,7 +110,9 @@ internal fun LazyListScope.radioTabItems(
                         onClick = { onPlayStation(station) },
                         onToggleFavorite = { onToggleFavoriteStation(station.id) },
                         onDelete = { pendingRemoveStation = station },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        nowPlaying = if (isSelected) state.liveSubtitle else "",
+                        skipsAds = state.settings.adSkipEnabled
                     )
                 }
                 if (rowStations.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -128,7 +130,9 @@ internal fun LazyListScope.radioTabItems(
                 onClick = { onPlayStation(station) },
                 onToggleFavorite = { onToggleFavoriteStation(station.id) },
                 onDelete = { pendingRemoveStation = station },
-                modifier = Modifier.animateItem()
+                modifier = Modifier.animateItem(),
+                nowPlaying = if (isSelected) state.liveSubtitle else "",
+                skipsAds = state.settings.adSkipEnabled
             )
         }
     }

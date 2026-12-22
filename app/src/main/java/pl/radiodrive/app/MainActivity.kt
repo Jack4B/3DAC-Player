@@ -73,6 +73,7 @@ import pl.radiodrive.app.data.YouTubeApi
 import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.data.YouTubeLinkResolver
 import pl.radiodrive.app.data.YouTubeTrackImport
+import pl.radiodrive.app.model.MainTab
 import pl.radiodrive.app.model.OfflineGroup
 import pl.radiodrive.app.model.OfflineSortOrder
 import pl.radiodrive.app.model.OfflineTrack
@@ -114,6 +115,7 @@ import pl.radiodrive.app.ui.screens.GlobalSearchActions
 import pl.radiodrive.app.ui.screens.GlobalSearchSheet
 import pl.radiodrive.app.ui.screens.HearingActions
 import pl.radiodrive.app.ui.screens.LibraryAuditSheet
+import pl.radiodrive.app.ui.screens.LibraryFilter
 import pl.radiodrive.app.ui.screens.LocalMixFromTrack
 import pl.radiodrive.app.ui.screens.LocalPlaylistActions
 import pl.radiodrive.app.ui.screens.LocalPlaylistPicker
@@ -631,6 +633,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
+            var searchOpenedFrom by rememberSaveable { mutableStateOf(MainTab.HOME) }
+            var libraryFilter by remember { mutableStateOf<LibraryFilter?>(null) }
             val podcastSubs by viewModel.podcastCenter.podcasts.collectAsStateWithLifecycle()
             val sharedYouTube by viewModel.podcastCenter.sharedYouTube.collectAsStateWithLifecycle()
             sharedYouTube?.let { shared ->
@@ -705,9 +709,9 @@ class MainActivity : ComponentActivity() {
             ) { granted ->
                 if (granted) {
                     viewModel.refreshGpsRoadNoiseTracker()
-                    viewModel.showFeedback("GPS Akustyka Jazdy aktywna — kompensacja szumu drogi działa w 64-bit DSP.")
+                    viewModel.showFeedback("Dopasowanie do szumu jazdy włączone.")
                 } else {
-                    viewModel.showFeedback("Brak uprawnień GPS — możesz nadal testować Akustykę Jazdy suwakiem symulatora w Studio DSP.")
+                    viewModel.showFeedback("Brak uprawnień GPS — dopasowanie do szumu jazdy wypróbujesz suwakiem prędkości w Korektorze.")
                 }
             }
 
@@ -782,14 +786,16 @@ class MainActivity : ComponentActivity() {
                     playBookmark = viewModel::playBookmark,
                     playPlaylist = { viewModel.playlists.playPlaylist(it) },
                     openPodcast = { sub -> viewModel.podcastCenter.openPodcast(sub); showGlobalSearch = false; podcastTabRequest++ },
-                    playEpisode = viewModel.podcastCenter::playPodcastEpisode
+                    playEpisode = viewModel.podcastCenter::playPodcastEpisode,
+                    showInTab = { libraryFilter = it }
                 )
                 GlobalSearchSheet(
                     query = globalQuery,
                     results = globalResults,
                     onQueryChange = viewModel::setGlobalQuery,
                     actions = searchActions,
-                    onDismiss = { showGlobalSearch = false }
+                    onDismiss = { showGlobalSearch = false },
+                    openedFrom = searchOpenedFrom
                 )
             }
             if (showAlarm) {
@@ -1082,10 +1088,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenCurrentPodcast = openCurrentPodcastAction,
                         onClearRadioHistory = viewModel::clearRadioHistory,
-                        onOpenGlobalSearch = {
+                        onOpenGlobalSearch = { tab ->
                             viewModel.prepareGlobalSearch()
+                            searchOpenedFrom = tab
                             showGlobalSearch = true
                         },
+                        libraryFilter = libraryFilter,
+                        onLibraryFilterShown = { libraryFilter = null },
                         podcastCount = podcastSubs.size,
                         onSaveHistoryEntryToRadar = viewModel::saveRadioHistoryEntryToRadar,
                         onRemoveSavedRadioTrack = viewModel::removeSavedRadioTrack,

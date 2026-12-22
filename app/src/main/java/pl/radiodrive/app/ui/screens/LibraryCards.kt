@@ -102,7 +102,10 @@ internal fun StationRowCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The song on air, known for the station that plays. */
+    nowPlaying: String = "",
+    skipsAds: Boolean = true
 ) {
     // On the highlighted row text takes the colour made for that background: accent on accent is hard to read.
     val onRow = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else null
@@ -160,19 +163,21 @@ internal fun StationRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        shape = AppShapes.bar,
-                        color = badge.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = if (station.isAdFree) "BEZ REKLAM" else "AD-GUARD",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = badge,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
+                    if (station.isAdFree || skipsAds) {
+                        Surface(
+                            shape = AppShapes.bar,
+                            color = badge.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = if (station.isAdFree) "Bez reklam" else "Pomija reklamy",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = badge,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
                     }
                     Text(
-                        text = station.subtitle,
+                        text = nowPlaying.ifBlank { station.subtitle },
                         style = MaterialTheme.typography.bodyMedium,
                         color = onRow?.copy(alpha = 0.9f) ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

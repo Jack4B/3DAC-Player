@@ -29,13 +29,13 @@
 - **Tryb Salon (praca przy suszarce)** — dla osób słuchających w hałasie, np. przy blasterze w salonie groomerskim. Kalibracja w słuchawkach przy włączonej suszarce mierzy, które pasma szum zagłusza, a korekcja podbija tylko je (maks. +8 dB, ze ściszeniem całości o szczyt podbicia), płynnie w ok. 1 s. Włącza się automatycznie, gdy mikrofon słyszy suszarkę (sam poziom, nic nie jest nagrywane), albo ręcznie: w ustawieniach, kafelkiem w szybkich ustawieniach lub na widżecie 2×2. Dla audiobooków i podcastów opcjonalna „wyraźna mowa”. Do tego limit głośności i przypomnienie o przerwie. Wyłączony albo czekający nie zmienia ani jednej próbki; przy Bit-Perfect nie działa.
 - **Test słuchu i korekcja pod uszy** — krótki test tonami w słuchawkach, osobno dla lewego i prawego ucha (8 pasm). Korekcja wyrównuje tylko wyraźne różnice (strefa martwa 4 dB, maks. +10 dB, połowa ubytku), osobno dla każdych słuchawek. Pokazuje różnicę między uszami; to nie jest badanie medyczne.
 
-### 2. Polskie Radio z 3-warstwową blokadą reklam (Ad-Guard)
+### 2. Polskie Radio z pomijaniem reklam
 - Domyślne polskie stacje (m.in. Radio 357 z `?preroll=0` + failover RedCDN/Revma, Radio Nowy Świat, Antyradio, TOK FM i inne) + dodawanie stacji z otwartego **Radio Browser API** i własnych URL.
 - **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
 - **Zapis utworu z bufora cofania** — przycisk „Zapisz utwór” wycina z bufora granie utworu od zmiany tytułu ICY do teraz i zapisuje plik w Muzyka/3DAC Player.
 - **Nagrywanie według harmonogramu** — np. „w każdą sobotę o 10:00, 2 godziny, Radio 357”, także przy zamkniętej aplikacji.
 - **Budzik** — budzi stacją, playlistą albo tym, co grało ostatnio, z łagodnym narastaniem i własną głośnością (wyciszony telefon też obudzi). „Drzemka” (5–20 min) i „Zatrzymaj” są w powiadomieniu i na Starcie; bez sieci gra muzyka z telefonu albo dzwonek.
-- **Historia & Radar Radiowy** z eksportem listy oraz **mostkiem Radio → Biblioteka Hi-Fi** (1-klikowe przełączenie na własny plik FLAC, jeśli posiadasz grany w radiu utwór lokalnie).
+- **Historia radia** — lista granych utworów z podziałem na dni, zapisywanie ulubionych i eksport listy. Gdy masz grany w radiu utwór w telefonie, jednym stuknięciem przełączysz się na własny plik.
 
 ### 3. Muzyka offline (FLAC/MP3) & Audiobooki (w stylu Voice / Audioteka)
 - **Natychmiastowy start z pamięci SQLite WAL** + 20–50x szybsze skanowanie przyrostowe (`DocumentsContract` w 1 zapytaniu IPC na katalog) + trwały cache brakujących okładek.
@@ -51,6 +51,9 @@
 - **Subskrypcje YouTube z Google Takeout** — wczytujesz `subscriptions.csv`, wybierasz kanały, a gdy twórca ma też zwykły podcast audio, aplikacja proponuje RSS zamiast YouTube. Kanały YouTube domyślnie bez Shorts; playlistę (np. jeden serial kanału) też można subskrybować jak podcast.
 - **„Kontynuuj” na Starcie** — radio, albumy i playlisty, audiobooki i odcinki podcastów w jednym rzędzie, bez tego, co jest już w odtwarzaczu; stuknięcie wznawia dokładnie tam, gdzie skończyłeś. Po skończonym tomie pierwszy jest następny tom cyklu.
 - **Własny układ Startu** — „Dostosuj Start” (na dole ekranu albo w *Ustawienia → Wygląd i interfejs*) ukrywa niepotrzebne sekcje i ustawia kolejność pozostałych. Układ jest w kopii zapasowej.
+- **„Do posłuchania” gra bez przerw** — po odcinku od razu rusza następny z listy, także po odcinku z YouTube. Dodane, usunięte i przestawione odcinki liczą się od razu, nawet gdy coś już gra. „Losowo” i „Powtarzanie” dotyczą tylko muzyki.
+- **Jedno szukanie** — lupa u góry szuka w radiu, muzyce, książkach i podcastach, zaczynając od karty, z której ją otwierasz. „Pokaż wszystkie w Muzyce” (albo w Książkach) zostawia na karcie tylko to, co pasuje. Filtry, sortowanie i Miks mieszczą się w jednym rzędzie nad okładkami.
+- **Ustawienia: najpierw podstawowe** — rzadkie i techniczne opcje są pod „Zaawansowane” na końcu strony, a budzik i minutnik snu mają własną stronę. Szukanie w ustawieniach zna też nazwy techniczne i samo rozwija właściwe miejsce.
 - **Te same przyciski w tych samych miejscach** — pasek odtwarzacza ma zawsze pięć pozycji: tekst, opis albo prędkość · EQ · kolejka, zakładki albo historia radia · Auto · Więcej. Pod „Więcej” są rzadsze funkcje (Pętla A–B, album, opcje książki). Przytrzymanie −15 s / +30 s przeskakuje o minutę.
 - **Popularne kanały YouTube i szybkie dodawanie** — w karcie Podcasty polecane polskie kanały (Kanał Zero, Kanał Sportowy, Nauka. To Lubię i inne; lista aktualizowana z repozytorium bez nowej wersji aplikacji). Udostępnienie kanału lub filmu z aplikacji YouTube do 3DAC pokazuje od razu „Dodać kanał?” albo „Odtwórz ten film”.
 - **Logowanie przez Google (w przygotowaniu)** — lista subskrypcji YouTube jednym logowaniem (tylko odczyt), z cotygodniowym przypomnieniem o nowych kanałach. Konfiguracja autora: [docs/youtube-login-setup.md](docs/youtube-login-setup.md), [polityka prywatności](docs/privacy-policy.md).

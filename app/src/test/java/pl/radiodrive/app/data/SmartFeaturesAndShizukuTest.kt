@@ -111,7 +111,7 @@ class SmartFeaturesAndShizukuTest {
                 SavedRadioTrack("2", "Radio Nowy Świat", "Dawid Podsiadło - Małomiasteczkowy", 1_750_000_000_000L)
             )
         )
-        assertTrue(text.contains("3DAC Player · Radar Radiowy (2 utworów)"))
+        assertTrue(text.contains("3DAC Player · Zapisane z radia (2 utwory)"))
         assertTrue(text.contains("1. Daria Zawiałow - Złamane serce"))
         assertTrue(text.contains("2. Dawid Podsiadło - Małomiasteczkowy"))
     }

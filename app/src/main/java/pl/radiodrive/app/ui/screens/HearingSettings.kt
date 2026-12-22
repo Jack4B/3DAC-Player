@@ -74,7 +74,7 @@ private val RightEarColor = Color(0xFFEF4444)
 
 internal fun hearingHubSubtitle(state: PlayerUiState, hearing: HearingSettings): String = when {
     !hearing.enabled -> "Wyłączona · test słuchu w ciszy, korekcja dla każdego ucha"
-    state.settings.bitPerfectDirect -> "Nie działa przy Bit-Perfect Direct"
+    state.settings.bitPerfectDirect -> "Nie działa przy „Dźwięk bez żadnych zmian”"
     hearing.profileFor(state.activeDeviceKey) == null -> "Zrób test w tych słuchawkach"
     else -> "Działa · siła ${hearing.strengthPercent}%"
 }
@@ -96,7 +96,7 @@ internal fun HearingSettingsSection(state: PlayerUiState, hearing: HearingSettin
         )
         if (hearing.enabled && state.settings.bitPerfectDirect) {
             Text(
-                "Bit-Perfect Direct jest włączony, więc korekcja nie działa.",
+                "„Dźwięk bez żadnych zmian” jest włączony, więc korekcja nie działa.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.tertiary
             )

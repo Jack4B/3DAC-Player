@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
@@ -36,11 +37,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import pl.radiodrive.app.system.DeviceBrand
 import pl.radiodrive.app.BuildConfig
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.system.AppUpdateUiState
+import pl.radiodrive.app.system.DeviceBrand
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.StatusColors
 import pl.radiodrive.app.util.plural
@@ -49,6 +50,7 @@ import pl.radiodrive.app.util.plural
 @Composable
 internal fun SettingsHub(
     state: PlayerUiState,
+    alarmLabel: String,
     appUpdateState: AppUpdateUiState,
     extras: ExtrasSettings,
     salonActions: SalonActions?,
@@ -67,7 +69,7 @@ internal fun SettingsHub(
     if (query.isNotBlank()) {
         SettingsSearchResults(SettingsSearch.find(query, hiddenSections), onOpenOption)
     } else {
-                                SettingsHubCategoryCard(
+        SettingsHubCategoryCard(
         icon = Icons.Rounded.Palette,
         title = SettingsSection.APPEARANCE.titlePl,
         subtitle = buildString {
@@ -84,7 +86,7 @@ internal fun SettingsHub(
         icon = Icons.Rounded.Equalizer,
         title = SettingsSection.AUDIO.titlePl,
         subtitle = if (state.settings.eqEnabled) {
-            "EQ: ${state.settings.eqPreset.labelPl} · Bass ${state.settings.bassBoostStrength / 10}%"
+            "Brzmienie: ${state.settings.eqPreset.labelPl}"
         } else {
             "Korektor wyłączony"
         },
@@ -96,10 +98,47 @@ internal fun SettingsHub(
         icon = Icons.Rounded.Radio,
         title = SettingsSection.RADIO.titlePl,
         subtitle = if (state.settings.adSkipEnabled) {
-            "Ad-Guard aktywny · ${state.settings.adSkipAction.shortPl} · ${state.settings.adManualSkipSeconds / 60} min"
-        } else "Wycinanie reklam wyłączone",
+            "Pomija reklamy · w zamian: ${state.settings.adSkipAction.shortPl}"
+        } else "Nie pomija reklam",
         accentColor = Color(0xFFEA580C),
         onClick = { onOpenSection(SettingsSection.RADIO) }
+    )
+
+    if (podcastActions != null) {
+        SettingsHubCategoryCard(
+            icon = Icons.Rounded.Podcasts,
+            title = SettingsSection.PODCASTS.titlePl,
+            subtitle = podcastHubSubtitle(extras),
+            accentColor = Color(0xFFF97316),
+            onClick = { onOpenSection(SettingsSection.PODCASTS) }
+        )
+    }
+
+    SettingsHubCategoryCard(
+        icon = Icons.Rounded.LibraryMusic,
+        title = SettingsSection.LIBRARY.titlePl,
+        subtitle = "${plural(totalTracks, "utwór", "utwory", "utworów")} · ${plural(state.audiobooks.size, "książka", "książki", "książek")}",
+        accentColor = Color(0xFF8B5CF6),
+        onClick = { onOpenSection(SettingsSection.LIBRARY) }
+    )
+
+    SettingsHubCategoryCard(
+        icon = Icons.Rounded.Alarm,
+        title = SettingsSection.ALARM.titlePl,
+        subtitle = alarmLabel.ifBlank { "Budzik wyłączony" },
+        accentColor = Color(0xFFEAB308),
+        onClick = { onOpenSection(SettingsSection.ALARM) }
+    )
+
+    SettingsHubCategoryCard(
+        icon = Icons.Rounded.DirectionsCar,
+        title = SettingsSection.CAR_BATTERY.titlePl,
+        subtitle = "${brand.displayName} · " + if (state.isBatteryUnrestricted) {
+            "granie w tle bez przeszkód"
+        } else "może przerywać granie w tle",
+        accentColor = if (state.isBatteryUnrestricted) StatusColors.good else StatusColors.warning,
+        alertBadge = !state.isBatteryUnrestricted,
+        onClick = { onOpenSection(SettingsSection.CAR_BATTERY) }
     )
 
     if (salonActions != null) {
@@ -122,35 +161,6 @@ internal fun SettingsHub(
         )
     }
 
-    if (podcastActions != null) {
-        SettingsHubCategoryCard(
-            icon = Icons.Rounded.Podcasts,
-            title = SettingsSection.PODCASTS.titlePl,
-            subtitle = podcastHubSubtitle(extras),
-            accentColor = Color(0xFFF97316),
-            onClick = { onOpenSection(SettingsSection.PODCASTS) }
-        )
-    }
-
-    SettingsHubCategoryCard(
-        icon = Icons.Rounded.LibraryMusic,
-        title = SettingsSection.LIBRARY.titlePl,
-        subtitle = "${plural(totalTracks, "utwór", "utwory", "utworów")} · ${plural(state.audiobooks.size, "książka", "książki", "książek")} · Pamięć podręczna $cacheLabel",
-        accentColor = Color(0xFF8B5CF6),
-        onClick = { onOpenSection(SettingsSection.LIBRARY) }
-    )
-
-    SettingsHubCategoryCard(
-        icon = Icons.Rounded.DirectionsCar,
-        title = SettingsSection.CAR_BATTERY.titlePl,
-        subtitle = "${brand.displayName} · " + if (state.isBatteryUnrestricted) {
-            "Ochrona w tle OK"
-        } else "Wymaga wyłączenia ubijania baterii",
-        accentColor = if (state.isBatteryUnrestricted) StatusColors.good else StatusColors.warning,
-        alertBadge = !state.isBatteryUnrestricted,
-        onClick = { onOpenSection(SettingsSection.CAR_BATTERY) }
-    )
-
     val hasNewUpdate = appUpdateState is AppUpdateUiState.UpdateAvailable ||
         appUpdateState is AppUpdateUiState.ReadyToInstall
     SettingsHubCategoryCard(
@@ -160,9 +170,9 @@ internal fun SettingsHub(
             is AppUpdateUiState.UpdateAvailable -> "Dostępna nowa wersja ${appUpdateState.release.tagName}!"
             is AppUpdateUiState.ReadyToInstall -> "Pobrano ${appUpdateState.release.tagName} · Gotowe do instalacji"
             is AppUpdateUiState.Downloading -> "Pobieranie aktualizacji (${(appUpdateState.progress * 100).toInt()}%)..."
-            is AppUpdateUiState.UpToDate -> "Aktualna wersja v${BuildConfig.VERSION_NAME} (GitHub OK)"
-            is AppUpdateUiState.Checking -> "Sprawdzanie wydań na GitHub..."
-            else -> "Zainstalowana wersja v${BuildConfig.VERSION_NAME} · Sprawdź wydania GitHub"
+            is AppUpdateUiState.UpToDate -> "Aktualna wersja v${BuildConfig.VERSION_NAME}"
+            is AppUpdateUiState.Checking -> "Sprawdzam, czy jest nowa wersja…"
+            else -> "Zainstalowana wersja v${BuildConfig.VERSION_NAME}"
         },
         accentColor = if (hasNewUpdate) StatusColors.info else Color(0xFF06B6D4),
         alertBadge = hasNewUpdate,

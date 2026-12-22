@@ -337,8 +337,8 @@ internal fun PlayerTitles(
         val playbackError = state.errorMessage?.takeIf { it.isNotBlank() && !state.isPlaying }
         Text(
             text = when {
-                state.adGuard.isStrippingPreRoll -> "Wycinam reklamę startową (pre-roll)..."
-                state.isBuffering -> "Buforowanie strumienia..."
+                state.adGuard.isStrippingPreRoll -> "Pomijam reklamę na początku…"
+                state.isBuffering -> "Łączę…"
                 playbackError != null -> playbackError
                 isBook && book != null -> "${book.author} · Opis i rozdziały"
                 else -> state.liveSubtitle
@@ -388,7 +388,7 @@ internal fun PlayerTitles(
                     ) {
                         Text(
                             text = when {
-                                state.settings.bitPerfectDirect -> "$fmtLabel · PURE DIRECT"
+                                state.settings.bitPerfectDirect -> "$fmtLabel · bez zmian"
                                 state.settings.eqEnabled -> "$fmtLabel · EQ"
                                 else -> fmtLabel
                             },
@@ -453,7 +453,7 @@ internal fun PlayerTitles(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
             ) {
                 Text(
-                    text = "✦ Masz to w ${radioLibraryMatch.formatTag} · Odtwórz w Hi-Fi",
+                    text = "✦ Masz to w ${radioLibraryMatch.formatTag} · Odtwórz z telefonu",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -771,7 +771,7 @@ internal fun PlayerProgress(
                     )
                     Text(
                         text = when {
-                            state.adGuard.isStrippingPreRoll -> "Blokuję reklamę startową (pre-roll)..."
+                            state.adGuard.isStrippingPreRoll -> "Pomijam reklamę na początku…"
                             state.adGuard.isSkippingAd -> "Wróć do ${state.adGuard.returnStationName ?: "radia"} (${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)})"
                             else -> "Pomiń reklamę → ${state.settings.adSkipAction.shortPl}"
                         },

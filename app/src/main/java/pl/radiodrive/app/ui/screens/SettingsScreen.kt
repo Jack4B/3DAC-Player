@@ -80,12 +80,13 @@ import pl.radiodrive.app.ui.theme.AppShapes
 enum class SettingsSection(val titlePl: String) {
     APPEARANCE("Wygląd i interfejs"),
     AUDIO("Dźwięk i korektor"),
-    RADIO("Radio i blokada reklam"),
-    SALON("Tryb Salon (praca przy suszarce)"),
-    HEARING("Test słuchu i korekcja"),
+    RADIO("Radio i pomijanie reklam"),
     PODCASTS("Podcasty i YouTube"),
     LIBRARY("Biblioteka i kopie zapasowe"),
+    ALARM("Budzik i minutnik snu"),
     CAR_BATTERY("Samochód i praca w tle"),
+    SALON("Tryb Salon (praca przy suszarce)"),
+    HEARING("Test słuchu i korekcja"),
     UPDATES("Aktualizacje i pomoc")
 }
 
@@ -289,6 +290,7 @@ fun SettingsScreen(
                         null -> {
                             SettingsHub(
                                 state = state,
+                                alarmLabel = alarmLabel,
                                 appUpdateState = appUpdateState,
                                 extras = extras,
                                 salonActions = salonActions,
@@ -362,8 +364,6 @@ fun SettingsScreen(
                                 onRestoreDefaultStations = onRestoreDefaultStations,
                                 extras = extras,
                                 onRadioTimeshiftChange = onRadioTimeshiftChange,
-                                alarmLabel = alarmLabel,
-                                onOpenAlarm = onOpenAlarm,
                                 onOpenRecordings = onOpenRecordings
                             )
                         }
@@ -410,7 +410,6 @@ fun SettingsScreen(
                                 onRoadNoiseDspChange = onRoadNoiseDspChange,
                                 onCarCabinProfileChange = onCarCabinProfileChange,
                                 onAutoParkingBookmarkChange = onAutoParkingBookmarkChange,
-                                onSleepShakeExtendChange = onSleepShakeExtendChange,
                                 onCarKeepScreenOnChange = onCarKeepScreenOnChange,
                                 onBluetoothAutoPlayChange = onBluetoothAutoPlayChange,
                                 onRefreshBatteryStatus = onRefreshBatteryStatus,
@@ -422,8 +421,7 @@ fun SettingsScreen(
                                 brand = brand
                             )
                         }
-
-                        
+                        SettingsSection.ALARM -> AlarmSettings(state, alarmLabel, onOpenAlarm, onSleepShakeExtendChange)
                         SettingsSection.SALON -> {
                             if (salonActions != null) SalonSettingsSection(state, extras.salon, salonActions)
                         }

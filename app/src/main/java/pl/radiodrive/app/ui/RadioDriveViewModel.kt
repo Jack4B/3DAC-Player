@@ -729,7 +729,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             outcome.addedOrUpdated == 0 && outcome.removed == 0 ->
                 "Bez zmian: ${plural(outcome.unchanged, "utwór", "utwory", "utworów")}"
             else ->
-                "Zaktualizowano: +${outcome.addedOrUpdated} / -${outcome.removed} (z cache: ${outcome.unchanged})"
+                "Zaktualizowano: +${outcome.addedOrUpdated} / -${outcome.removed} · bez zmian: ${outcome.unchanged}"
         }
         _musicSync.value = LibrarySyncSummary(false, msg)
     }
@@ -739,7 +739,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             _audiobookSync.value = LibrarySyncSummary(false, "")
             return@withLock
         }
-        _audiobookSync.value = LibrarySyncSummary(true, "Indeksuję przyrostowo audiobooki...")
+        _audiobookSync.value = LibrarySyncSummary(true, "Szukam nowych książek…")
         val fetchOnline = prefs.settingsFlow.first().fetchCoversOnline
         val outcome = indexer.syncAudiobooksIncremental(uris, fetchOnlineCovers = fetchOnline)
         _audiobooks.value = outcome.audiobooks
@@ -958,19 +958,19 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val stationName = st.currentStation?.name ?: "Radio"
         val title = st.liveTitle.trim()
         if (title.length < 4 || title.equals(stationName, ignoreCase = true)) {
-            _userFeedback.value = "Stacja nie przesyła teraz tytułu utworu (ICY)."
+            _userFeedback.value = "Stacja nie przesyła teraz tytułu utworu."
             return
         }
         viewModelScope.launch {
             val added = prefs.saveRadioTrack(stationName, title)
-            _userFeedback.value = if (added) "Zapamiętano z radia: $title" else "Ten utwór jest już na liście Radar."
+            _userFeedback.value = if (added) "Zapamiętano z radia: $title" else "Ten utwór jest już zapisany."
         }
     }
 
     fun saveRadioHistoryEntryToRadar(entry: RadioHistoryEntry) {
         viewModelScope.launch {
             val added = prefs.saveRadioTrack(entry.stationName, entry.trackTitle)
-            _userFeedback.value = if (added) "Dodano do Radaru: ${entry.trackTitle}" else "Utwór już jest w Radarze."
+            _userFeedback.value = if (added) "Zapisano: ${entry.trackTitle}" else "Ten utwór jest już zapisany."
         }
     }
 
@@ -1100,7 +1100,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val idx = queue.indexOfFirst { it.uriString == track.uriString }.coerceAtLeast(0)
         val queueTitle = track.album.ifBlank { track.title }
         playOfflineQueue(queueTitle, queue, idx)
-        _userFeedback.value = "Przełączono na lokalne Hi-Fi: ${track.title}"
+        _userFeedback.value = "Gra z telefonu: ${track.title}"
     }
 
     fun refreshShizukuStatus() {
