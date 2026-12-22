@@ -344,56 +344,56 @@ fun UniversalHeroPlayerCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = when {
-                        isAdBusy -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
-                        state.isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
-                        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (state.isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                        else Color.White.copy(alpha = if (isDark) 0.12f else 0.4f)
-                    ),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = when {
+                            isAdBusy -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
+                            state.isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else Color.White.copy(alpha = if (isDark) 0.12f else 0.4f)
+                        )
                     ) {
-                        AnimatedAudioBars(
-                            isPlaying = state.isPlaying && !state.isBuffering,
-                            color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
-                            else MaterialTheme.colorScheme.primary,
-                            maxHeight = 12.dp
-                        )
-                        Text(
-                            text = when {
-                                isRadio && state.adGuard.isStrippingPreRoll -> "PRE-ROLL BLOKADA"
-                                isRadio && state.adGuard.isSkippingAd -> "AD-GUARD"
-                                isRadio && state.currentStation?.isAdFree == true -> "RADIO · BEZ REKLAM"
-                                isRadio -> "RADIO · LIVE"
-                                isMusic -> "MUZYKA"
-                                else -> "KSIĄŻKA · ${String.format(Locale.US, "%.2gx", state.playbackSpeed)}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
-                            else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AnimatedAudioBars(
+                                isPlaying = state.isPlaying && !state.isBuffering,
+                                color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
+                                else MaterialTheme.colorScheme.primary,
+                                maxHeight = 12.dp
+                            )
+                            Text(
+                                text = when {
+                                    isRadio && state.adGuard.isStrippingPreRoll -> "PRE-ROLL BLOKADA"
+                                    isRadio && state.adGuard.isSkippingAd -> "AD-GUARD"
+                                    isRadio && state.currentStation?.isAdFree == true -> "RADIO · BEZ REKLAM"
+                                    isRadio -> "RADIO · LIVE"
+                                    isMusic -> "MUZYKA"
+                                    else -> "KSIĄŻKA · ${String.format(Locale.US, "%.2gx", state.playbackSpeed)}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(0.05f))
-
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    // the button always sits at the edge
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 ) {
                     if (formatText.isNotBlank() || state.settings.eqEnabled) {
                         Surface(
@@ -422,7 +422,7 @@ fun UniversalHeroPlayerCard(
                         shape = CircleShape,
                         color = if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = if (isDark) 0.16f else 0.6f)),
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -556,11 +556,6 @@ fun UniversalHeroPlayerCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = "1 KLIK",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }

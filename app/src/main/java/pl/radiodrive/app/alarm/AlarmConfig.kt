@@ -28,7 +28,10 @@ data class AlarmConfig(
     val source: AlarmSource = AlarmSource.LAST_STATION,
     val stationId: String = "",
     val playlistId: String = "",
-    val fadeInSec: Int = 60
+    val fadeInSec: Int = 60,
+    /** Media volume while it plays, in percent; 0 = as set on the phone (raised when muted). */
+    val volumePercent: Int = 0,
+    val snoozeMin: Int = 10
 ) {
     val isRepeating: Boolean get() = days.isNotEmpty()
 
@@ -41,9 +44,23 @@ data class AlarmConfig(
         .put("station", stationId)
         .put("playlist", playlistId)
         .put("fade", fadeInSec)
+        .put("volume", volumePercent)
+        .put("snooze", snoozeMin)
         .toString()
 
     companion object {
+        val SNOOZE_CHOICES = listOf(5, 10, 15, 20)
+
+        /** Used when the phone is muted at the time of the alarm: a silent alarm wakes nobody. */
+        const val MUTED_VOLUME_PERCENT = 40
+
+        /** The media volume step for the alarm, or null when [current] stays. */
+        fun volumeIndex(volumePercent: Int, current: Int, max: Int): Int? {
+            if (max <= 0) return null
+            val percent = if (volumePercent > 0) volumePercent else if (current > 0) return null else MUTED_VOLUME_PERCENT
+            return Math.round(max * percent / 100f).coerceIn(1, max)
+        }
+
         val DAY_ORDER = listOf(
             Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY,
             Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY
@@ -65,7 +82,9 @@ data class AlarmConfig(
                     source = AlarmSource.of(o.optString("source")),
                     stationId = o.optString("station"),
                     playlistId = o.optString("playlist"),
-                    fadeInSec = o.optInt("fade", 60).coerceIn(0, 300)
+                    fadeInSec = o.optInt("fade", 60).coerceIn(0, 300),
+                    volumePercent = o.optInt("volume", 0).coerceIn(0, 100),
+                    snoozeMin = o.optInt("snooze", 10).takeIf { it in SNOOZE_CHOICES } ?: 10
                 )
             }.getOrDefault(AlarmConfig())
         }

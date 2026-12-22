@@ -1,5 +1,10 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.CompositionLocalProvider
+import pl.radiodrive.app.util.plural
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -114,14 +119,14 @@ import androidx.compose.material3.OutlinedSecureTextField
 
 enum class SettingsSection(val titlePl: String) {
     APPEARANCE("Wygląd i interfejs"),
-    AUDIO("Dźwięk i Studio DSP"),
+    AUDIO("Dźwięk i korektor"),
     RADIO("Radio i blokada reklam"),
     SALON("Tryb Salon (praca przy suszarce)"),
     HEARING("Test słuchu i korekcja"),
     PODCASTS("Podcasty i YouTube"),
-    LIBRARY("Biblioteka, okładki i pamięć"),
-    CAR_BATTERY("Samochód, OEM i Shizuku"),
-    UPDATES("Aktualizacja aplikacji (GitHub)")
+    LIBRARY("Biblioteka i kopie zapasowe"),
+    CAR_BATTERY("Samochód i praca w tle"),
+    UPDATES("Aktualizacje i pomoc")
 }
 
 /**
@@ -221,10 +226,22 @@ fun SettingsScreen(
     val context = LocalContext.current
     val brand = remember { BatteryGuardHelper.detectBrand() }
     var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
-
-    BackHandler {
-        if (activeSection != null) activeSection = null else onClose()
+    var query by rememberSaveable { mutableStateOf("") }
+    /** The title of the option opened from the search, to scroll to and mark. */
+    var target by remember { mutableStateOf<String?>(null) }
+    val hiddenSections = remember(salonActions, hearingActions, podcastActions) {
+        setOfNotNull(
+            SettingsSection.SALON.takeIf { salonActions == null },
+            SettingsSection.HEARING.takeIf { hearingActions == null },
+            SettingsSection.PODCASTS.takeIf { podcastActions == null }
+        )
     }
+    fun back() {
+        target = null
+        if (activeSection != null) activeSection = null else if (query.isNotBlank()) query = "" else onClose()
+    }
+
+    BackHandler { back() }
 
     val totalTracks = remember(state.offlineFolders) { state.offlineFolders.sumOf { it.trackCount } }
     val totalMusicMs = remember(state.offlineFolders) {
@@ -253,7 +270,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(onClick = { if (activeSection != null) activeSection = null else onClose() }) {
+                IconButton(onClick = ::back) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wstecz")
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -298,8 +315,16 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    CompositionLocalProvider(LocalSettingsTarget provides target) {
                     when (section) {
                         null -> {
+                            SonoraPillSearchBar(query = query, onQueryChange = { query = it }, placeholder = "Szukaj w ustawieniach")
+                            if (query.isNotBlank()) {
+                                SettingsSearchResults(SettingsSearch.find(query, hiddenSections)) {
+                                    target = it.title
+                                    activeSection = it.section
+                                }
+                            } else {
                             // ==================== SETTINGS MAIN HUB (5 LOGICAL SECTIONS) ====================
                             SettingsHubCategoryCard(
                                 icon = Icons.Rounded.Palette,
@@ -320,7 +345,7 @@ fun SettingsScreen(
                                 subtitle = if (state.settings.eqEnabled) {
                                     "EQ: ${state.settings.eqPreset.labelPl} · Bass ${state.settings.bassBoostStrength / 10}%"
                                 } else {
-                                    "Korektor wyłączony (Flat) · ${state.settings.repeatMode.labelPl}"
+                                    "Korektor wyłączony"
                                 },
                                 accentColor = Color(0xFF0EA5E9),
                                 onClick = { activeSection = SettingsSection.AUDIO }
@@ -369,7 +394,7 @@ fun SettingsScreen(
                             SettingsHubCategoryCard(
                                 icon = Icons.Rounded.LibraryMusic,
                                 title = SettingsSection.LIBRARY.titlePl,
-                                subtitle = "$totalTracks utworów · ${state.audiobooks.size} książek · Cache $cacheLabel",
+                                subtitle = "${plural(totalTracks, "utwór", "utwory", "utworów")} · ${plural(state.audiobooks.size, "książka", "książki", "książek")} · Pamięć podręczna $cacheLabel",
                                 accentColor = Color(0xFF8B5CF6),
                                 onClick = { activeSection = SettingsSection.LIBRARY }
                             )
@@ -402,6 +427,7 @@ fun SettingsScreen(
                                 alertBadge = hasNewUpdate,
                                 onClick = { activeSection = SettingsSection.UPDATES }
                             )
+                            }
                         }
 
                         // ==================== 1. APPEARANCE & INTERFACE ====================
@@ -443,8 +469,8 @@ fun SettingsScreen(
                                 }
 
                                 SettingsSwitchRow(
-                                    title = "AMOLED Czysta Czerń (#000000)",
-                                    subtitle = "Idealna w nocy w aucie — zero szarej poświaty na ekranach OLED.",
+                                    title = "Czarne tło",
+                                    subtitle = "Czysta czerń (AMOLED) zamiast ciemnoszarej: bez poświaty w nocy i mniej prądu na ekranach OLED.",
                                     checked = state.settings.amoledPureBlack,
                                     onCheckedChange = onAmoledPureBlackChange
                                 )
@@ -563,7 +589,7 @@ fun SettingsScreen(
 
                         // ==================== 2. AUDIO & EQUALIZER (DSP) ====================
                         SettingsSection.AUDIO -> {
-                            SettingsGroupCard("Silnik Audio 64-bit DSP & Korektor EQ") {
+                            SettingsGroupCard("Korektor i brzmienie") {
                                 val fmt = state.audioFormat.toDisplayString()
                                 if (fmt.isNotBlank()) {
                                     Text(
@@ -597,38 +623,38 @@ fun SettingsScreen(
                                 }
 
                                 SettingsSwitchRow(
-                                    title = "Bit-Perfect Pure Direct (Hi-Res FLAC)",
-                                    subtitle = "100% obejście DSP i korekcji — czysty 32-bit Float / 24-bit PCM prosto na przetwornik DAC.",
+                                    title = "Dźwięk bez żadnych zmian",
+                                    subtitle = "Bit-Perfect Pure Direct: plik trafia prosto do przetwornika (DAC), z pominięciem korektora i efektów.",
                                     checked = state.settings.bitPerfectDirect,
                                     onCheckedChange = onBitPerfectDirectChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Auto-Profile DSP per urządzenie (BT / DAC / Głośnik)",
-                                    subtitle = "Zapamiętuje osobne ustawienia EQ, Lampy i Sceny 3D osobno dla auta, słuchawek, USB DAC i głośnika.",
+                                    title = "Osobne ustawienia dla każdego urządzenia",
+                                    subtitle = "Auto-Profile DSP: korektor, lampa i scena 3D zapamiętane oddzielnie dla auta, słuchawek, USB DAC i głośnika.",
                                     checked = state.settings.perDeviceAudioProfilesEnabled,
                                     onCheckedChange = onPerDeviceAudioProfilesChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Kontur ISO-226 (Fletcher-Munson)",
-                                    subtitle = "Przy cichym słuchaniu automatycznie kompensuje utratę basu i góry ludzkiego ucha.",
+                                    title = "Pełny dźwięk przy cichym słuchaniu",
+                                    subtitle = "Kontur ISO-226: gdy grasz cicho, ucho gorzej słyszy bas i górę, więc są lekko podbijane.",
                                     checked = state.settings.psychoacousticContourEnabled,
                                     onCheckedChange = onPsychoacousticContourChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Inteligentny Auto-EQ per źródło (3-w-1)",
-                                    subtitle = "Automatycznie przełącza profil na Wokal przy audiobookach, wyważa Radio 357 i zachowuje pełny bas dla muzyki FLAC/MP3.",
+                                    title = "Korektor dobierany do źródła",
+                                    subtitle = "Auto-EQ: automatycznie przełącza profil na Wokal przy audiobookach, wyważa Radio 357 i zachowuje pełny bas dla muzyki FLAC/MP3.",
                                     checked = state.settings.autoSourceEqEnabled,
                                     onCheckedChange = onAutoSourceEqChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Wyrównanie głośności w aucie (Kompresor DSP 2.0)",
-                                    subtitle = "3-pasmowy DynamicsProcessing wydobywa ciche dialogi i wokal ponad szum opon i silnika.",
+                                    title = "Wyrównanie głośności w aucie",
+                                    subtitle = "3-pasmowy kompresor wydobywa ciche dialogi i wokal ponad szum opon i silnika.",
                                     checked = state.settings.carCompressorEnabled,
                                     onCheckedChange = onCarCompressorChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "True-Peak Soft Limiter (-0.5 dBFS)",
-                                    subtitle = "Miękka krzywa tanh chroni DAC i głośniki przed przesterem przy wysokim basie.",
+                                    title = "Ochrona przed przesterem",
+                                    subtitle = "True-Peak Soft Limiter (-0.5 dBFS): łagodnie ogranicza szczyty, gdy podbijesz bas.",
                                     checked = state.settings.limiterEnabled,
                                     onCheckedChange = onLimiterChange
                                 )
@@ -636,19 +662,19 @@ fun SettingsScreen(
 
                             SettingsGroupCard("Odtwarzanie i pamięć sesji") {
                                 SettingsSwitchRow(
-                                    title = "Pamiętaj ostatnią sesję przy starcie",
-                                    subtitle = "Przywraca ostatnią stację radiową, dokładny utwór i sekundę FLAC lub rozdział audiobooka po ponownym otwarciu.",
+                                    title = "Pamiętaj, co grało ostatnio",
+                                    subtitle = "Po otwarciu aplikacji czeka ostatnia stacja, utwór albo rozdział, dokładnie w tym samym miejscu.",
                                     checked = state.settings.resumeLastSessionOnStart,
                                     onCheckedChange = onResumeLastSessionChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Auto-odtwarzanie przy uruchomieniu",
+                                    title = "Graj od razu po uruchomieniu",
                                     subtitle = "Od razu wznawia dźwięk z przywróconej sesji po otwarciu aplikacji.",
                                     checked = state.settings.autoPlayOnStartup,
                                     onCheckedChange = onAutoPlayOnStartupChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Odtwarzanie losowe (Shuffle)",
+                                    title = "Odtwarzanie losowe",
                                     subtitle = "Miesza kolejność utworów w kolejkach offline.",
                                     checked = state.settings.shuffleOffline,
                                     onCheckedChange = { onToggleShuffle() }
@@ -717,16 +743,16 @@ fun SettingsScreen(
                                 )
                             }
 
-                            SettingsGroupCard("Silnik wycinania reklam (3 warstwy)") {
+                            SettingsGroupCard("Pomijanie reklam") {
                                 SettingsSwitchRow(
-                                    title = "Blokada pre-roll i metadanych ICY",
-                                    subtitle = "Odrzuca reklamy startowe (Revma) i rozpoznaje bloki reklamowe (START_AD_BREAK).",
+                                    title = "Wycinaj reklamy startowe i bloki reklam",
+                                    subtitle = "Rozpoznaje je po znacznikach, które stacja wysyła razem z dźwiękiem (pre-roll i metadane ICY).",
                                     checked = state.settings.adSkipEnabled,
                                     onCheckedChange = onAdSkipEnabledChange
                                 )
                                 SettingsSwitchRow(
-                                    title = "Analiza akustyczna PCM na żywo",
-                                    subtitle = "Wykrywa gęste bloki reklamowe oddzielone mikro-ciszą na stacjach komercyjnych.",
+                                    title = "Rozpoznawaj reklamy po dźwięku",
+                                    subtitle = "Analiza na żywo wykrywa gęste bloki reklamowe oddzielone mikro-ciszą na stacjach komercyjnych.",
                                     checked = state.settings.acousticAdDetectionEnabled,
                                     onCheckedChange = onAcousticAdDetectionChange
                                 )
@@ -832,14 +858,14 @@ fun SettingsScreen(
                                 FilledTonalButton(onClick = onOpenLibraryAudit, shape = RoundedCornerShape(14.dp)) { Text("Sprawdź bibliotekę") }
                             }
 
-                            SettingsGroupCard("Statystyki biblioteki (SQLite Cache)") {
+                            SettingsGroupCard("Zawartość biblioteki") {
                                 Text(
-                                    text = "Muzyka: $totalTracks utworów w ${state.offlineFolders.size} katalogach" +
+                                    text = "Muzyka: ${plural(totalTracks, "utwór", "utwory", "utworów")} w ${plural(state.offlineFolders.size, "folderze", "folderach", "folderach")}" +
                                         if (totalMusicMs > 0L) " (${TimeFormatters.formatCompactRemaining(totalMusicMs)})" else "",
                                     style = MaterialTheme.typography.bodyLarge
                                 )
                                 Text(
-                                    text = "Audiobooki: ${state.audiobooks.size} książek w ${state.audiobookFolderUris.size} katalogach" +
+                                    text = "Audiobooki: ${plural(state.audiobooks.size, "książka", "książki", "książek")} w ${plural(state.audiobookFolderUris.size, "folderze", "folderach", "folderach")}" +
                                         if (totalBooksMs > 0L) " (${TimeFormatters.formatCompactRemaining(totalBooksMs)})" else "",
                                     style = MaterialTheme.typography.bodyLarge
                                 )
@@ -893,7 +919,7 @@ fun SettingsScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(folder.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text("${folder.trackCount} plików", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(plural(folder.trackCount, "plik", "pliki", "plików"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                                 IconButton(onClick = { onRemoveMusicFolder(folder.uriString) }) {
                                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Odepnij folder muzyki")
@@ -918,7 +944,7 @@ fun SettingsScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text("$count książek", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(plural(count, "książka", "książki", "książek"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                                 IconButton(onClick = { onRemoveAudiobookFolder(uri) }) {
                                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Odepnij folder książek")
@@ -929,7 +955,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            SettingsGroupCard("Okładki, audiobooki i czyszczenie cache") {
+                            SettingsGroupCard("Okładki, audiobooki i pamięć podręczna") {
                                 SettingsSwitchRow(
                                     title = "Pobieraj brakujące okładki z internetu",
                                     subtitle = "Automatycznie uzupełnia okładki płyt i książek w pamięci offline.",
@@ -1070,8 +1096,8 @@ fun SettingsScreen(
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 SettingsSwitchRow(
-                                    title = "Akustyka Jazdy GPS (Road-Noise 64-bit DSP)",
-                                    subtitle = "Powyżej 35 km/h automatycznie kompensuje w 64-bit szum opon (62 Hz) i wiatru (2.8 kHz) bez zmiany presetu EQ.",
+                                    title = "Dopasowanie do szumu jazdy",
+                                    subtitle = "Akustyka Jazdy GPS: powyżej 35 km/h podbija to, co zagłuszają opony i wiatr. Twój korektor się nie zmienia.",
                                     checked = state.settings.roadNoiseDspEnabled,
                                     onCheckedChange = onRoadNoiseDspChange
                                 )
@@ -1103,7 +1129,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            SettingsGroupCard("Shizuku Pro Bridge (Opcjonalny tryb ekspercki)") {
+                            SettingsGroupCard("Shizuku (dla zaawansowanych)") {
                                 val isReady = shizukuStatus.state == ShizukuConnectionState.READY
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1229,7 +1255,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            SettingsGroupCard("Ochrona przed ubijaniem w tle (${brand.displayName})") {
+                            SettingsGroupCard("Praca w tle", "Telefon ${brand.displayName} może sam zamykać aplikacje, które grają w tle.") {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1293,7 +1319,7 @@ fun SettingsScreen(
                         }
 
                         SettingsSection.UPDATES -> {
-                            SettingsGroupCard("Aktualizacje 3DAC Player (GitHub Releases)") {
+                            SettingsGroupCard("Aktualizacje") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1486,6 +1512,7 @@ fun SettingsScreen(
                             DiagnosticsCard()
                         }
                     }
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -1561,6 +1588,7 @@ internal fun SettingsHubCategoryCard(
 @Composable
 internal fun SettingsGroupCard(
     title: String,
+    note: String? = null,
     content: @Composable () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -1571,7 +1599,7 @@ internal fun SettingsGroupCard(
             1.dp,
             if (isDark) Color.White.copy(alpha = 0.1f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().settingsTarget(title)
     ) {
         Column(
             modifier = Modifier
@@ -1585,6 +1613,7 @@ internal fun SettingsGroupCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
+            if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             content()
         }
     }
@@ -1597,8 +1626,12 @@ internal fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    // the whole row switches, not only the small switch at its end
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsTarget(title)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1606,7 +1639,7 @@ internal fun SettingsSwitchRow(
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

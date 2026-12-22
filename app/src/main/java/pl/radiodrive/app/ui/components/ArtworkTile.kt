@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -112,9 +113,12 @@ fun CoverArtworkBox(
                 modifier = if (isLogoMode) Modifier.fillMaxSize().padding(4.dp) else Modifier.fillMaxSize()
             )
         } else {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // a small cover has room for the icon only
+            val withLabel = maxHeight >= 52.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(6.dp)
+                modifier = Modifier.padding(if (withLabel) 6.dp else 2.dp)
             ) {
                 Icon(
                     imageVector = fallbackIcon,
@@ -122,14 +126,15 @@ fun CoverArtworkBox(
                     tint = Color.White.copy(alpha = 0.9f),
                     modifier = Modifier.size(if (isLogoMode) 18.dp else 28.dp)
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = fallbackLabel.take(4).uppercase(),
+                if (withLabel) Spacer(modifier = Modifier.height(2.dp))
+                if (withLabel) Text(
+                    text = fallbackLabel.take(4).trim().uppercase(),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
                 )
+            }
             }
         }
     }

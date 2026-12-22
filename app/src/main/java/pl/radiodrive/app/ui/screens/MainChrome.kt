@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.ui.semantics.contentDescription
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -272,7 +273,7 @@ internal fun FloatingGlassMiniPlayer(
                     )
                 }
 
-                IconButton(onClick = onSecondaryAction, modifier = Modifier.size(38.dp)) {
+                IconButton(onClick = onSecondaryAction, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = when (state.activeSource) {
                             PlaybackSource.RADIO -> Icons.Rounded.FastForward
@@ -296,13 +297,13 @@ internal fun FloatingGlassMiniPlayer(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
                         CircularProgressIndicator(
                             color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).semantics { contentDescription = "Łączę. Dotknij, aby zatrzymać" }
                         )
                     } else {
                         Icon(

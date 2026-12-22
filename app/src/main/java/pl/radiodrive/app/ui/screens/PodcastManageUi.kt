@@ -362,10 +362,10 @@ private fun ManageRow(
             if (!selecting) {
                 if (canMoveUp || canMoveDown) {
                     Column {
-                        IconButton(onClick = { actions.move(sub.feedUrl, -1) }, enabled = canMoveUp, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { actions.move(sub.feedUrl, -1) }, enabled = canMoveUp, modifier = Modifier.size(48.dp, 38.dp)) {
                             Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Wyżej")
                         }
-                        IconButton(onClick = { actions.move(sub.feedUrl, 1) }, enabled = canMoveDown, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { actions.move(sub.feedUrl, 1) }, enabled = canMoveDown, modifier = Modifier.size(48.dp, 38.dp)) {
                             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Niżej")
                         }
                     }

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -116,7 +117,7 @@ fun GlobalSearchSheet(
                         ResultRow(Icons.Rounded.Radio, st.name, st.subtitle) { pick { actions.playStation(st) } }
                     }
                     section("Artyści", results.artists, { "ar_" + it.id }) { g ->
-                        ResultRow(Icons.Rounded.Person, g.title, "${g.trackCount} utworów") { pick { actions.openGroup(g) } }
+                        ResultRow(Icons.Rounded.Person, g.title, plural(g.trackCount, "utwór", "utwory", "utworów")) { pick { actions.openGroup(g) } }
                     }
                     section("Albumy", results.albums, { "al_" + it.id }) { g ->
                         ResultRow(Icons.Rounded.Album, g.title, g.subtitle) { pick { actions.openGroup(g) } }
@@ -137,7 +138,7 @@ fun GlobalSearchSheet(
                         ) { pick { actions.playBookmark(b, bm) } }
                     }
                     section("Playlisty", results.playlists, { "pl_" + it.id }) { p ->
-                        ResultRow(Icons.AutoMirrored.Rounded.PlaylistPlay, p.name, "${p.entries.size} utworów · odtwórz") { pick { actions.playPlaylist(p) } }
+                        ResultRow(Icons.AutoMirrored.Rounded.PlaylistPlay, p.name, "${plural(p.entries.size, "utwór", "utwory", "utworów")} · odtwórz") { pick { actions.playPlaylist(p) } }
                     }
                     section("Podcasty", results.podcasts, { "pc_" + it.feedUrl }) { sub ->
                         ResultRow(Icons.Rounded.Podcasts, sub.title, sub.author) { pick { actions.openPodcast(sub) } }

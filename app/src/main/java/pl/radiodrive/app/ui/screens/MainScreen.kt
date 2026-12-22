@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
@@ -181,7 +182,16 @@ fun MainScreen(
     onClearRecent: () -> Unit = {},
     /** An action that "Cofnij" can take back (shown in the snackbar). */
     undoLabel: String? = null,
-    onUndo: () -> Unit = {}
+    onUndo: () -> Unit = {},
+    bookSortOrder: AudiobookSortOrder = AudiobookSortOrder.RECENT,
+    onBookSortOrderChange: (AudiobookSortOrder) -> Unit = {},
+    /** The wake-up alarm plays now. */
+    alarmRinging: Boolean = false,
+    onSnoozeAlarm: () -> Unit = {},
+    onStopAlarm: () -> Unit = {},
+    /** An audiobook being divided into parts. */
+    bookSplit: pl.radiodrive.app.ui.BookSplitState? = null,
+    onCancelBookSplit: () -> Unit = {}
 ) {
     val tabOrder = state.settings.tabOrder.ifEmpty { MainTab.defaultOrder }
     val resolvedStartupTab = remember(state.settings.startupTab, tabOrder) {
@@ -203,7 +213,6 @@ fun MainScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var bookSearchQuery by rememberSaveable { mutableStateOf("") }
     var bookFilter by rememberSaveable { mutableStateOf(state.settings.defaultAudiobookFilter) }
-    var bookSortOrder by rememberSaveable { mutableStateOf(AudiobookSortOrder.RECENT) }
     var radioFilterMode by rememberSaveable { mutableIntStateOf(0) } // 0=Wszystkie, 1=Ulubione, 2=Bez reklam
     var selectedCommuteMin by remember { mutableStateOf<Int?>(null) }
     var expandedFolderUri by remember { mutableStateOf<String?>(null) }
@@ -404,12 +413,12 @@ fun MainScreen(
 
     val topSubtitle = when (selectedTab) {
         MainTab.HOME -> "3DAC Player · 3-w-1"
-        MainTab.RADIO -> "${state.stations.size} stacji · Ad-Guard"
-        MainTab.MUSIC -> "${allOfflineTracks.size} utworów · ${albumGroups.size} płyt"
-        MainTab.AUDIOBOOKS -> "${state.audiobooks.size} audiobooków"
+        MainTab.RADIO -> "${plural(state.stations.size, "stacja", "stacje", "stacji")}"
+        MainTab.MUSIC -> "${plural(allOfflineTracks.size, "utwór", "utwory", "utworów")} · ${plural(albumGroups.size, "płyta", "płyty", "płyt")}"
+        MainTab.AUDIOBOOKS -> "${plural(state.audiobooks.size, "audiobook", "audiobooki", "audiobooków")}"
         MainTab.PODCASTS -> podcastTab?.let { pt ->
             val newTotal = pt.newTotal
-            "${pt.subscriptions.size} subskrypcji" + if (newTotal > 0) " · $newTotal nowych" else ""
+            "${plural(pt.subscriptions.size, "subskrypcja", "subskrypcje", "subskrypcji")}" + if (newTotal > 0) " · ${plural(newTotal, "nowy", "nowe", "nowych")}" else ""
         } ?: "Podcasty"
     }
 
@@ -451,6 +460,7 @@ fun MainScreen(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            if (alarmRinging) AlarmRingingCard(onSnoozeAlarm, onStopAlarm)
                             if (!state.errorMessage.isNullOrBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
@@ -698,6 +708,9 @@ fun MainScreen(
                                 }
                             }
                         }
+            if (alarmRinging) {
+                item(key = "alarm_banner") { AlarmRingingCard(onSnoozeAlarm, onStopAlarm) }
+            }
             if (!state.errorMessage.isNullOrBlank()) {
                 item(key = "error_banner") {
                     Surface(
@@ -1108,10 +1121,10 @@ fun MainScreen(
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = onRefreshMusicLibrary, modifier = Modifier.size(38.dp)) {
+                                    IconButton(onClick = onRefreshMusicLibrary, modifier = Modifier.size(48.dp)) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = "Odśwież przyrostowo", modifier = Modifier.size(20.dp))
                                     }
-                                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(38.dp)) {
+                                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
                                         Icon(
                                             imageVector = Icons.Rounded.Shuffle,
                                             contentDescription = "Losowo",
@@ -1121,7 +1134,7 @@ fun MainScreen(
                                         )
                                     }
                                     Box {
-                                        IconButton(onClick = { showSortMenu = true }, modifier = Modifier.size(38.dp)) {
+                                        IconButton(onClick = { showSortMenu = true }, modifier = Modifier.size(48.dp)) {
                                             Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sortuj", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                         }
                                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
@@ -1243,7 +1256,7 @@ fun MainScreen(
                                             for (group in rowItems) {
                                                 val totalDurMs = group.tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
                                                 val badge = when {
-                                                    group.isCollection -> "${group.subGroups.size} płyt"
+                                                    group.isCollection -> "${plural(group.subGroups.size, "płyta", "płyty", "płyt")}"
                                                     totalDurMs > 0L -> "${group.trackCount} · ${TimeFormatters.formatCompactRemaining(totalDurMs)}"
                                                     else -> "${group.trackCount} utw."
                                                 }
@@ -1430,6 +1443,9 @@ fun MainScreen(
 
                 // ==================== TAB: AUDIOBOOKI (AUDIOTEKA / VOICE) ====================
                 MainTab.AUDIOBOOKS -> {
+                    if (bookSplit != null) {
+                        item(key = "book_split") { BookSplitCard(bookSplit, onCancelBookSplit) }
+                    }
                     if (featuredAudiobook != null && bookSearchQuery.isBlank() && bookFilter == AudiobookFilter.ALL) {
                         item(key = "book_featured_resume") {
                             FeaturedAudiobookResumeCard(
@@ -1496,7 +1512,7 @@ fun MainScreen(
                                                         )
                                                     },
                                                     onClick = {
-                                                        bookSortOrder = option
+                                                        onBookSortOrderChange(option)
                                                         showBookSortMenu = false
                                                     }
                                                 )
@@ -1931,7 +1947,7 @@ private fun BatteryGuardCompactBanner(onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Text(
-                    text = "Dotknij, aby skonfigurować w dziale Samochód i bateria.",
+                    text = "Dotknij, aby skonfigurować w dziale Samochód i praca w tle.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                 )

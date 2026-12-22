@@ -1,5 +1,8 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import pl.radiodrive.app.util.plural
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -93,6 +96,14 @@ internal fun StationRowCard(
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    // On the highlighted row text takes the colour made for that background: accent on accent is hard to read.
+    val onRow = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else null
+    val badge = when {
+        onRow != null -> onRow
+        !station.isAdFree -> MaterialTheme.colorScheme.primary
+        MaterialTheme.colorScheme.background.luminance() < 0.5f -> Color(0xFF34D399)
+        else -> Color(0xFF047857)
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
@@ -124,7 +135,7 @@ internal fun StationRowCard(
                     if (isPlaying) {
                         AnimatedAudioBars(
                             isPlaying = true,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = onRow ?: MaterialTheme.colorScheme.primary,
                             maxHeight = 11.dp,
                             barWidth = 2.dp
                         )
@@ -133,7 +144,7 @@ internal fun StationRowCard(
                         text = station.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        color = onRow ?: MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -144,20 +155,19 @@ internal fun StationRowCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (station.isAdFree) Color(0xFF10B981).copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        color = badge.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = if (station.isAdFree) "BEZ REKLAM" else "AD-GUARD",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (station.isAdFree) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                            color = badge,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
                     Text(
                         text = station.subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = onRow?.copy(alpha = 0.9f) ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -165,23 +175,36 @@ internal fun StationRowCard(
                 }
             }
 
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Ulubiona stacja",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = onRow ?: if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp)
                 )
             }
 
             if (onDelete != null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Usuń stację",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                var showMenu by remember(station.id) { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Więcej: ${station.name}",
+                            tint = onRow ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Usuń stację") },
+                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -257,7 +280,7 @@ internal fun TrackListItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Ulubiony utwór",
@@ -267,7 +290,7 @@ internal fun TrackListItemCard(
             }
             if (onDelete != null || onPlayNext != null || onAddToQueue != null) {
                 Box {
-                    IconButton(onClick = { showMenu = true }, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Więcej opcji utworu",
@@ -331,7 +354,7 @@ internal fun FolderRowCard(
                     Text(text = folder.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         text = buildString {
-                            append("${folder.trackCount} plików")
+                            append(plural(folder.trackCount, "plik", "pliki", "plików"))
                             if (totalDur > 0L) append(" · ${TimeFormatters.formatCompactRemaining(totalDur)}")
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -368,7 +391,7 @@ internal fun FolderRowCard(
                     }
                     if (folder.tracks.size > 60) {
                         Text(
-                            text = "+ jeszcze ${folder.tracks.size - 60} utworów w kolejce",
+                            text = "+ jeszcze ${plural(folder.tracks.size - 60, "utwór", "utwory", "utworów")} w kolejce",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp, start = 4.dp)
@@ -830,7 +853,7 @@ internal fun SonoraPillSearchBar(
                 )
             }
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Wyczyść",

@@ -33,8 +33,8 @@ object TimeFormatters {
     fun formatSeconds(totalSeconds: Int): String = formatTimestamp(totalSeconds.coerceAtLeast(0) * 1000L)
 
     /**
-     * Human-readable remaining duration with hours, minutes, and seconds:
-     * e.g. "14h 10m 05s", "42m 18s", "35s".
+     * Human-readable remaining duration, with seconds only when it is short enough for them to matter:
+     * e.g. "14h 10m", "42m", "7m 18s", "35s".
      * Optionally adjusts for current audiobook playback speed (Voice style).
      */
     fun formatRemainingHms(ms: Long, playbackSpeed: Float = 1.0f): String {
@@ -45,27 +45,13 @@ object TimeFormatters {
         val minutes = (totalSec % 3600L) / 60L
         val seconds = totalSec % 60L
         return when {
-            hours > 0L -> String.format(Locale.US, "%dh %02dm %02ds", hours, minutes, seconds)
+            hours > 0L -> String.format(Locale.US, "%dh %02dm", hours, minutes)
+            minutes >= 10L -> "${minutes}m"
             minutes > 0L -> String.format(Locale.US, "%dm %02ds", minutes, seconds)
             else -> String.format(Locale.US, "%ds", seconds)
         }
     }
 
-    /**
-     * Compact card label for audiobook grid tiles:
-     * e.g. "14h 10m" or "42m 15s" (never "850m").
-     */
-    fun formatCompactRemaining(ms: Long, playbackSpeed: Float = 1.0f): String {
-        val safeSpeed = playbackSpeed.coerceIn(0.5f, 3.0f)
-        val adjustedMs = (ms.coerceAtLeast(0L) / safeSpeed).toLong()
-        val totalSec = adjustedMs / 1000L
-        val hours = totalSec / 3600L
-        val minutes = (totalSec % 3600L) / 60L
-        val seconds = totalSec % 60L
-        return when {
-            hours > 0L -> String.format(Locale.US, "%dh %02dm", hours, minutes)
-            minutes > 0L -> String.format(Locale.US, "%dm %02ds", minutes, seconds)
-            else -> String.format(Locale.US, "%ds", seconds)
-        }
-    }
+    /** Card label for grid tiles; the same as [formatRemainingHms]: "14h 10m", "42m", "7m 15s" (never "850m"). */
+    fun formatCompactRemaining(ms: Long, playbackSpeed: Float = 1.0f): String = formatRemainingHms(ms, playbackSpeed)
 }

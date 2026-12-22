@@ -379,6 +379,8 @@ class MainActivity : ComponentActivity() {
             }
             val extrasState by viewModel.extras.collectAsStateWithLifecycle()
             val bookSeries by viewModel.bookSeries.collectAsStateWithLifecycle()
+            val bookSplit by viewModel.bookSplitter.state.collectAsStateWithLifecycle()
+            val alarmRinging by viewModel.alarmRinging.collectAsStateWithLifecycle()
             // The device is captured when the picker opens, so switching headphones meanwhile changes nothing.
             var pendingAutoEqDevice by rememberSaveable { mutableStateOf("") }
             val autoEqLauncher = rememberLauncherForActivityResult(
@@ -649,6 +651,10 @@ class MainActivity : ComponentActivity() {
                     exactAlarmsAllowed = pl.radiodrive.app.alarm.AlarmScheduler.canScheduleExact(this@MainActivity),
                     onSave = viewModel::saveAlarm,
                     onTestNow = viewModel::testAlarm,
+                    mediaMuted = remember {
+                        getSystemService(android.media.AudioManager::class.java)
+                            ?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0
+                    },
                     onOpenExactAlarmSettings = {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                             quietly {
@@ -961,7 +967,14 @@ class MainActivity : ComponentActivity() {
                         onRemoveStation = viewModel::removeStation,
                         onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
                         onOpenSettings = openSettings,
-                        onEnterCarMode = { viewModel.setCarMode(true) }
+                        onEnterCarMode = { viewModel.setCarMode(true) },
+                        bookSortOrder = extrasState.audiobookSort,
+                        onBookSortOrderChange = viewModel::setAudiobookSort,
+                        alarmRinging = alarmRinging,
+                        onSnoozeAlarm = viewModel::snoozeAlarm,
+                        onStopAlarm = viewModel::stopAlarm,
+                        bookSplit = bookSplit,
+                        onCancelBookSplit = viewModel.bookSplitter::cancel
                     )
 
                     // Layer 2: Full-Screen Album / Artist Detail (slides horizontally)
@@ -1359,7 +1372,9 @@ class MainActivity : ComponentActivity() {
                         onClearCover = { viewModel.clearAudiobookCover(book.id) },
                         onDeleteBook = { pendingDeleteTarget = LibraryDeleteTarget.AudiobookItem(book) },
                         seriesChoice = extrasState.bookSeries[book.id],
-                        onSetSeries = { viewModel.setBookSeries(book.id, it) }
+                        onSetSeries = { viewModel.setBookSeries(book.id, it) },
+                        onSplitBySilence = { viewModel.bookSplitter.split(book) },
+                        onJoinParts = { viewModel.bookSplitter.join(book) }
                     )
                 }
 

@@ -51,6 +51,8 @@ data class ServicePlaybackSnapshot(
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,
     val sleepTimerRemainingSec: Int = 0,
+    /** The wake-up alarm started what plays now, and nobody has stopped or put it off yet. */
+    val alarmRinging: Boolean = false,
     val errorMessage: String? = null,
     val adGuard: AdGuardStatus = AdGuardStatus()
 )
@@ -89,7 +91,15 @@ interface ServiceCommandReceiver {
     fun radioSaveSong() {}
     /** Marks the current moment of the podcast episode playing now. */
     fun addEpisodeBookmark(note: String) {}
+    /** Pauses what plays or is still connecting, otherwise plays. */
     fun togglePlayPause()
+    /** Pauses whatever plays, or is about to. */
+    fun pausePlayback()
+    /** The chapters of [updated] changed: when it is in the player, it goes on from the same moment. */
+    fun reloadAudiobookChapters(updated: Audiobook) {}
+    /** The wake-up alarm is playing: silences it, or puts it off for the time set in it. */
+    fun stopAlarm() {}
+    fun snoozeAlarm() {}
     /** Voice/Assistant search ("play X"): plays the best library match, or resumes on no match. */
     fun playFromSearch(query: String)
     /** Resumes the last session (restored state, or the persisted one if nothing is loaded yet). */

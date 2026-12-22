@@ -52,12 +52,15 @@ private fun buildDarkPalette(
         onBackground = Color(0xFFECEFF1),
         surface = bg,
         onSurface = Color(0xFFECEFF1),
-        surfaceVariant = surf,
+        // Not the same as surfaceContainer: text on a card would otherwise get the dimmed onSurfaceVariant.
+        surfaceVariant = surfHigh.copy(blue = surfHigh.blue * 0.98f),
         onSurfaceVariant = Color(0xFFA6B4B8),
         surfaceContainerLow = surfLow,
         surfaceContainer = surf,
         surfaceContainerHigh = surfHigh,
-        outline = Color(0xFF354249),
+        surfaceContainerHighest = Color(0xFF2C353B),
+        // the edge of a text field and a switch that is off: has to be seen
+        outline = Color(0xFF71828A),
         outlineVariant = Color(0xFF262E33),
         error = Color(0xFFF87171),
         onError = Color(0xFF450A0A)
@@ -91,7 +94,8 @@ private fun buildLightPalette(
     surfaceContainerLow = Color(0xFFEDF2F1),
     surfaceContainer = Color(0xFFFFFFFF),
     surfaceContainerHigh = Color(0xFFE4E9E8),
-    outline = Color(0xFFBECAC7),
+    surfaceContainerHighest = Color(0xFFDDE4E2),
+    outline = Color(0xFF7A8986),
     outlineVariant = Color(0xFFD5DFDC),
     error = Color(0xFFDC2626),
     onError = Color.White

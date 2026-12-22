@@ -59,7 +59,10 @@ fun AlarmSheet(
     playlists: List<UserPlaylist>,
     exactAlarmsAllowed: Boolean,
     onSave: (AlarmConfig) -> Unit,
-    onTestNow: () -> Unit,
+    /** Plays the alarm as it is set on the screen, also when not saved yet. */
+    onTestNow: (AlarmConfig) -> Unit,
+    /** The phone's media volume is at zero now. */
+    mediaMuted: Boolean = false,
     onOpenExactAlarmSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -161,6 +164,40 @@ fun AlarmSheet(
                 steps = 11
             )
 
+            Text(
+                if (draft.volumePercent == 0) "Głośność: taka jak w telefonie" else "Głośność: ${draft.volumePercent}%",
+                style = MaterialTheme.typography.labelLarge
+            )
+            ValueSlider(
+                value = draft.volumePercent.toFloat(),
+                onValueChange = { draft = draft.copy(volumePercent = Math.round(it / 5f) * 5) },
+                valueRange = 0f..100f,
+                steps = 19
+            )
+            if (draft.volumePercent == 0 && mediaMuted) {
+                Text(
+                    "Multimedia są teraz wyciszone. Jeśli tak zostanie, budzik sam ustawi ${AlarmConfig.MUTED_VOLUME_PERCENT}%.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Text(
+                "Po „Zatrzymaj” albo „Drzemka” wraca poprzednia głośność.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Text("Drzemka", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AlarmConfig.SNOOZE_CHOICES.forEach { minutes ->
+                    FilterChip(
+                        selected = draft.snoozeMin == minutes,
+                        onClick = { draft = draft.copy(snoozeMin = minutes) },
+                        label = { Text("$minutes min") }
+                    )
+                }
+            }
+
             if (!exactAlarmsAllowed) {
                 Text(
                     "Android nie zezwala aplikacji na dokładne alarmy – budzik może się spóźnić.",
@@ -171,7 +208,7 @@ fun AlarmSheet(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onTestNow, modifier = Modifier.weight(1f)) { Text("Wypróbuj teraz") }
+                OutlinedButton(onClick = { onTestNow(current) }, modifier = Modifier.weight(1f)) { Text("Wypróbuj teraz") }
                 Spacer(Modifier.width(2.dp))
                 Button(onClick = { onSave(current); onDismiss() }, modifier = Modifier.weight(1f)) { Text("Zapisz") }
             }

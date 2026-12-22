@@ -61,7 +61,7 @@ class SalonCalibrationController(private val scope: CoroutineScope, private val 
     fun begin() {
         val s = _state.value ?: return
         // Calibrate in silence: pause whatever is playing.
-        PlaybackEngineBridge.commandReceiver?.let { if (PlaybackEngineBridge.snapshot.value.isPlaying) it.togglePlayPause() }
+        PlaybackEngineBridge.commandReceiver?.pausePlayback()
         val micOpen = SalonMic.acquire(context, HOLDER)
         dryerReadings.clear()
         if (micOpen) {

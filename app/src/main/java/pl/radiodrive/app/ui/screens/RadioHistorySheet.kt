@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.OutlinedTextField
 import android.content.ClipData
@@ -116,7 +117,7 @@ internal fun RadioHistorySheet(
                             val exported = SmartLibraryEngine.formatRadarPlaylistText(savedTracks)
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
                             clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player Radar", exported))
-                            onCopied("Lista Radar (${savedTracks.size} utworów)")
+                            onCopied("Lista Radar (${plural(savedTracks.size, "utwór", "utwory", "utworów")})")
                         },
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -230,17 +231,17 @@ internal fun RadioHistorySheet(
                                                 Text(entry.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 Text(entry.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                             }
-                                            IconButton(onClick = { onSaveEntryToRadar(entry) }, modifier = Modifier.size(34.dp)) {
+                                            IconButton(onClick = { onSaveEntryToRadar(entry) }, modifier = Modifier.size(48.dp)) {
                                                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Zapisz do Radaru", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                             }
-                                            IconButton(onClick = { onOpenLyrics(entry.trackTitle) }, modifier = Modifier.size(34.dp)) {
+                                            IconButton(onClick = { onOpenLyrics(entry.trackTitle) }, modifier = Modifier.size(48.dp)) {
                                                 Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                             }
                                             IconButton(onClick = {
                                                 val search = android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH)
                                                     .putExtra(android.app.SearchManager.QUERY, entry.trackTitle)
                                                 quietly { context.startActivity(search) }
-                                            }, modifier = Modifier.size(34.dp)) {
+                                            }, modifier = Modifier.size(48.dp)) {
                                                 Icon(Icons.Rounded.Search, contentDescription = "Szukaj w sieci", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                             }
                                         }
@@ -290,17 +291,17 @@ internal fun RadioHistorySheet(
                                         Text(saved.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(saved.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                                     }
-                                    IconButton(onClick = { onOpenLyrics(saved.trackTitle) }, modifier = Modifier.size(34.dp)) {
+                                    IconButton(onClick = { onOpenLyrics(saved.trackTitle) }, modifier = Modifier.size(48.dp)) {
                                         Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = {
                                         val clipboard = context.getSystemService(ClipboardManager::class.java)
                                         clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", saved.trackTitle))
                                         onCopied(saved.trackTitle)
-                                    }, modifier = Modifier.size(34.dp)) {
+                                    }, modifier = Modifier.size(48.dp)) {
                                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Kopiuj", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
-                                    IconButton(onClick = { onRemoveSavedTrack(saved.id) }, modifier = Modifier.size(34.dp)) {
+                                    IconButton(onClick = { onRemoveSavedTrack(saved.id) }, modifier = Modifier.size(48.dp)) {
                                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                 }

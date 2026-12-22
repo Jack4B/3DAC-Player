@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -92,7 +93,9 @@ fun AudiobookOptionsSheet(
     onClearCover: () -> Unit,
     onDeleteBook: () -> Unit = {},
     seriesChoice: pl.radiodrive.app.data.SeriesChoice? = null,
-    onSetSeries: (pl.radiodrive.app.data.SeriesChoice?) -> Unit = {}
+    onSetSeries: (pl.radiodrive.app.data.SeriesChoice?) -> Unit = {},
+    onSplitBySilence: () -> Unit = {},
+    onJoinParts: () -> Unit = {}
 ) {
     val sheetState = rememberExpandedSheetState()
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -173,6 +176,27 @@ fun AudiobookOptionsSheet(
                 else seriesName + volume?.let { ", tom ${pl.radiodrive.app.data.SeriesVolume.numberText(it)}" }.orEmpty() + if (seriesChoice == null) " (wykryte)" else "",
                 onClick = { showSeriesDialog = true }
             )
+            if (pl.radiodrive.app.data.SilenceChapters.canSplit(book)) {
+                BookMenuActionRow(
+                    icon = Icons.Rounded.ContentCut,
+                    title = "Podziel na części",
+                    subtitle = "Znajdzie dłuższe przerwy lektora. Plik zostaje bez zmian, miejsce i zakładki też",
+                    onClick = {
+                        onSplitBySilence()
+                        onDismiss()
+                    }
+                )
+            } else if (pl.radiodrive.app.data.SilenceChapters.isSplit(book)) {
+                BookMenuActionRow(
+                    icon = Icons.Rounded.ContentCut,
+                    title = "Połącz części z powrotem",
+                    subtitle = "Cofa podział według przerw; miejsce i zakładki zostają",
+                    onClick = {
+                        onJoinParts()
+                        onDismiss()
+                    }
+                )
+            }
             BookMenuActionRow(
                 icon = Icons.Rounded.Replay,
                 title = "Wyzeruj postęp (zacznij od początku)",

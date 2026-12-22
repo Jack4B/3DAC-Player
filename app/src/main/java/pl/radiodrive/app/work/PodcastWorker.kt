@@ -131,10 +131,11 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             )
         }
         // Downloaded by hand: stays until it is finished, whatever the limit.
-        val byHand = extras.podcastDownloadsKept.filter { progress[it] != PodcastCodec.FINISHED }
+        val again = extras.podcastDownloadsAgain.filter { PodcastStore.downloadedFile(app, it) != null }
+        val byHand = PodcastDownloads.keptByHand(extras.podcastDownloadsKept, again) { progress[it] == PodcastCodec.FINISHED }
         if (byHand.size < extras.podcastDownloadsKept.size) {
             val done = extras.podcastDownloadsKept.toSet() - byHand.toSet()
-            prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - done) }
+            prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - done, podcastDownloadsAgain = it.podcastDownloadsAgain - done) }
         }
         val playing = PlaybackEngineBridge.snapshot.value.currentTrack?.uriString
         // Finished or unsubscribed episodes (or the feature switched off) free their space.

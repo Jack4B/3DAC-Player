@@ -59,7 +59,7 @@ class HearingTestController(private val scope: CoroutineScope) {
 
     fun begin() {
         val s = _state.value ?: return
-        PlaybackEngineBridge.commandReceiver?.let { if (PlaybackEngineBridge.snapshot.value.isPlaying) it.togglePlayPause() }
+        PlaybackEngineBridge.commandReceiver?.pausePlayback()
         staircase = newStaircase()
         _state.value = s.copy(step = HearingTestStep.TONES, rightEar = false, band = 0, levelDb = staircase.level, left = emptyList(), right = emptyList())
         playCurrent()

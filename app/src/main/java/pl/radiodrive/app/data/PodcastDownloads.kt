@@ -22,6 +22,13 @@ object PodcastDownloads {
     }
 
     /**
+     * Downloaded by hand and still needed: until the end of the episode, or, when it had been finished
+     * before ([again]), until it is heard once more (the player deletes it then).
+     */
+    fun keptByHand(kept: List<String>, again: Collection<String>, finished: (String) -> Boolean): List<String> =
+        kept.filter { !finished(it) || it in again }
+
+    /**
      * Files to delete so that [needBytes] more fit in [limitBytes]: finished episodes first, then the
      * oldest nobody waits for, then the least needed of [wanted]. Those in [untouchable] stay. Null when
      * that would not be enough (nothing is deleted then).

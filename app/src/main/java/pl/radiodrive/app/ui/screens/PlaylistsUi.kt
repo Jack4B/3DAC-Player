@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -244,7 +245,7 @@ fun PlaylistRowCard(
                 val total = playlist.entries.sumOf { it.durationMs.coerceAtLeast(0L) }
                 Text(
                     text = buildString {
-                        append("${playlist.entries.size} utw.")
+                        append(plural(playlist.entries.size, "utwór", "utwory", "utworów"))
                         if (total > 0) append(" · ").append(TimeFormatters.formatCompactRemaining(total))
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -287,7 +288,7 @@ fun PlaylistDetailSheet(
                     val missing = resolved.count { it == null }
                     Text(
                         text = buildString {
-                            append("${playlist.entries.size} utw.")
+                            append(plural(playlist.entries.size, "utwór", "utwory", "utworów"))
                             if (readOnly) append(" · tworzona automatycznie")
                             if (missing > 0) append(" · brak $missing w bibliotece")
                         },
@@ -391,17 +392,17 @@ fun PlaylistDetailSheet(
                             )
                         }
                         if (!readOnly) {
-                        IconButton(onClick = { actions.moveEntry(playlist.id, idx, idx - 1) }, enabled = idx > 0, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { actions.moveEntry(playlist.id, idx, idx - 1) }, enabled = idx > 0, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Przesuń wyżej")
                         }
                         IconButton(
                             onClick = { actions.moveEntry(playlist.id, idx, idx + 1) },
                             enabled = idx < playlist.entries.lastIndex,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Przesuń niżej")
                         }
-                        IconButton(onClick = { actions.removeEntry(playlist.id, idx) }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { actions.removeEntry(playlist.id, idx) }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = "Usuń z playlisty")
                         }
                         }

@@ -133,7 +133,7 @@ class RemotePlayback(context: Context, private val scope: CoroutineScope) : Cast
             }
         } else media.uri
         // The phone becomes the remote.
-        if (PlaybackEngineBridge.snapshot.value.isPlaying) PlaybackEngineBridge.commandReceiver?.togglePlayPause()
+        PlaybackEngineBridge.commandReceiver?.pausePlayback()
         _state.update { it.copy(connected = device, connecting = true, media = media, message = null, volume = null) }
         when (device.kind) {
             RemoteKind.CAST -> main.post {
@@ -206,7 +206,7 @@ class RemotePlayback(context: Context, private val scope: CoroutineScope) : Cast
         pendingCast = null
         server.stop()
         _state.update { it.copy(connected = null, connecting = false, playing = false, media = null) }
-        if (resumeHere && !PlaybackEngineBridge.snapshot.value.isPlaying) PlaybackEngineBridge.commandReceiver?.togglePlayPause()
+        if (resumeHere) PlaybackEngineBridge.commandReceiver?.resumePlayback()
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }

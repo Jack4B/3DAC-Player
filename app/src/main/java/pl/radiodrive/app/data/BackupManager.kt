@@ -28,7 +28,11 @@ class BackupManager(
                     playbackSpeed = b.playbackSpeed,
                     isCompleted = b.isCompleted,
                     lastPlayedAtMs = b.lastPlayedAtMs,
-                    bookmarks = b.bookmarks.map { BookmarkBackup(it.chapterIndex, it.chapterTitle, it.positionMs, it.note) }
+                    bookmarks = b.bookmarks.map {
+                        BookmarkBackup(it.chapterIndex, it.chapterTitle, it.positionMs, it.note, BookPosition.whole(b.chapters, it.chapterIndex, it.positionMs))
+                    },
+                    chapterCount = b.chapters.size,
+                    wholeMs = BookPosition.whole(b.chapters, b.currentChapterIndex, b.currentPositionMs)
                 )
             }
         val json = BackupCodec.encode(
@@ -62,13 +66,15 @@ class BackupManager(
             val idx = BackupCodec.findMatchingBookIndex(entry, ids, titlesAuthors)
             if (idx < 0) return@forEach
             val book = library[idx]
-            val chapter = entry.chapterIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
-            db.updateAudiobookProgress(book.id, chapter, entry.positionMs, entry.playbackSpeed, entry.lastPlayedAtMs)
+            val (chapter, position) = BookPosition.fromElsewhere(book.chapters, entry.chapterIndex, entry.positionMs, entry.chapterCount, entry.wholeMs)
+            db.updateAudiobookProgress(book.id, chapter, position, entry.playbackSpeed, entry.lastPlayedAtMs)
             if (entry.isCompleted) db.setAudiobookCompleted(book.id, true)
             entry.bookmarks.forEach { bm ->
-                val exists = book.bookmarks.any { it.chapterIndex == bm.chapterIndex && kotlin.math.abs(it.positionMs - bm.positionMs) < 1_000L }
+                val (idx, at) = BookPosition.fromElsewhere(book.chapters, bm.chapterIndex, bm.positionMs, entry.chapterCount, bm.wholeMs)
+                val exists = book.bookmarks.any { it.chapterIndex == idx && kotlin.math.abs(it.positionMs - at) < 1_000L }
                 if (!exists) {
-                    db.addAudiobookBookmark(book.id, bm.chapterIndex, bm.chapterTitle, bm.positionMs, bm.note)
+                    val title = if (idx == bm.chapterIndex) bm.chapterTitle else book.chapters.getOrNull(idx)?.title ?: bm.chapterTitle
+                    db.addAudiobookBookmark(book.id, idx, title, at, bm.note)
                     addedBookmarks++
                 }
             }

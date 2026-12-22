@@ -481,6 +481,51 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         }
     }
 
+    /** Divides a book differently; the place in it and the bookmarks stay at the same moment. */
+    fun replaceAudiobookChapters(book: Audiobook, chapters: List<AudiobookChapter>) {
+        if (chapters.isEmpty()) return
+        val (chapter, position) = BookPosition.locate(chapters, BookPosition.whole(book.chapters, book.currentChapterIndex, book.currentPositionMs))
+        val db = writableDatabase
+        db.transaction {
+            update(
+                "audiobooks",
+                ContentValues().apply {
+                    put("current_chapter_index", chapter)
+                    put("current_position_ms", position)
+                },
+                "id = ?", arrayOf(book.id)
+            )
+            delete("audiobook_chapters", "audiobook_id = ?", arrayOf(book.id))
+            chapters.forEachIndexed { i, ch ->
+                insertWithOnConflict(
+                    "audiobook_chapters", null,
+                    ContentValues().apply {
+                        put("uri_string", ch.uriString)
+                        put("audiobook_id", book.id)
+                        put("title", ch.title)
+                        put("chapter_index", i)
+                        put("duration_ms", ch.durationMs)
+                        put("last_modified", ch.lastModified)
+                        put("file_size", ch.fileSize)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            for (mark in book.bookmarks) {
+                val (idx, pos) = BookPosition.locate(chapters, BookPosition.whole(book.chapters, mark.chapterIndex, mark.positionMs))
+                update(
+                    "audiobook_bookmarks",
+                    ContentValues().apply {
+                        put("chapter_index", idx)
+                        put("chapter_title", chapters[idx].title)
+                        put("position_ms", pos)
+                    },
+                    "id = ?", arrayOf(mark.id.toString())
+                )
+            }
+        }
+    }
+
     fun updateAudiobookArtwork(audiobookId: String, artworkPath: String) {
         val cv = ContentValues().apply { put("artwork_path", artworkPath) }
         writableDatabase.update("audiobooks", cv, "id = ?", arrayOf(audiobookId))

@@ -36,7 +36,13 @@ import pl.radiodrive.app.model.SavedRadioTrack
 import pl.radiodrive.app.model.StartupTabChoice
 
 private val Context.radioDriveDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "radiodrive_prefs"
+    name = "radiodrive_prefs",
+    // A damaged file (storage full, battery pulled) would crash every start: begin with the defaults
+    // instead; the library and audiobook progress are kept elsewhere.
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { e ->
+        pl.radiodrive.app.util.AppLog.w("Ustawienia", "plik ustawień był uszkodzony – wczytano domyślne", e)
+        androidx.datastore.preferences.core.emptyPreferences()
+    }
 )
 
 class AppPreferencesRepository(private val context: Context) {

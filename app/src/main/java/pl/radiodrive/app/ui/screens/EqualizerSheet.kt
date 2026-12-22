@@ -819,7 +819,7 @@ private fun SignalPathCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Odśwież wyjście audio",

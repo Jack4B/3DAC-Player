@@ -1,6 +1,7 @@
 package pl.radiodrive.app.data
 
 import org.json.JSONObject
+import pl.radiodrive.app.model.AudiobookSortOrder
 
 /** Per-podcast preferences: playback, notifications and which episodes to show. */
 data class PodcastPrefs(
@@ -86,6 +87,9 @@ data class ExtrasSettings(
     val podcastPrefetchNext: Boolean = true,
     /** Episodes downloaded by hand: they stay until they are finished. */
     val podcastDownloadsKept: List<String> = emptyList(),
+    /** Those of them that had been finished before: downloaded to be heard once more. */
+    val podcastDownloadsAgain: List<String> = emptyList(),
+    val audiobookSort: AudiobookSortOrder = AudiobookSortOrder.RECENT,
     /** Audiobook series corrected by hand (book id -> series and volume). */
     val bookSeries: Map<String, SeriesChoice> = emptyMap(),
     val podcastPrefs: Map<String, PodcastPrefs> = emptyMap(),
@@ -166,6 +170,8 @@ data class ExtrasSettings(
         .put("podDlMb", podcastDownloadLimitMb)
         .put("podDlNext", podcastPrefetchNext)
         .put("podDlKept", org.json.JSONArray(podcastDownloadsKept))
+        .put("podDlAgain", org.json.JSONArray(podcastDownloadsAgain))
+        .put("bookSort", audiobookSort.name)
         .put("bookSer", JSONObject().apply {
             bookSeries.forEach { (id, c) -> put(id, JSONObject().put("s", c.series).apply { c.number?.let { put("n", it.toDouble()) } }) }
         })
@@ -231,6 +237,8 @@ data class ExtrasSettings(
                     podcastAutoDownloadCount = o.optInt("podDlN", 2).coerceIn(1, 10),
                     podcastDownloadLimitMb = o.optInt("podDlMb").takeIf { it in PodcastDownloads.LIMITS_MB } ?: 0,
                     podcastPrefetchNext = o.optBoolean("podDlNext", true),
+                    audiobookSort = AudiobookSortOrder.entries.firstOrNull { it.name == o.optString("bookSort") } ?: AudiobookSortOrder.RECENT,
+                    podcastDownloadsAgain = o.optJSONArray("podDlAgain")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     podcastDownloadsKept = o.optJSONArray("podDlKept")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     bookSeries = o.optJSONObject("bookSer")?.let { m ->
                         m.keys().asSequence().associateWith { id ->

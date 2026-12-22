@@ -62,6 +62,8 @@ internal class RadioPlayback(
         fun applyDsp()
         fun attachEffects(audioSessionId: Int)
         fun holdWifi(hold: Boolean)
+        /** A new station starts at this volume (quietly while the alarm fades in). */
+        val startVolume: Float
     }
 
     var stations: List<RadioStation> = DefaultStations.list
@@ -209,6 +211,9 @@ internal class RadioPlayback(
 
     val isPlaying: Boolean get() = player.isPlaying || adPlayer.isPlaying
 
+    /** Wants to play but is not heard yet: connecting or filling the buffer. */
+    val isStarting: Boolean get() = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+
     fun updateStations(list: List<RadioStation>, defaultId: String) {
         stations = list
         val now = current
@@ -239,16 +244,32 @@ internal class RadioPlayback(
     }
 
     fun togglePlayPause() {
-        if (player.isPlaying) {
-            player.pause()
-            if (isSkippingAd) adPlayer.pause()
+        if (player.isPlaying || isStarting) {
+            pause()
         } else if (player.mediaItemCount == 0) {
             (current ?: stations.firstOrNull { it.id == host.settings.defaultStationId } ?: stations.firstOrNull())
                 ?.let { host.playStation(it) }
         } else {
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.play()
+            if (isStarting) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = true) }
+                current?.let(::armStartWatchdog)
+            }
             if (isSkippingAd && adPlayer.mediaItemCount > 0) adPlayer.play()
+        }
+    }
+
+    /** Also while connecting, or waiting to connect again. */
+    fun pause() {
+        reconnectJob?.cancel()
+        startWatchdog?.cancel()
+        player.pause()
+        if (isSkippingAd) adPlayer.pause()
+        if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
+            PlaybackEngineBridge.updateSnapshot {
+                it.copy(isBuffering = false, adGuard = it.adGuard.copy(isStrippingPreRoll = false))
+            }
         }
     }
 
@@ -327,7 +348,8 @@ internal class RadioPlayback(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            val buffering = playbackState == Player.STATE_BUFFERING
+            // paused while connecting: no spinner
+            val buffering = playbackState == Player.STATE_BUFFERING && player.playWhenReady
             if (playbackState == Player.STATE_READY) {
                 startWatchdog?.cancel()
                 quietly { host.attachEffects(player.audioSessionId) }
@@ -335,6 +357,12 @@ internal class RadioPlayback(
             PlaybackEngineBridge.updateSnapshot {
                 it.copy(isBuffering = buffering || it.adGuard.isStrippingPreRoll)
             }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            // paused from the notification or a headset while connecting: no spinner
+            PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = isStarting) }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -371,6 +399,13 @@ internal class RadioPlayback(
             val st = current
             // Instant automatic failover to backup stream URL (e.g. RedCDN -> Revma)
             AppLog.w("Radio", "${st?.name}: ${error.errorCodeName}" + if (usingBackupUrl) " (zapasowy strumień)" else "", error)
+            if (!player.playWhenReady) {
+                // The stream ended while paused: it connects again on "play", not by itself.
+                PlaybackEngineBridge.updateSnapshot {
+                    it.copy(isBuffering = false, adGuard = it.adGuard.copy(isStrippingPreRoll = false))
+                }
+                return
+            }
             if (st != null && !usingBackupUrl && st.backupStreamUrl.isNotBlank()) {
                 usingBackupUrl = true
                 playUrl(st, st.backupStreamUrl)
@@ -478,7 +513,7 @@ internal class RadioPlayback(
         processor.dspCore.resetMasteringTelemetry()
         processor.dspCore.currentStreamIsLosslessCodec = false
         PlaybackEngineBridge.clearMasteringTelemetry()
-        player.volume = 1f
+        player.volume = host.startVolume
 
         val mediaItem = MediaItem.Builder()
             .setMediaId("radio:${station.id}")

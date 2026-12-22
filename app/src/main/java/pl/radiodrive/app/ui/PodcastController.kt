@@ -656,7 +656,7 @@ class PodcastController(
         val feed = _podcastLibrary.value.feeds[feedUrl] ?: return
         scope.launch {
             prefs.setPodcastProgressAll(feed.episodes.associate { it.audioUrl to PodcastCodec.FINISHED })
-            showFeedback("Oznaczono ${feed.episodes.size} odcinków jako wysłuchane.")
+            showFeedback("Oznaczono jako wysłuchane: ${countLabel(feed.episodes.size, "odcinek", "odcinki", "odcinków")}.")
         }
     }
 
@@ -1022,11 +1022,7 @@ class PodcastController(
         scope.launch { action() }
     }
 
-    private fun countLabel(n: Int, one: String, few: String, many: String): String = when {
-        n == 1 -> "1 $one"
-        n % 10 in 2..4 && n % 100 !in 12..14 -> "$n $few"
-        else -> "$n $many"
-    }
+    private fun countLabel(n: Int, one: String, few: String, many: String): String = pl.radiodrive.app.util.plural(n, one, few, many)
 
     /** Marks episodes played (inbox swipe or "all"); "Cofnij" restores their old positions. */
     fun markPodcastEpisodesPlayed(audioUrls: List<String>) {
@@ -1075,7 +1071,13 @@ class PodcastController(
         showFeedback("Pobieram odcinek…")
         app.applicationScope.launch {
             // remembered first, so that the background check does not take it for an unneeded file
-            prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - audioUrl + audioUrl) }
+            val finished = prefs.podcastProgressFlow.first()[audioUrl] == PodcastCodec.FINISHED
+            prefs.updateExtras {
+                it.copy(
+                    podcastDownloadsKept = it.podcastDownloadsKept - audioUrl + audioUrl,
+                    podcastDownloadsAgain = if (finished) it.podcastDownloadsAgain - audioUrl + audioUrl else it.podcastDownloadsAgain - audioUrl
+                )
+            }
             val ok = withContext(Dispatchers.IO) { runCatching { PodcastStore.download(app, audioUrl) }.getOrDefault(false) }
             if (!ok) prefs.updateExtras { it.copy(podcastDownloadsKept = it.podcastDownloadsKept - audioUrl) }
             showFeedback(if (ok) "Odcinek pobrany – zagra bez internetu." else "Nie udało się pobrać odcinka.")

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui
 
+import pl.radiodrive.app.util.plural
 import android.app.Application
 import android.content.ComponentName
 import android.graphics.Bitmap
@@ -159,6 +160,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Null [choice]: worked out from the title and folder again. */
+    fun setAudiobookSort(order: pl.radiodrive.app.model.AudiobookSortOrder) {
+        viewModelScope.launch { prefs.updateExtras { it.copy(audiobookSort = order) } }
+    }
+
     fun setBookSeries(bookId: String, choice: pl.radiodrive.app.data.SeriesChoice?) {
         viewModelScope.launch {
             prefs.updateExtras { it.copy(bookSeries = if (choice == null) it.bookSeries - bookId else it.bookSeries + (bookId to choice)) }
@@ -644,7 +649,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             return OfflineGroup(
                 id = "queue:${st.currentQueueTitle}",
                 title = st.currentQueueTitle.ifBlank { track.album.ifBlank { track.folderName } },
-                subtitle = "${st.currentQueueTracks.size} utworów",
+                subtitle = "${plural(st.currentQueueTracks.size, "utwór", "utwory", "utworów")}",
                 tracks = st.currentQueueTracks,
                 artworkPath = track.artworkPath
             )
@@ -866,7 +871,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                     runMusicIncrementalSync(uris)
                 } else {
                     val totalTracks = cached.sumOf { it.tracks.size }
-                    _musicSync.value = LibrarySyncSummary(false, "Z pamięci cache ($totalTracks utworów)")
+                    _musicSync.value = LibrarySyncSummary(false, "Z pamięci: ${plural(totalTracks, "utwór", "utwory", "utworów")}")
                 }
             }
         }
@@ -893,7 +898,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 if (unindexedRoots.isNotEmpty()) {
                     runAudiobookIncrementalSync(uris)
                 } else {
-                    _audiobookSync.value = LibrarySyncSummary(false, "Z pamięci cache (${cached.size} książek)")
+                    _audiobookSync.value = LibrarySyncSummary(false, "Z pamięci: ${plural(cached.size, "książka", "książki", "książek")}")
                 }
             }
         }
@@ -919,7 +924,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         PlaybackEngineBridge.updateCachedFolders(outcome.folders)
         val msg = when {
             outcome.addedOrUpdated == 0 && outcome.removed == 0 ->
-                "Cache aktualny (${outcome.unchanged} utworów bez zmian)"
+                "Bez zmian: ${plural(outcome.unchanged, "utwór", "utwory", "utworów")}"
             else ->
                 "Zaktualizowano: +${outcome.addedOrUpdated} / -${outcome.removed} (z cache: ${outcome.unchanged})"
         }
@@ -937,7 +942,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         _audiobooks.value = outcome.audiobooks
         PlaybackEngineBridge.updateCachedAudiobooks(outcome.audiobooks)
         val msg = if (outcome.addedOrUpdatedBooks == 0 && outcome.removedBooks == 0) {
-            "Cache aktualny (${outcome.audiobooks.size} książek)"
+            "Bez zmian: ${plural(outcome.audiobooks.size, "książka", "książki", "książek")}"
         } else {
             "Zmiany: +${outcome.addedOrUpdatedBooks} / -${outcome.removedBooks}"
         }
@@ -1124,6 +1129,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             _userFeedback.value = if (completed) "Oznaczono książkę jako przeczytaną." else "Przywrócono książkę do odsłuchu."
         }
     }
+
+    val bookSplitter = BookSplitter(app, { _audiobookRootUris.value }, ::reloadAudiobooksFromDb) { _userFeedback.value = it }
 
     fun resetAudiobookProgress(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -1457,7 +1464,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             _userFeedback.value = runCatching {
                 val books = backupManager.exportTo(uri, _audiobookRootUris.value)
-                "Zapisano kopię zapasową (ustawienia + postęp $books książek)."
+                "Zapisano kopię zapasową (ustawienia + postęp ${plural(books, "książki", "książek", "książek")})."
             }.getOrElse { "Nie udało się zapisać kopii: ${it.localizedMessage ?: "błąd"}" }
         }
     }
@@ -1468,9 +1475,9 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 val summary = backupManager.importFrom(uri, _audiobookRootUris.value)
                 kotlinx.coroutines.withContext(Dispatchers.IO) { reloadAudiobooksFromDb() }
                 buildString {
-                    append("Przywrócono ${summary.settingsCount} ustawień")
-                    if (summary.restoredBooks > 0) append(", postęp ${summary.restoredBooks} książek")
-                    if (summary.addedBookmarks > 0) append(", ${summary.addedBookmarks} zakładek")
+                    append("Przywrócono ${plural(summary.settingsCount, "ustawienie", "ustawienia", "ustawień")}")
+                    if (summary.restoredBooks > 0) append(", postęp ${plural(summary.restoredBooks, "książki", "książek", "książek")}")
+                    if (summary.addedBookmarks > 0) append(", dodano ${plural(summary.addedBookmarks, "zakładkę", "zakładki", "zakładek")}")
                     append(". Wskaż ponownie foldery z muzyką, jeśli to nowy telefon.")
                 }
             }.getOrElse { "Nie udało się wczytać kopii: ${it.localizedMessage ?: "błąd"}" }
@@ -1781,13 +1788,22 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    val alarmRinging: StateFlow<Boolean> = PlaybackEngineBridge.snapshot.map { it.alarmRinging }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    // Only while it plays, so the service is there.
+    fun snoozeAlarm() { PlaybackEngineBridge.commandReceiver?.snoozeAlarm() }
+
+    fun stopAlarm() { PlaybackEngineBridge.commandReceiver?.stopAlarm() }
+
     /** Plays the alarm source right away (with fade-in) so the user can check volume and station. */
-    fun testAlarm() {
+    fun testAlarm(config: pl.radiodrive.app.alarm.AlarmConfig) {
         quietly {
             androidx.core.content.ContextCompat.startForegroundService(
                 app,
                 android.content.Intent(app, pl.radiodrive.app.audio.RadioMediaService::class.java)
                     .setAction(pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_PLAY)
+                    .putExtra(pl.radiodrive.app.alarm.AlarmScheduler.EXTRA_CONFIG, config.encode())
             )
         }
     }
@@ -1939,7 +1955,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         val queue = if (shuffle) tracks.shuffled() else tracks
         playOfflineQueue(playlist.name, queue, if (shuffle) 0 else startIndex.coerceIn(0, queue.lastIndex))
         val missing = playlist.entries.size - tracks.size
-        if (missing > 0) _userFeedback.value = "Pominięto $missing brakujących utworów."
+        if (missing > 0) _userFeedback.value = "Pominięto ${plural(missing, "brakujący utwór", "brakujące utwory", "brakujących utworów")}."
     }
 
     fun exportPlaylistM3u(playlistId: String, uri: Uri) {

@@ -74,11 +74,7 @@ object ListenNext {
     }
 
     /** "1 odcinek", "3 odcinki", "12 odcinków". */
-    fun countLabel(n: Int): String = when {
-        n == 1 -> "1 odcinek"
-        n % 10 in 2..4 && n % 100 !in 12..14 -> "$n odcinki"
-        else -> "$n odcinków"
-    }
+    fun countLabel(n: Int): String = pl.radiodrive.app.util.plural(n, "odcinek", "odcinki", "odcinków")
 
     /** An episode of a podcast that is not followed, or a single shared video. */
     private fun RecentPlay.toQueued() = QueuedEpisode(

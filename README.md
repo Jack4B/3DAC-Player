@@ -34,6 +34,7 @@
 - **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
 - **Zapis utworu z bufora cofania** — przycisk „Zapisz utwór” wycina z bufora granie utworu od zmiany tytułu ICY do teraz i zapisuje plik w Muzyka/3DAC Player.
 - **Nagrywanie według harmonogramu** — np. „w każdą sobotę o 10:00, 2 godziny, Radio 357”, także przy zamkniętej aplikacji.
+- **Budzik** — budzi stacją, playlistą albo tym, co grało ostatnio, z łagodnym narastaniem i własną głośnością (wyciszony telefon też obudzi). „Drzemka” (5–20 min) i „Zatrzymaj” są w powiadomieniu i na Starcie; bez sieci gra muzyka z telefonu albo dzwonek.
 - **Historia & Radar Radiowy** z eksportem listy oraz **mostkiem Radio → Biblioteka Hi-Fi** (1-klikowe przełączenie na własny plik FLAC, jeśli posiadasz grany w radiu utwór lokalnie).
 
 ### 3. Muzyka offline (FLAC/MP3) & Audiobooki (w stylu Voice / Audioteka)
@@ -41,6 +42,7 @@
 - **Muzyka:** kafelki okładek (2–3 kolumny), widoki Albumy / Artyści / Foldery / Ulubione / Single / Utwory, zsynchronizowane teksty karaoke (LRCLIB), opisy płyt, **Pętla A–B**.
 - **Audiobooki:** pamięć pozycji co do sekundy, auto-cofnięcie przy wznowieniu, rozdziały, zakładki (w tym **Auto-Postój Bluetooth**), prędkość `0.6x–2.5x`, pomijanie ciszy (*Skip Silence*), wzmocnienie głosu, wyszukiwanie i kadrowanie okładek.
 - **Cykle audiobooków** — tomy jednego cyklu są razem i po kolei (sortowanie „Cykle”, lista tomów na stronie książki), a po skończonym tomie aplikacja podsuwa następny: w odtwarzaczu, na Starcie i w Android Auto. Cykl i numer tomu są rozpoznawane z tytułów i nazw folderów, z ręczną korektą.
+- **Podział długiego pliku na części** — audiobook w jednym pliku bez rozdziałów aplikacja dzieli w miejscach dłuższych przerw lektora. Plik się nie zmienia, miejsce i zakładki zostają, a podział można cofnąć.
 - **Pełna pamięć ostatniej sesji** — przywraca po starcie ostatnią stację, dokładny utwór FLAC i sekundę lub rozdział audiobooka.
 - **Audyt biblioteki i edytor tagów** — duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i niska jakość; tagi MP3/FLAC/M4A/OGG poprawiasz od razu w pliku.
 - **Podcasty we własnej karcie** — siatka okładek subskrypcji z licznikiem nowych odcinków, wspólna lista „Nowe odcinki” ze wszystkich podcastów, strona podcastu z dużą okładką, opisem i okładkami odcinków; katalog polskich kategorii (ranking Apple Podcasts), rozdziały (Podcasting 2.0 i Podlove), kolejka „Do posłuchania” z pobieraniem w tle i automatycznym usuwaniem odsłuchanych odcinków. Link z YouTube (wklejony albo udostępniony) odnajduje podcast twórcy w RSS.
@@ -82,6 +84,7 @@
 - **Neonowa ikona 3-segmentowego Play + animowane intro** (3 neonowe segmenty składające się w znak Play z falą akustyczną) oraz **wbudowany auto-updater GitHub Releases** w menu *Ustawienia → Aktualizacja aplikacji*, a obok **„Zgłoś problem”** — dziennik zdarzeń (błędy odtwarzania, YouTube, kanałów RSS, ostatnia awaria) do skopiowania lub udostępnienia jednym stuknięciem.
 
 ---
+- **Wyszukiwarka w ustawieniach** — wpisujesz zwykłe słowo („głośność”, „budzik”, „bateria”), także bez polskich znaków, a aplikacja otwiera właściwą opcję i ją zaznacza.
 
 ## Pobieranie (APK)
 

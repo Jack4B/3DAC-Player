@@ -1,5 +1,8 @@
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,18 +118,27 @@ private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> 
                     ) {
                         Icon(kindIcon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(5.dp).size(16.dp))
                     }
+                    if (entry.progress > 0f) {
+                        LinearProgressIndicator(
+                            progress = { entry.progress },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp).fillMaxWidth()
+                        )
+                    }
                 }
-                if (entry.progress > 0f) {
-                    LinearProgressIndicator(progress = { entry.progress }, modifier = Modifier.fillMaxWidth())
+                // room for two lines of the title and one below, so that all cards are equally tall
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.heightIn(min = with(LocalDensity.current) { 56.sp.toDp() } + 4.dp)
+                ) {
+                    Text(entry.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        entry.subtitle.ifBlank { recentKindLabel(entry.kind) },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Text(entry.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    entry.subtitle.ifBlank { recentKindLabel(entry.kind) },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

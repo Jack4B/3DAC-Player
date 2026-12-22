@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
@@ -313,7 +314,7 @@ fun AlbumDetailScreen(
                             }
                             MetaBadge("$n $plural / roczników", highlight = true)
                         }
-                        MetaBadge("${group.trackCount} utworów")
+                        MetaBadge(plural(group.trackCount, "utwór", "utwory", "utworów"))
                         if (totalDurationMs > 0L) {
                             MetaBadge("Czas: ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
                         }
@@ -420,7 +421,7 @@ fun AlbumDetailScreen(
                         } else if (!isLoadingInfo) {
                             Text(
                                 text = buildString {
-                                    append("${group.trackCount} utworów")
+                                    append(plural(group.trackCount, "utwór", "utwory", "utworów"))
                                     if (totalDurationMs > 0L) {
                                         append(" · łączny czas ${TimeFormatters.formatRemainingHms(totalDurationMs)}")
                                     }
@@ -606,7 +607,7 @@ fun AlbumDetailScreen(
                                 val isFav = track.uriString in state.settings.favoriteTrackUris
                                 IconButton(
                                     onClick = { onToggleFavoriteTrack(track.uriString) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -619,7 +620,7 @@ fun AlbumDetailScreen(
 
                                 IconButton(
                                     onClick = { onOpenTrackLyrics(track) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Lyrics,
@@ -633,7 +634,7 @@ fun AlbumDetailScreen(
                                 Box {
                                     IconButton(
                                         onClick = { showTrackMenu = true },
-                                        modifier = Modifier.size(34.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,

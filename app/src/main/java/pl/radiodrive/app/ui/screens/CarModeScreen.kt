@@ -222,49 +222,48 @@ fun CarModeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = when {
-                            isAdBusy -> MaterialTheme.colorScheme.tertiaryContainer
-                            nightDimmer -> Color(0xFF1C1207)
-                            else -> MaterialTheme.colorScheme.primaryContainer
-                        },
-                        border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)) else null,
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = when {
+                                isAdBusy -> MaterialTheme.colorScheme.tertiaryContainer
+                                nightDimmer -> Color(0xFF1C1207)
+                                else -> MaterialTheme.colorScheme.primaryContainer
+                            },
+                            border = if (nightDimmer) BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)) else null,
                         ) {
-                            AnimatedAudioBars(
-                                isPlaying = state.isPlaying && !state.isBuffering,
-                                color = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxHeight = 12.dp
-                            )
-                            Text(
-                                text = when {
-                                    state.adGuard.isStrippingPreRoll -> "PRE-ROLL"
-                                    state.adGuard.isSkippingAd -> "REKLAMA · ${formatSeconds(state.adGuard.secondsRemaining)}"
-                                    isBook -> "AUTO · KSIĄŻKA"
-                                    isRadio -> "AUTO · RADIO"
-                                    isEpisode -> "AUTO · PODCAST"
-                                    else -> "AUTO · MUZYKA"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = when {
-                                    isAdBusy -> MaterialTheme.colorScheme.onTertiaryContainer
-                                    nightDimmer -> mainTextColor
-                                    else -> MaterialTheme.colorScheme.onPrimaryContainer
-                                },
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AnimatedAudioBars(
+                                    isPlaying = state.isPlaying && !state.isBuffering,
+                                    color = if (nightDimmer) accentColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxHeight = 12.dp
+                                )
+                                Text(
+                                    text = when {
+                                        state.adGuard.isStrippingPreRoll -> "PRE-ROLL"
+                                        state.adGuard.isSkippingAd -> "REKLAMA · ${formatSeconds(state.adGuard.secondsRemaining)}"
+                                        isBook -> "AUTO · KSIĄŻKA"
+                                        isRadio -> "AUTO · RADIO"
+                                        isEpisode -> "AUTO · PODCAST"
+                                        else -> "AUTO · MUZYKA"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = when {
+                                        isAdBusy -> MaterialTheme.colorScheme.onTertiaryContainer
+                                        nightDimmer -> mainTextColor
+                                        else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-
-                    Spacer(modifier = Modifier.weight(0.05f))
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -970,7 +969,7 @@ private fun CarTilesEditorSheet(
                                         }
                                     },
                                     enabled = idx > 0,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "W górę", modifier = Modifier.size(18.dp)) }
 
                                 IconButton(
@@ -982,12 +981,12 @@ private fun CarTilesEditorSheet(
                                         }
                                     },
                                     enabled = idx < draftTiles.lastIndex,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "W dół", modifier = Modifier.size(18.dp)) }
 
                                 IconButton(
                                     onClick = { draftTiles = draftTiles.toMutableList().apply { removeAt(idx) } },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Usuń", modifier = Modifier.size(18.dp)) }
                             }
                         }

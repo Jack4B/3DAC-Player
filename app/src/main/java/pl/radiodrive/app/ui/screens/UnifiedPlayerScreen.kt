@@ -2,6 +2,8 @@
 
 package pl.radiodrive.app.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
@@ -920,7 +922,7 @@ fun UnifiedPlayerScreen(
                                         seekToChapter(if (episodeTimeMs - start > 5_000L) episodeChapterIdx else (episodeChapterIdx - 1).coerceAtLeast(0))
                                     },
                                     enabled = episodeChapterIdx >= 0,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = "Poprzedni rozdział")
                                 }
@@ -943,7 +945,7 @@ fun UnifiedPlayerScreen(
                                 IconButton(
                                     onClick = { seekToChapter(episodeChapterIdx + 1) },
                                     enabled = episodeChapterIdx < episodeChapters.lastIndex,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = "Następny rozdział")
                                 }
@@ -964,7 +966,7 @@ fun UnifiedPlayerScreen(
                                         }
                                     },
                                     enabled = activeChapterIdx > 0,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = "Poprzedni rozdział")
                                 }
@@ -1003,7 +1005,7 @@ fun UnifiedPlayerScreen(
                                         }
                                     },
                                     enabled = activeChapterIdx < book.chapters.lastIndex,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = "Następny rozdział")
                                 }
@@ -1051,7 +1053,7 @@ fun UnifiedPlayerScreen(
                                         text = when {
                                             state.adGuard.isStrippingPreRoll -> "Blokuję reklamę startową (pre-roll)..."
                                             state.adGuard.isSkippingAd -> "Wróć do ${state.adGuard.returnStationName ?: "radia"} (${TimeFormatters.formatSeconds(state.adGuard.secondsRemaining)})"
-                                            else -> "Pomiń reklamę -> ${state.settings.adSkipAction.shortPl}"
+                                            else -> "Pomiń reklamę → ${state.settings.adSkipAction.shortPl}"
                                         },
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
@@ -1060,16 +1062,6 @@ fun UnifiedPlayerScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = when {
-                                        state.adGuard.isStrippingPreRoll -> "PRE-ROLL"
-                                        state.adGuard.isSkippingAd -> "WRÓĆ"
-                                        else -> "SKIP"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.primary
-                                )
                             }
                         }
                         if (state.radioBehindLiveMs >= 0L) {
@@ -1132,7 +1124,7 @@ fun UnifiedPlayerScreen(
                             if (state.isBuffering || state.adGuard.isStrippingPreRoll) {
                                 LoadingIndicator(
                                     color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
+                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp).semantics { contentDescription = "Łączę. Dotknij, aby zatrzymać" }
                                 )
                             } else {
                                 Icon(

@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.data.PodcastSearchHistory
 import pl.radiodrive.app.data.PodcastRecommendations
 import pl.radiodrive.app.data.PodcastAutoQueue
@@ -1241,7 +1242,7 @@ private fun PodcastHeader(
                     Text(sub.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
-                    listOf("${feed.episodes.size} odcinków", if (newCount > 0) "$newCount nowe" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                    listOf(plural(feed.episodes.size, "odcinek", "odcinki", "odcinków"), if (newCount > 0) plural(newCount, "nowy", "nowe", "nowych") else "").filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

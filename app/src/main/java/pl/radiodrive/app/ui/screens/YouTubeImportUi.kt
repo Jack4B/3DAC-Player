@@ -1,5 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
+import pl.radiodrive.app.util.plural
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
@@ -227,7 +228,7 @@ private fun InputForm(
 private fun ResultSummary(state: YouTubeImportState, name: String, onNameChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Znaleziono ${state.foundCount} z ${state.matches.size} utworów",
+            "Znaleziono ${state.foundCount} z ${plural(state.matches.size, "utworu", "utworów", "utworów")}",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )

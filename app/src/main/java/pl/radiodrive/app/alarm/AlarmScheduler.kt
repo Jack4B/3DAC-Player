@@ -18,6 +18,10 @@ object AlarmScheduler {
     const val ACTION_FIRE = "pl.radiodrive.app.alarm.FIRE"
     const val ACTION_ALARM_PLAY = "pl.radiodrive.app.alarm.PLAY"
     const val ACTION_ALARM_STOP = "pl.radiodrive.app.alarm.STOP"
+    const val ACTION_ALARM_SNOOZE = "pl.radiodrive.app.alarm.SNOOZE"
+    const val ACTION_FIRE_SNOOZED = "pl.radiodrive.app.alarm.FIRE_SNOOZED"
+    /** [AlarmConfig.encode] to play instead of the saved one ("Wypróbuj teraz"). */
+    const val EXTRA_CONFIG = "config"
 
     private fun fireIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context,
@@ -25,6 +29,36 @@ object AlarmScheduler {
         Intent(context, AlarmReceiver::class.java).setAction(ACTION_FIRE),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
+
+    private fun snoozeIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        45,
+        Intent(context, AlarmReceiver::class.java).setAction(ACTION_FIRE_SNOOZED),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /** Plays once more at [atMs]; the usual alarm stays as it is. */
+    fun snooze(context: Context, atMs: Long) {
+        context.getSystemService(AlarmManager::class.java)?.let { setAlarm(context, it, atMs, snoozeIntent(context)) }
+    }
+
+    fun cancelSnooze(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(snoozeIntent(context))
+    }
+
+    private fun setAlarm(context: Context, am: AlarmManager, at: Long, operation: PendingIntent) {
+        if (canScheduleExact(context)) {
+            val show = PendingIntent.getActivity(
+                context,
+                42,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), operation)
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
+        }
+    }
 
     fun canScheduleExact(context: Context): Boolean {
         val am = context.getSystemService(AlarmManager::class.java) ?: return false
@@ -37,17 +71,7 @@ object AlarmScheduler {
         val operation = fireIntent(context)
         am.cancel(operation)
         val at = AlarmConfig.nextTriggerMs(config, nowMs) ?: return null
-        if (canScheduleExact(context)) {
-            val show = PendingIntent.getActivity(
-                context,
-                42,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), operation)
-        } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
-        }
+        setAlarm(context, am, at, operation)
         return at
     }
 
@@ -60,7 +84,7 @@ object AlarmScheduler {
 /** Fires the wake-up alarm: starts playback in the media service, then schedules the next occurrence. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != AlarmScheduler.ACTION_FIRE) return
+        if (intent.action != AlarmScheduler.ACTION_FIRE && intent.action != AlarmScheduler.ACTION_FIRE_SNOOZED) return
         val app = context.applicationContext as RadioDriveApp
         val pending = goAsync()
         quietly {
@@ -68,6 +92,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 context,
                 Intent(context, RadioMediaService::class.java).setAction(AlarmScheduler.ACTION_ALARM_PLAY)
             )
+        }
+        if (intent.action == AlarmScheduler.ACTION_FIRE_SNOOZED) {
+            pending.finish()
+            return
         }
         app.applicationScope.launch {
             try {

@@ -13,14 +13,18 @@ data class AudiobookProgressBackup(
     val playbackSpeed: Float,
     val isCompleted: Boolean,
     val lastPlayedAtMs: Long,
-    val bookmarks: List<BookmarkBackup>
+    val bookmarks: List<BookmarkBackup>,
+    /** How many chapters the book had (0 = not known) and the position counted from its start. */
+    val chapterCount: Int = 0,
+    val wholeMs: Long = 0L
 )
 
 data class BookmarkBackup(
     val chapterIndex: Int,
     val chapterTitle: String,
     val positionMs: Long,
-    val note: String
+    val note: String,
+    val wholeMs: Long = 0L
 )
 
 data class AppBackup(
@@ -65,6 +69,8 @@ object BackupCodec {
                 put("playbackSpeed", b.playbackSpeed.toDouble())
                 put("isCompleted", b.isCompleted)
                 put("lastPlayedAtMs", b.lastPlayedAtMs)
+                put("chapterCount", b.chapterCount)
+                put("wholeMs", b.wholeMs)
                 put("bookmarks", JSONArray().apply {
                     b.bookmarks.forEach { bm ->
                         put(JSONObject().apply {
@@ -72,6 +78,7 @@ object BackupCodec {
                             put("chapterTitle", bm.chapterTitle)
                             put("positionMs", bm.positionMs)
                             put("note", bm.note)
+                            put("wholeMs", bm.wholeMs)
                         })
                     }
                 })
@@ -114,7 +121,8 @@ object BackupCodec {
                             chapterIndex = bo.optInt("chapterIndex"),
                             chapterTitle = bo.optString("chapterTitle"),
                             positionMs = bo.optLong("positionMs"),
-                            note = bo.optString("note")
+                            note = bo.optString("note"),
+                            wholeMs = bo.optLong("wholeMs")
                         )
                     }
                 }
@@ -127,7 +135,9 @@ object BackupCodec {
                     playbackSpeed = o.optDouble("playbackSpeed", 1.0).toFloat(),
                     isCompleted = o.optBoolean("isCompleted"),
                     lastPlayedAtMs = o.optLong("lastPlayedAtMs"),
-                    bookmarks = bms
+                    bookmarks = bms,
+                    chapterCount = o.optInt("chapterCount"),
+                    wholeMs = o.optLong("wholeMs")
                 )
             }
         }

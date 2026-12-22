@@ -68,6 +68,7 @@ import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.SmartLibraryEngine
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.data.AudiobookSeries
+import pl.radiodrive.app.data.BookPosition
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.DeviceAudioProfile
 import pl.radiodrive.app.model.LastSessionState
@@ -105,9 +106,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             if (intent?.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
                 val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
                 if (state == BluetoothProfile.STATE_CONNECTED) {
-                    if (currentSettings.bluetoothAutoPlay && !radioPlayer.isPlaying && !localPlayer.isPlaying) {
-                        togglePlayPause()
-                    }
+                    if (currentSettings.bluetoothAutoPlay) resumeIfSilent()
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                     saveAutoParkingSnapshotIfAudiobook()
                 }
@@ -165,6 +164,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private var sleepTimerJob: Job? = null
     private var progressJob: Job? = null
+    /** Something moved while nothing played: the position on the screen must follow at once. */
+    private val progressWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private var sleepAtEndOfChapter = false
     @Volatile private var sleepExtendRequested = false
     private val sleepShakeListener by lazy {
@@ -264,7 +265,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         // ytaudio:// (YouTube channels) is the PCM of YouTube's own player, piped in as WAV;
         // everything else goes through the usual file / content / http sources.
         val localSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-            pl.radiodrive.app.audio.youtube.SchemeRoutingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this))
+            pl.radiodrive.app.audio.youtube.SchemeRoutingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)),
+            // files without a seek table (raw AAC, some MP3) can still be moved in, and divided into parts
+            androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         )
         localPlayer = ExoPlayer.Builder(this, localAudiophileRenderersFactory)
             .setMediaSourceFactory(localSourceFactory)
@@ -1236,8 +1239,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     }
                     if (tickCount % 2 == 0) episodes.sleepAtChapterEndIfNeeded()
                 }
-                tickCount++
-                delay(250L)
+                if (audible || isAnythingPlaying() || isAnythingStarting() || trueCrossfade.isFading || alarm.isFading) {
+                    tickCount++
+                    delay(250L)
+                } else {
+                    // Nothing plays: once a second is enough, unless something is moved by hand.
+                    tickCount = (tickCount / 4 + 1) * 4
+                    withTimeoutOrNull(1_000L) { progressWake.receive() }
+                }
             }
         }
     }
@@ -1604,6 +1613,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private val localPlayerListener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
+                PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = isLocalStarting()) }
+            }
             // A page that plays the sound itself follows the user's play/pause, not buffering:
             // pausing it while ExoPlayer waits for data would leave both waiting for good.
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
@@ -1614,6 +1626,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            progressWake.trySend(Unit)
             // moved by hand while paused: play from exactly there
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !localPlayer.playWhenReady) episodes.forgetPause()
         }
@@ -1625,7 +1638,17 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             val isNetworkLocal = src == PlaybackSource.OFFLINE && activeTrack != null &&
                 (episodes.isYouTubeTrack(activeTrack) || activeTrack.uriString.startsWith("http://") || activeTrack.uriString.startsWith("https://"))
             updateWifiLock(isPlaying && isNetworkLocal)
-            if (isPlaying) restoredEpisodeWaits = false
+            if (isPlaying) {
+                restoredEpisodeWaits = false
+                progressWake.trySend(Unit)
+                // Played again (also from the notification or a headset): no longer a finished book.
+                val again = currentAudiobook?.takeIf { src == PlaybackSource.AUDIOBOOK && it.isCompleted }
+                if (again != null) {
+                    currentAudiobook = again.copy(isCompleted = false)
+                    persistCurrentAudiobookProgress(force = true)
+                    app.applicationScope.launch { app.libraryDatabase.updateAudiobookCompletedFlag(again.id, false) }
+                }
+            }
             if (!isPlaying) {
                 if (src == PlaybackSource.OFFLINE) episodes.savePodcastProgressIfDue(force = true)
                 clearSpectrum()
@@ -1640,7 +1663,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         override fun onPlaybackStateChanged(playbackState: Int) {
             val src = PlaybackEngineBridge.snapshot.value.activeSource
             if (src != PlaybackSource.OFFLINE && src != PlaybackSource.AUDIOBOOK) return
-            PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING && localPlayer.playWhenReady) }
             episodes.noteYouTubeStall(playbackState)
             if (playbackState == Player.STATE_READY) {
                 localDsp.attachToSession(localPlayer.audioSessionId)
@@ -1803,6 +1826,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         override fun applyDsp() = applyEffectiveDspForActiveSource()
         override fun attachEffects(audioSessionId: Int) = radioDsp.attachToSession(audioSessionId)
         override fun holdWifi(hold: Boolean) = updateWifiLock(hold)
+        override val startVolume get() = this@RadioMediaService.startVolume
 
         override fun onStationStarting() {
             if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
@@ -1847,7 +1871,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         currentQueueTitle = queueTitle
         currentOfflineQueue = tracks
-        localPlayer.volume = 1f
+        localPlayer.volume = startVolume
         localPlayer.skipSilenceEnabled = false
         applyLoudnessGain(0)
         localPlayer.playbackParameters = PlaybackParameters(1.0f)
@@ -2030,7 +2054,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         applyEffectiveDspForActiveSource()
 
-        localPlayer.volume = 1f
+        localPlayer.volume = startVolume
         localPlayer.shuffleModeEnabled = false
         localPlayer.repeatMode = Player.REPEAT_MODE_OFF
         localPlayer.skipSilenceEnabled = currentSkipSilence
@@ -2042,6 +2066,36 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         localPlayer.prepare()
         localPlayer.play()
         applyLoudnessGain(currentLoudnessGainDb)
+        persistCurrentAudiobookProgress(force = true)
+        persistLastSessionSnapshot(force = true)
+    }
+
+    override fun reloadAudiobookChapters(updated: Audiobook) {
+        val old = currentAudiobook?.takeIf { it.id == updated.id } ?: return
+        if (updated.chapters.isEmpty()) return
+        val loaded = PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK && localPlayer.mediaItemCount > 0
+        val at = if (loaded) {
+            BookPosition.whole(old.chapters, localPlayer.currentMediaItemIndex, localPlayer.currentPosition)
+        } else {
+            BookPosition.whole(old.chapters, old.currentChapterIndex, old.currentPositionMs)
+        }
+        val (chapter, position) = BookPosition.locate(updated.chapters, at)
+        val book = old.copy(chapters = updated.chapters, bookmarks = updated.bookmarks, currentChapterIndex = chapter, currentPositionMs = position)
+        currentAudiobook = book
+        lastPersistedBookChapter = -1
+        if (!loaded) return
+        clearAbLoop()
+        // play / pause stays as it was
+        localPlayer.setMediaItems(book.chapters.map { mediaItems.chapter(book, it) }, chapter, position)
+        PlaybackEngineBridge.updateSnapshot {
+            it.copy(
+                currentAudiobook = book,
+                currentChapterIndex = chapter,
+                liveSubtitle = "${book.author} · ${book.chapters[chapter].title}",
+                positionMs = position,
+                durationMs = book.chapters[chapter].durationMs
+            )
+        }
         persistCurrentAudiobookProgress(force = true)
         persistLastSessionSnapshot(force = true)
     }
@@ -2246,14 +2300,18 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun playFromSearch(query: String) {
         val best = library.searchLibraryItems(query).firstOrNull { it.mediaMetadata.isPlayable == true }
         if (best == null) {
-            if (!radioPlayer.isPlaying && !localPlayer.isPlaying) togglePlayPause()
+            resumeIfSilent()
             return
         }
         startPlaybackForMediaId(best.mediaId)
     }
 
     override fun resumePlayback() {
-        if (radioPlayer.isPlaying || localPlayer.isPlaying) return
+        serviceScope.launch { resumeLastSession() }
+    }
+
+    private suspend fun resumeLastSession() {
+        if (isAnythingPlaying() || isAnythingStarting()) return
         val snap = PlaybackEngineBridge.snapshot.value
         val hasLoadedState = when (snap.activeSource) {
             PlaybackSource.RADIO -> radioPlayer.mediaItemCount > 0 || radio.current != null
@@ -2263,39 +2321,37 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             togglePlayPause()
             return
         }
-        serviceScope.launch {
-            val session = app.preferencesRepository.lastSessionFlow.first()
-            when (session?.source) {
-                PlaybackSource.OFFLINE -> {
-                    if (pl.radiodrive.app.data.PodcastCodec.isEpisodeUrl(session.trackUri)) {
-                        // a podcast is not in the music library: go on with it and with what follows it
-                        if (playEpisodes(episodesAfterRestart(session))) return@launch
-                    }
-                    val folders = withTimeoutOrNull(5_000L) {
-                        PlaybackEngineBridge.cachedFolders.first { it.isNotEmpty() }
-                    }.orEmpty()
-                    val allTracks = OfflineLibraryOrganizer.allTracks(folders)
-                    val target = allTracks.firstOrNull { it.uriString == session.trackUri }
-                    if (target == null) {
-                        playLastStation()
-                        return@launch
-                    }
-                    val folderTracks = folders.firstOrNull { it.uriString == target.folderUriString }?.tracks.orEmpty()
-                    val queue = folderTracks.ifEmpty { listOf(target) }
-                    val idx = queue.indexOfFirst { it.uriString == target.uriString }.coerceAtLeast(0)
-                    val title = session.queueTitle.ifBlank { target.album.ifBlank { target.folderName } }
-                    playOfflineQueue(title, queue, idx)
-                    if (session.positionMs > 0L) localPlayer.seekTo(idx, session.positionMs)
+        val session = app.preferencesRepository.lastSessionFlow.first()
+        when (session?.source) {
+            PlaybackSource.OFFLINE -> {
+                if (pl.radiodrive.app.data.PodcastCodec.isEpisodeUrl(session.trackUri)) {
+                    // a podcast is not in the music library: go on with it and with what follows it
+                    if (playEpisodes(episodesAfterRestart(session))) return
                 }
-                PlaybackSource.AUDIOBOOK -> {
-                    val books = withTimeoutOrNull(5_000L) {
-                        PlaybackEngineBridge.cachedAudiobooks.first { it.isNotEmpty() }
-                    }.orEmpty()
-                    val book = books.firstOrNull { it.id == session.audiobookId && it.chapters.isNotEmpty() }
-                    if (book != null) playAudiobook(book) else resumeLatestAudiobook()
+                val folders = withTimeoutOrNull(5_000L) {
+                    PlaybackEngineBridge.cachedFolders.first { it.isNotEmpty() }
+                }.orEmpty()
+                val allTracks = OfflineLibraryOrganizer.allTracks(folders)
+                val target = allTracks.firstOrNull { it.uriString == session.trackUri }
+                if (target == null) {
+                    playLastStation()
+                    return
                 }
-                else -> playLastStation()
+                val folderTracks = folders.firstOrNull { it.uriString == target.folderUriString }?.tracks.orEmpty()
+                val queue = folderTracks.ifEmpty { listOf(target) }
+                val idx = queue.indexOfFirst { it.uriString == target.uriString }.coerceAtLeast(0)
+                val title = session.queueTitle.ifBlank { target.album.ifBlank { target.folderName } }
+                playOfflineQueue(title, queue, idx)
+                if (session.positionMs > 0L) localPlayer.seekTo(idx, session.positionMs)
             }
+            PlaybackSource.AUDIOBOOK -> {
+                val books = withTimeoutOrNull(5_000L) {
+                    PlaybackEngineBridge.cachedAudiobooks.first { it.isNotEmpty() }
+                }.orEmpty()
+                val book = books.firstOrNull { it.id == session.audiobookId && it.chapters.isNotEmpty() }
+                if (book != null) playAudiobook(book) else resumeLatestAudiobook()
+            }
+            else -> playLastStation()
         }
     }
 
@@ -2359,15 +2415,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     override fun playLastStation() {
-        serviceScope.launch {
-            val lastId = app.preferencesRepository.lastSessionFlow.first()?.stationId.orEmpty()
-            val station = radio.current
-                ?: radio.stations.firstOrNull { it.id == lastId }
-                ?: radio.stations.firstOrNull { it.id == currentSettings.defaultStationId }
-                ?: radio.stations.firstOrNull()
-                ?: return@launch
-            playStation(station)
-        }
+        serviceScope.launch { lastStation()?.let(::playStation) }
+    }
+
+    private suspend fun lastStation(): RadioStation? {
+        val lastId = app.preferencesRepository.lastSessionFlow.first()?.stationId.orEmpty()
+        return radio.current
+            ?: radio.stations.firstOrNull { it.id == lastId }
+            ?: radio.stations.firstOrNull { it.id == currentSettings.defaultStationId }
+            ?: radio.stations.firstOrNull()
     }
 
     /** The wake-up alarm: what it plays, its notification and the fade-in. */
@@ -2378,7 +2434,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             scope = serviceScope,
             player = this,
             stations = { radio.stations },
+            lastStation = ::lastStation,
+            resume = ::resumeLastSession,
             isAnythingPlaying = ::isAnythingPlaying,
+            isWanted = {
+                if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) radioPlayer.playWhenReady else localPlayer.playWhenReady
+            },
             setVolume = ::setAllPlayersVolume
         )
     }
@@ -2386,11 +2447,15 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_PLAY -> {
-                alarm.start()
+                alarm.start(intent.getStringExtra(pl.radiodrive.app.alarm.AlarmScheduler.EXTRA_CONFIG)?.let(pl.radiodrive.app.alarm.AlarmConfig::decode))
                 return START_NOT_STICKY
             }
             pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_STOP -> {
                 alarm.stop()
+                return START_NOT_STICKY
+            }
+            pl.radiodrive.app.alarm.AlarmScheduler.ACTION_ALARM_SNOOZE -> {
+                alarm.snooze()
                 return START_NOT_STICKY
             }
             ACTION_LISTEN_NEXT -> {
@@ -2416,6 +2481,34 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     private fun isAnythingPlaying() = radio.isPlaying || localPlayer.isPlaying
 
+    /** Wants to play, but the sound is still loading. */
+    private fun isLocalStarting() = localPlayer.playWhenReady && localPlayer.playbackState == Player.STATE_BUFFERING
+
+    private fun isAnythingStarting() = radio.isStarting || isLocalStarting()
+
+    /** For everything that means "play" (Bluetooth, voice): never pauses what is only connecting. */
+    private fun resumeIfSilent() {
+        if (!isAnythingPlaying() && !isAnythingStarting()) togglePlayPause()
+    }
+
+    override fun pausePlayback() {
+        radio.pause()
+        if (localPlayer.playWhenReady) {
+            localPlayer.pause()
+            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+        }
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
+            PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = false) }
+        }
+    }
+
+    override fun stopAlarm() = alarm.stop()
+
+    override fun snoozeAlarm() = alarm.snooze()
+
+    /** Of whatever starts now: quiet while the alarm fades in. */
+    private val startVolume: Float get() = if (alarm.isFading) AlarmPlayback.FADE_FROM else 1f
+
     override fun resumeLatestAudiobook() {
         serviceScope.launch {
             val current = currentAudiobook
@@ -2428,7 +2521,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             }
             if (current != null && current.chapters.isNotEmpty()) {
                 if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.AUDIOBOOK) {
-                    if (!localPlayer.isPlaying) togglePlayPause()
+                    resumeIfSilent()
                 } else {
                     playAudiobook(current)
                 }
@@ -2449,10 +2542,14 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun togglePlayPause() {
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
-            if (localPlayer.isPlaying) {
-                localPlayer.pause()
-                if (src == PlaybackSource.AUDIOBOOK) persistCurrentAudiobookProgress(force = true)
+            if (localPlayer.isPlaying || isLocalStarting()) {
+                pausePlayback()
             } else {
+                val finishedBook = currentAudiobook?.takeIf { src == PlaybackSource.AUDIOBOOK && localPlayer.playbackState == Player.STATE_ENDED }
+                if (finishedBook != null) {
+                    playAudiobook(finishedBook, 0, 0L)
+                    return
+                }
                 if (localPlayer.playbackState == Player.STATE_ENDED) {
                     localPlayer.seekTo(0, 0L)
                 } else if (src == PlaybackSource.AUDIOBOOK && currentSettings.audiobookAutoRewindSec > 0) {
@@ -2462,6 +2559,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
                 if (localPlayer.playbackState == Player.STATE_IDLE) localPlayer.prepare()
                 localPlayer.play()
+                if (isLocalStarting()) PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = true) }
             }
         } else {
             radio.togglePlayPause()
@@ -2660,7 +2758,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 // "Hey Google, zagraj <X> w 3DAC Player": play the best match, or resume on an empty query
                 val best = library.searchLibraryItems(voiceQuery).firstOrNull { it.mediaMetadata.isPlayable == true }
                 if (best == null) {
-                    mainHandler.post { if (!radioPlayer.isPlaying && !localPlayer.isPlaying) togglePlayPause() }
+                    mainHandler.post { resumeIfSilent() }
                     return Futures.immediateFuture(mutableListOf())
                 }
                 return onAddMediaItems(mediaSession, controller, mutableListOf(best))

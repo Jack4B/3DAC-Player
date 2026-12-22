@@ -67,4 +67,12 @@ class PodcastDownloadsTest {
         assertEquals(0, ExtrasSettings.decode("""{"podDlMb":77}""").podcastDownloadLimitMb)
         assertTrue(ExtrasSettings.decode("{}").podcastPrefetchNext)
     }
+
+    @Test
+    fun aFinishedEpisodeDownloadedToBeHeardAgainStays() {
+        val kept = listOf("new", "finished", "again")
+        assertEquals(listOf("new", "again"), PodcastDownloads.keptByHand(kept, listOf("again")) { it != "new" })
+        val e = ExtrasSettings(podcastDownloadsAgain = listOf("again"), audiobookSort = pl.radiodrive.app.model.AudiobookSortOrder.SERIES)
+        assertEquals(e, ExtrasSettings.decode(e.encode()))
+    }
 }

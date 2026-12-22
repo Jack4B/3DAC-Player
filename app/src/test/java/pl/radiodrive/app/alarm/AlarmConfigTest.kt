@@ -43,4 +43,23 @@ class AlarmConfigTest {
         assertEquals(AlarmConfig(), AlarmConfig.decode("{bad"))
         assertEquals("Weekend", AlarmConfig.daysLabel(setOf(Calendar.SATURDAY, Calendar.SUNDAY)))
     }
+
+    @Test
+    fun volumeAndSnoozeAreKeptAndLimited() {
+        val c = AlarmConfig(volumePercent = 60, snoozeMin = 15)
+        assertEquals(c, AlarmConfig.decode(c.encode()))
+        val old = AlarmConfig.decode("""{"enabled":true,"hour":6,"minute":30}""")
+        assertEquals(0, old.volumePercent)
+        assertEquals(10, old.snoozeMin)
+        assertEquals(10, AlarmConfig.decode("""{"snooze":7}""").snoozeMin)
+    }
+
+    @Test
+    fun aMutedPhoneIsStillWokenUp() {
+        assertEquals(9, AlarmConfig.volumeIndex(60, 3, 15))
+        assertEquals(1, AlarmConfig.volumeIndex(1, 3, 15))
+        assertEquals(null, AlarmConfig.volumeIndex(0, 3, 15))
+        assertEquals(6, AlarmConfig.volumeIndex(0, 0, 15))
+        assertEquals(null, AlarmConfig.volumeIndex(50, 0, 0))
+    }
 }

@@ -19,7 +19,10 @@ data class SyncBook(
     val positionMs: Long,
     val speed: Float,
     val completed: Boolean,
-    val lastPlayedAtMs: Long
+    val lastPlayedAtMs: Long,
+    /** How many chapters the book has there (0 = not known) and the position counted from its start. */
+    val chapterCount: Int = 0,
+    val wholeMs: Long = 0L
 )
 
 /** The shared sync file's content, and the same view of this device. */
@@ -147,6 +150,7 @@ object ProgressSync {
                     JSONObject().put("id", b.id).put("title", b.title).put("author", b.author)
                         .put("chapter", b.chapterIndex).put("position", b.positionMs).put("speed", b.speed.toDouble())
                         .put("completed", b.completed).put("lastPlayed", b.lastPlayedAtMs)
+                        .put("chapters", b.chapterCount).put("whole", b.wholeMs)
                 )
             }
         })
@@ -181,7 +185,9 @@ object ProgressSync {
                     positionMs = b.optLong("position").coerceAtLeast(0L),
                     speed = b.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 3.0f),
                     completed = b.optBoolean("completed"),
-                    lastPlayedAtMs = b.optLong("lastPlayed")
+                    lastPlayedAtMs = b.optLong("lastPlayed"),
+                    chapterCount = b.optInt("chapters"),
+                    wholeMs = b.optLong("whole")
                 )
             },
             favoriteStations = (0 until stations.length()).mapNotNull { stations.optString(it).takeIf { s -> s.isNotBlank() } }.toSet(),
@@ -226,7 +232,8 @@ object ProgressSync {
             val local = SyncSnapshot(
                 podcastProgress = prefs.podcastProgressFlow.first(),
                 books = library.filter { it.isStarted || it.isCompleted }.map {
-                    SyncBook(it.id, it.title, it.author, it.currentChapterIndex, it.currentPositionMs, it.playbackSpeed, it.isCompleted, it.lastPlayedAtMs)
+                    SyncBook(it.id, it.title, it.author, it.currentChapterIndex, it.currentPositionMs, it.playbackSpeed, it.isCompleted, it.lastPlayedAtMs,
+                        it.chapters.size, BookPosition.whole(it.chapters, it.currentChapterIndex, it.currentPositionMs))
                 },
                 favoriteStations = settings.favoriteStationIds,
                 podcasts = prefs.podcastsFlow.first(),
@@ -240,8 +247,8 @@ object ProgressSync {
             if (c.podcastProgress.isNotEmpty()) prefs.setPodcastProgressAll(c.podcastProgress)
             c.books.forEach { (localId, r) ->
                 val book = library.firstOrNull { it.id == localId } ?: return@forEach
-                val chapter = r.chapterIndex.coerceIn(0, book.chapters.lastIndex.coerceAtLeast(0))
-                db.updateAudiobookProgress(localId, chapter, r.positionMs, r.speed, r.lastPlayedAtMs)
+                val (chapter, position) = BookPosition.fromElsewhere(book.chapters, r.chapterIndex, r.positionMs, r.chapterCount, r.wholeMs)
+                db.updateAudiobookProgress(localId, chapter, position, r.speed, r.lastPlayedAtMs)
                 if (r.completed != book.isCompleted) {
                     if (r.completed) db.setAudiobookCompleted(localId, true)
                     else db.updateAudiobookCompletedFlag(localId, false)
