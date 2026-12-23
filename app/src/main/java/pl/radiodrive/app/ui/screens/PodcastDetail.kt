@@ -224,7 +224,7 @@ private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPod
 @Composable
 private fun DetailEpisodeRow(model: PodcastTabModel, feed: PodcastFeed, sub: PodcastSubscription, idx: Int, ep: PodcastEpisode, queued: Boolean) {
     val context = LocalContext.current
-    val dateFmt = remember { SimpleDateFormat("d.MM.yyyy", Locale.forLanguageTag("pl-PL")) }
+    val dateFmt = remember { SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("pl-PL")) }
     val downloaded by produceState(false, ep.audioUrl) {
         value = withContext(Dispatchers.IO) { PodcastStore.downloadedFile(context, ep.audioUrl) != null }
     }
@@ -234,7 +234,7 @@ private fun DetailEpisodeRow(model: PodcastTabModel, feed: PodcastFeed, sub: Pod
         cover = ep.coverFor(sub),
         podcastTitle = sub.title,
         stored = model.progress[ep.audioUrl],
-        dateText = if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "",
+        dateText = episodeDate(ep, dateFmt),
         downloaded = downloaded,
         queued = queued,
         chapters = model.browse.chapters[ep.audioUrl],

@@ -27,16 +27,20 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -47,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +96,7 @@ import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.util.stableKeys
 
 data class PodcastBrowseState(
@@ -252,7 +259,7 @@ class PodcastTabModel(
 }
 
 /** The Podcasts tab, as items of the main screen's list (one scroll for the whole tab). */
-internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns: Int) {
+internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns: Int, wholeQueueState: MutableState<Boolean>) {
     val browse = model.browse
     val feed = browse.feed
     when {
@@ -269,13 +276,14 @@ internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns:
         }
         browse.directoryIndex >= 0 -> directoryItems(model)
         browse.inboxOpen -> inboxItems(model)
-        else -> overviewItems(model, gridColumns.coerceIn(2, 4))
+        else -> overviewItems(model, gridColumns.coerceIn(2, 4), wholeQueueState)
     }
 }
 
 // ---------------------------------------------------------------- overview
 
-private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
+private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int, wholeQueueState: MutableState<Boolean>) {
+    var wholeQueue by wholeQueueState
     val browse = model.browse
     val actions = model.actions
     // The custom order is the stored one; other modes are chosen in "Zarządzaj".
@@ -311,9 +319,13 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
 
     val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
     if (queue.isNotEmpty()) {
-        item(key = "pod_queue_h") { SectionHeader("Do posłuchania (${queue.size})") }
+        item(key = "pod_queue_h") {
+            SectionHeader("Do posłuchania (${queue.size})", actionLabel = "Graj", actionIcon = Icons.Rounded.PlayArrow, onAction = { actions.playQueue(0) })
+        }
         val keys = queue.stableKeys("q_") { it.audioUrl }
-        items(queue.size, key = { keys[it] }) { idx ->
+        // a long list would push everything else off the screen
+        val shown = if (wholeQueue || queue.size <= QUEUE_PREVIEW + 1) queue.size else QUEUE_PREVIEW
+        items(shown, key = { keys[it] }) { idx ->
             val q = queue[idx]
             Box(Modifier.animateItem()) {
             QueueRow(
@@ -327,6 +339,13 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             )
             }
         }
+        if (queue.size > QUEUE_PREVIEW + 1) {
+            item(key = "pod_queue_all") {
+                TextButton(onClick = { wholeQueue = !wholeQueue }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (wholeQueue) "Pokaż mniej" else "Pokaż całą listę (${queue.size})")
+                }
+            }
+        }
     }
 
     if (subs.isEmpty()) {
@@ -335,7 +354,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         return
     }
 
-    if (model.groups.isNotEmpty() || subs.size >= GROUPS_HINT_FROM) {
+    if (model.groups.isNotEmpty()) {
         item(key = "pod_groups") { GroupChips(model) }
     }
     val inbox = model.inbox.filter { model.inGroup(it.subscription.feedUrl) }
@@ -358,7 +377,6 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             NewEpisodeRow(
                 item = fe,
                 stored = null,
-                isNew = false,
                 queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
                 onPlay = { actions.play(fe.feed, fe.index) },
                 onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
@@ -373,7 +391,6 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
             NewEpisodeRow(
                 item = fe,
                 stored = model.progress[fe.episode.audioUrl],
-                isNew = true,
                 queued = false,
                 onPlay = { actions.play(fe.feed, fe.index) },
                 onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
@@ -381,11 +398,12 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         }
     }
     // A short preview (a few per podcast); everything is on the "Nowe odcinki" page.
-    val latest = PodcastInbox.preview(inbox.filterNot { fe -> forYou.any { it.episode.audioUrl == fe.episode.audioUrl } })
+    val latest = PodcastInbox.preview(inbox.filterNot { fe -> forYou.any { it.episode.audioUrl == fe.episode.audioUrl } }, size = NEW_PREVIEW)
     item(key = "pod_new_h") {
         SectionHeader(
             if (inbox.isEmpty()) "Nowe odcinki" else "Nowe odcinki (${inbox.size})",
             actionLabel = if (model.library.refreshing) null else "Odśwież",
+            actionIcon = Icons.Rounded.Refresh,
             onAction = actions.refreshLibrary,
             busy = model.library.refreshing
         )
@@ -407,7 +425,6 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
         NewEpisodeRow(
             item = fe,
             stored = model.progress[fe.episode.audioUrl],
-            isNew = true,
             queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
             onPlay = { actions.play(fe.feed, fe.index) },
             onToggleQueue = { actions.toggleQueue(fe.subscription, fe.episode) }
@@ -431,6 +448,7 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
     }
     val shownSubs = subs.filter { model.inGroup(it.feedUrl) }
     item(key = "pod_subs_h") { SectionHeader("${model.group ?: "Twoje podcasty"} (${shownSubs.size})", actionLabel = "Zarządzaj", onAction = actions.openManage) }
+    if (model.groups.isEmpty() && subs.size >= GROUPS_HINT_FROM) item(key = "pod_groups_hint") { GroupChips(model) }
     val rows = shownSubs.chunked(columns)
     items(rows.size, key = { "subs_row_${it}_" + rows[it].first().feedUrl }) { r ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -468,6 +486,9 @@ private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int) {
 
 /** From this many podcasts on, the tab offers to make groups. */
 private const val GROUPS_HINT_FROM = 8
+/** Episodes of "Do posłuchania" and "Nowe odcinki" shown before asking for all of them. */
+private const val QUEUE_PREVIEW = 3
+private const val NEW_PREVIEW = 5
 
 /** "Wszystkie", then the user's groups; without groups yet, a way to make them. */
 @Composable
@@ -555,13 +576,13 @@ private fun EmptyPodcastsCard(onBrowse: () -> Unit, onImport: () -> Unit) {
 }
 
 @Composable
-internal fun SectionHeader(title: String, actionLabel: String? = null, onAction: () -> Unit = {}, busy: Boolean = false) {
+internal fun SectionHeader(title: String, actionLabel: String? = null, onAction: () -> Unit = {}, busy: Boolean = false, actionIcon: ImageVector? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         if (actionLabel != null) {
             TextButton(onClick = onAction) {
-                if (actionLabel == "Odśwież") Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).padding(end = 4.dp))
+                if (actionIcon != null) Icon(actionIcon, contentDescription = null, modifier = Modifier.padding(end = 4.dp).size(18.dp))
                 Text(actionLabel)
             }
         }
@@ -594,7 +615,7 @@ private fun PodcastCoverTile(
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                 ) {
                     Text(
-                        if (newCount == 1) "1 nowy" else "$newCount nowe",
+                        plural(newCount, "nowy", "nowe", "nowych"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -611,11 +632,14 @@ private fun PodcastCoverTile(
     }
 }
 
+/** When it came out; nothing for an announced premiere, whose status already says when it starts. */
+internal fun episodeDate(ep: PodcastEpisode, format: SimpleDateFormat): String =
+    if (ep.pubDateMs <= 0L || ep.isUpcoming(System.currentTimeMillis())) "" else format.format(Date(ep.pubDateMs))
+
 @Composable
 private fun NewEpisodeRow(
     item: FeedEpisode,
     stored: Long?,
-    isNew: Boolean,
     queued: Boolean,
     onPlay: () -> Unit,
     onToggleQueue: () -> Unit
@@ -647,7 +671,7 @@ private fun NewEpisodeRow(
                 )
                 Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOf(if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "", status, if (isNew) "nowy" else "")
+                    listOf(episodeDate(ep, dateFmt), status)
                         .filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -719,6 +743,7 @@ internal fun QueueRow(
     onMove: (Int) -> Unit,
     onRemove: () -> Unit
 ) {
+    var menu by remember { mutableStateOf(false) }
     val ep = item.episode
     val status = when {
         ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
@@ -733,7 +758,7 @@ internal fun QueueRow(
                 fallbackLabel = item.subscription.title,
                 fallbackIcon = Icons.Rounded.Podcasts,
                 cornerRadius = Corners.small,
-                modifier = Modifier.size(52.dp)
+                modifier = Modifier.size(60.dp)
             )
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -745,9 +770,20 @@ internal fun QueueRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = { onMove(-1) }, enabled = !first) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Wyżej") }
-            IconButton(onClick = { onMove(1) }, enabled = !last) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Niżej") }
-            IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, contentDescription = "Usuń z listy") }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje odcinka na liście") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    val move: (Int) -> Unit = { delta -> menu = false; onMove(delta) }
+                    if (!first) {
+                        DropdownMenuItem(text = { Text("Na początek") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, contentDescription = null) }, onClick = { move(-PodcastQueue.MAX_SIZE) })
+                        DropdownMenuItem(text = { Text("Wyżej") }, leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null) }, onClick = { move(-1) })
+                    }
+                    if (!last) {
+                        DropdownMenuItem(text = { Text("Niżej") }, leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null) }, onClick = { move(1) })
+                    }
+                    DropdownMenuItem(text = { Text("Usuń z listy") }, leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) }, onClick = { menu = false; onRemove() })
+                }
+            }
         }
     }
 }

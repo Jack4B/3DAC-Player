@@ -216,6 +216,7 @@ fun MainScreen(
     var sortOrder by sortOrderState
     val searchQueryState = rememberSaveable { mutableStateOf("") }
     var searchQuery by searchQueryState
+    val wholeQueueState = rememberSaveable { mutableStateOf(false) }
     val bookSearchQueryState = rememberSaveable { mutableStateOf("") }
     var bookSearchQuery by bookSearchQueryState
     val bookFilterState = rememberSaveable { mutableStateOf(state.settings.defaultAudiobookFilter) }
@@ -748,7 +749,7 @@ fun MainScreen(
                 }
 
                 MainTab.PODCASTS -> {
-                    if (podcastTab != null) podcastsTabItems(podcastTab, state.settings.gridColumns)
+                    if (podcastTab != null) podcastsTabItems(podcastTab, state.settings.gridColumns, wholeQueueState)
                 }
 
                 MainTab.AUDIOBOOKS -> {

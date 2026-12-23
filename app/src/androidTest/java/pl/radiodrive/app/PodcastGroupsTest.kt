@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
@@ -64,9 +65,12 @@ class PodcastGroupsTest {
                 listenedMs = mapOf(subs[0].feedUrl to 5 * hour, subs[1].feedUrl to 2 * hour),
                 bookmarkCount = 2
             )
-            RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2) } }
+            RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2, mutableStateOf(false)) } }
         }
         val list = compose.onAllNodes(hasScrollToNodeAction()).onFirst()
+        // the last searches come with the search field in use
+        compose.onNodeWithText("kryminał").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performClick()
         compose.onNodeWithText("kryminał").performClick()
         assertEquals(listOf("kryminał"), searched)
         list.performScrollToNode(hasText("Dla Ciebie"))

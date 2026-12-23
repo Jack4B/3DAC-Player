@@ -12,6 +12,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
@@ -74,12 +76,13 @@ import pl.radiodrive.app.data.BookmarkExport
 import pl.radiodrive.app.data.DefaultStations
 import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.EpisodeBookmarks
+import pl.radiodrive.app.data.EpisodeOrder
+import pl.radiodrive.app.data.EpisodeTrouble
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.HearingCorrection
 import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.ParametricEq
-import pl.radiodrive.app.data.EpisodeOrder
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastGroups
@@ -1449,6 +1452,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 (episodes.isYouTubeTrack(activeTrack) || activeTrack.uriString.startsWith("http://") || activeTrack.uriString.startsWith("https://"))
             updateWifiLock(isPlaying && isNetworkLocal)
             if (isPlaying) {
+                if (src == PlaybackSource.OFFLINE) episodes.onPlaying()
                 restoredEpisodeWaits = false
                 progressWake.trySend(Unit)
                 // Played again (also from the notification or a headset): no longer a finished book.
@@ -1606,10 +1610,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 return
             }
 
+            val online = isOnline()
+            if (src == PlaybackSource.OFFLINE && episodes.onEpisodeError(error.errorCode, online)) return
             PlaybackEngineBridge.updateSnapshot {
                 it.copy(
                     isBuffering = false,
-                    errorMessage = "Nie udało się odtworzyć pliku audio (${error.errorCodeName})."
+                    errorMessage = if (PodcastCodec.isPodcastTrack(failing)) EpisodeTrouble.message(failing?.title.orEmpty(), online)
+                    else "Nie udało się odtworzyć pliku audio (${error.errorCodeName})."
                 )
             }
         }
@@ -1739,6 +1746,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             startMs = (startMs / speed).toLong()
         }
         episodes.forgetPause()
+        episodes.onEpisodeChosen(selected.uriString)
         localPlayer.setMediaItems(items, safeIndex, startMs)
         episodes.applyPodcastSpeedIfNeeded()
         localPlayer.prepare()
@@ -1750,6 +1758,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE &&
             index in currentOfflineQueue.indices
         ) {
+            episodes.onEpisodeChosen(currentOfflineQueue[index].uriString)
             localPlayer.seekTo(index, 0L)
             if (play) localPlayer.play()
         }
@@ -1779,6 +1788,11 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
         persistLastSessionSnapshot(force = true)
     }
+
+    private fun isOnline(): Boolean = runCatching {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(true)
 
     /** "Losowo" and "Powtarzanie" are for music: with an episode their buttons are not even shown. */
     private fun applyPlayOrder(settings: AppSettings) {

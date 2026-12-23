@@ -20,6 +20,7 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.Locale
@@ -55,6 +56,8 @@ object YouTubeAudioEngine {
     private const val HIGH_WATER = 48_000 * 4 * 25
     private const val LOW_WATER = 48_000 * 4 * 10
     private const val STALL_MS = 45_000L
+    /** How long the watch page may take after the embedded player refused the video. */
+    private const val WATCH_PAGE_MS = 15_000L
     private const val IDLE_TEARDOWN_MS = 20_000L
 
     data class StreamInfo(val sampleRate: Int, val durationSec: Double) {
@@ -74,6 +77,9 @@ object YouTubeAudioEngine {
     @Volatile private var videoId: String? = null
     @Volatile private var info: StreamInfo? = null
     @Volatile private var error: String? = null
+    /** YouTube itself says the video cannot be played (deleted, private): asking again is pointless. */
+    @Volatile private var unavailable = false
+    private var embedError: String? = null
     @Volatile private var lastDataMs = 0L
     @Volatile private var backpressurePaused = false
     @Volatile private var mediaTimeSec = 0.0
@@ -220,16 +226,20 @@ object YouTubeAudioEngine {
             if (!setup.await(5, TimeUnit.SECONDS)) throw IOException("YouTube: brak odpowiedzi aplikacji")
             val latch = latchRef.get() ?: throw IOException("YouTube: brak synchronizacji")
             if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-                throw IOException(error ?: "YouTube nie odpowiada. Sprawdź internet.")
+                throw error?.let { asException(it) } ?: IOException("YouTube nie odpowiada. Sprawdź internet.")
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("przerwano")
         }
         if (videoId != id) throw IOException("YouTube: przełączono nagranie")
-        error?.let { throw IOException("YouTube: $it") }
+        error?.let { throw asException(it) }
         return info ?: throw IOException("YouTube: brak danych o nagraniu")
     }
+
+    /** ExoPlayer tries again after any error but a missing file. */
+    private fun asException(message: String): IOException =
+        if (unavailable) FileNotFoundException("YouTube: $message") else IOException("YouTube: $message")
 
     /** Where (ms of the player's time) the stream of a video ended; forgotten when it is opened again. */
     private val streamEnds = ConcurrentHashMap<String, Long>()
@@ -315,6 +325,8 @@ object YouTubeAudioEngine {
         videoId = id
         info = null
         error = null
+        unavailable = false
+        embedError = null
         usedWatchPage = false
         directMode = false
         directUserPaused = false
@@ -497,9 +509,18 @@ object YouTubeAudioEngine {
                 if (!usedWatchPage && wv != null && info == null) {
                     // Embedding switched off for this video: use the mobile watch page instead.
                     usedWatchPage = true
+                    embedError = msg
                     loadPage(wv, videoId ?: return, mediaTimeSec)
+                    // the watch page of a deleted video may just stay empty
+                    main.postDelayed({
+                        if (webView === wv && info == null && error == null) {
+                            unavailable = true
+                            fail(msg)
+                        }
+                    }, WATCH_PAGE_MS)
                 } else {
-                    fail(msg)
+                    unavailable = info == null
+                    fail(embedError ?: msg)
                 }
             }
             "log" -> AppLog.i(TAG, "$videoId: " + o.optString("m"))

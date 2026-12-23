@@ -60,7 +60,6 @@ import pl.radiodrive.app.data.coverFor
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.util.TimeFormatters
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
@@ -390,7 +389,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
                         }
                         Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOf(if (ep.pubDateMs > 0) dateFmt.format(Date(ep.pubDateMs)) else "", status).filter { it.isNotBlank() }.joinToString(" · "),
+                            listOf(episodeDate(ep, dateFmt), status).filter { it.isNotBlank() }.joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

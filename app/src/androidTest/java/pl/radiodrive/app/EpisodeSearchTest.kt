@@ -55,6 +55,7 @@ class EpisodeSearchTest {
         }
     )
 
+    private val wholeQueue = mutableStateOf(false)
     private val playedAt = mutableListOf<Pair<Int, Long>>()
 
     private fun show(open: PodcastFeed?) = compose.setContent {
@@ -69,12 +70,15 @@ class EpisodeSearchTest {
                 filterFeed = { browse = browse.copy(feedFound = if (it.isBlank()) null else EpisodeSearch.search(it, listOf(feed))) }
             )
         )
-        RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2) } }
+        RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2, wholeQueue) } }
     }
 
     @Test
     fun aChapterIsFoundAndPlayed() {
         show(open = null)
+        // one row until it is used
+        compose.onNodeWithText("Moje odcinki").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performClick()
         compose.onNodeWithText("Moje odcinki").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("zuzel")
         compose.onNodeWithText("Szukaj w odcinkach").performClick()

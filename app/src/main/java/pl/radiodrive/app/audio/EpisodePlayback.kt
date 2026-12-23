@@ -3,6 +3,7 @@ package pl.radiodrive.app.audio
 import android.os.Handler
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.youtube.YouTubeAudioDataSource
 import pl.radiodrive.app.audio.youtube.YouTubeAudioEngine
+import pl.radiodrive.app.data.EpisodeTrouble
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.PodcastAutomation
 import pl.radiodrive.app.data.PodcastCodec
@@ -392,6 +394,64 @@ internal class EpisodePlayback(private val host: Host) {
         )
         val f = mediaTimeFactor(track)
         if (target > host.player.currentPosition * f + 1_000L) host.player.seekTo((target / f).toLong())
+    }
+
+    /** Picked by hand (not reached by itself), played since it became current, and tried again after an error. */
+    private var chosenUri: String? = null
+    private var playedUri: String? = null
+    private var retriedUri: String? = null
+    private var retriedAtMs = 0L
+    private var skippedInRow = 0
+
+    fun onEpisodeChosen(uri: String) {
+        chosenUri = uri
+        playedUri = null
+        retriedUri = null
+        skippedInRow = 0
+    }
+
+    fun onPlaying() {
+        val uri = host.queue.getOrNull(host.player.currentMediaItemIndex)?.uriString ?: return
+        if (playedUri != uri) retriedUri = null
+        playedUri = uri
+        skippedInRow = 0
+    }
+
+    /** An episode does not play. True when something plays on; otherwise the caller says what is wrong. */
+    fun onEpisodeError(errorCode: Int, online: Boolean): Boolean {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex) ?: return false
+        if (!PodcastCodec.isPodcastTrack(track)) return false
+        val duration = currentMediaDurationMs(track)
+        val position = currentMediaPositionMs(track)
+        val action = EpisodeTrouble.decide(
+            // reading, understanding or decoding the file; not the sound output or anything else
+            aboutTheFile = errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED until PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+            online = online,
+            nearEnd = playedUri == track.uriString && duration > 0L && duration - position < EpisodeTrouble.END_MS,
+            played = playedUri == track.uriString,
+            // breaking off again much later is a new trouble
+            retried = retriedUri == track.uriString && position - retriedAtMs < EpisodeTrouble.SAME_PLACE_MS,
+            chosen = chosenUri == track.uriString,
+            canGoOn = host.player.playWhenReady && host.player.hasNextMediaItem() && !host.sleepAtEnd && sleepChapterUri == null,
+            skippedInRow = skippedInRow
+        )
+        AppLog.i("Podcasty", "${track.uriString.substringBefore('?').take(120)}: nie gra, $action")
+        when (action) {
+            EpisodeTrouble.Action.STOP -> return false
+            EpisodeTrouble.Action.RETRY -> {
+                retriedUri = track.uriString
+                retriedAtMs = position
+            }
+            EpisodeTrouble.Action.MOVE_ON, EpisodeTrouble.Action.SKIP -> {
+                if (action == EpisodeTrouble.Action.SKIP) {
+                    skippedInRow++
+                    PlaybackEngineBridge.postUserMessage("Nie udało się odtworzyć „${track.title}”. Gram następny.")
+                }
+                host.player.seekToNextMediaItem()
+            }
+        }
+        host.player.prepare()
+        return true
     }
 
     private var pausedUri: String? = null

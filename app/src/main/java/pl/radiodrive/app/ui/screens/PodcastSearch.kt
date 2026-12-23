@@ -1,6 +1,7 @@
 package pl.radiodrive.app.ui.screens
 
 import android.content.Intent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,12 +45,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -219,11 +227,14 @@ private fun ChannelSuggestionTile(channel: CatalogChannel, onOpen: () -> Unit) {
     }
 }
 
+/** One row until it is used; the kind of search, the last ones and the button come with the keyboard. */
 @Composable
 internal fun SearchCard(model: PodcastTabModel) {
     val actions = model.actions
+    val focus = LocalFocusManager.current
     var query by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(PodcastSearchMode.PODCASTS) }
+    var focused by remember { mutableStateOf(false) }
     val run: (String, PodcastSearchMode) -> Unit = { q, m ->
         when (m) {
             PodcastSearchMode.PODCASTS -> actions.search(q)
@@ -233,76 +244,88 @@ internal fun SearchCard(model: PodcastTabModel) {
     }
     val extractedUrl = YouTubeLinkResolver.extractFirstUrl(query)
     val isYouTube = extractedUrl != null && YouTubeLinkResolver.isYouTubeUrl(extractedUrl)
-    Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val canSearch = extractedUrl != null || query.trim().length >= 2
+    val submit = {
+        focus.clearFocus()
+        if (extractedUrl != null) actions.addByUrl(query.trim()) else run(query, mode)
+    }
+    val open = focused || query.isNotEmpty()
+    Column(modifier = Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it.take(300) },
                 placeholder = {
                     Text(
-                        when (mode) {
-                            PodcastSearchMode.PODCASTS -> "Szukaj podcastu, wklej RSS lub link YouTube"
-                            PodcastSearchMode.YOUTUBE -> "Szukaj filmów i kanałów na YouTube"
-                            PodcastSearchMode.MY_EPISODES -> "Temat, gość, rozdział w Twoich podcastach"
-                        }
+                        when {
+                            !open -> "Znajdź podcast lub film"
+                            mode == PodcastSearchMode.PODCASTS -> "Nazwa, adres RSS lub link YouTube"
+                            mode == PodcastSearchMode.YOUTUBE -> "Film lub kanał na YouTube"
+                            else -> "Temat, gość lub rozdział"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = ""; actions.clearSearch() }) { Icon(Icons.Rounded.Close, contentDescription = "Wyczyść") }
+                    if (open) {
+                        IconButton(onClick = { query = ""; actions.clearSearch(); focus.clearFocus() }) { Icon(Icons.Rounded.Close, contentDescription = "Zamknij szukanie") }
                     }
                 },
                 singleLine = true,
-                shape = AppShapes.medium,
-                modifier = Modifier.fillMaxWidth()
+                shape = AppShapes.large,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { if (canSearch) submit() }),
+                modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
             )
+            FilledTonalIconButton(onClick = { actions.browseCategory(0) }, modifier = Modifier.size(52.dp)) {
+                Icon(Icons.Rounded.Explore, contentDescription = "Katalog podcastów")
+            }
+        }
+        if (open) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(selected = mode == PodcastSearchMode.PODCASTS, onClick = { mode = PodcastSearchMode.PODCASTS }, label = { Text("Podcasty") }) }
+                item {
+                    FilterChip(
+                        selected = mode == PodcastSearchMode.YOUTUBE,
+                        onClick = { mode = PodcastSearchMode.YOUTUBE },
+                        leadingIcon = { Icon(Icons.Rounded.SmartDisplay, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        label = { Text("YouTube") }
+                    )
+                }
+                if (model.subscriptions.isNotEmpty()) item {
+                    FilterChip(selected = mode == PodcastSearchMode.MY_EPISODES, onClick = { mode = PodcastSearchMode.MY_EPISODES }, label = { Text("Moje odcinki") })
+                }
+            }
             val recent = PodcastSearchHistory.entries(model.extras.podcastSearches).filter { it.mode == mode }.take(5)
             if (query.isBlank() && recent.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     recent.forEach { e ->
                         SuggestionChip(
-                            onClick = { query = e.query; run(e.query, e.mode) },
+                            onClick = { query = e.query; focus.clearFocus(); run(e.query, e.mode) },
                             label = { Text(e.query, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                     TextButton(onClick = actions.clearSearches) { Text("Wyczyść") }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = mode == PodcastSearchMode.PODCASTS, onClick = { mode = PodcastSearchMode.PODCASTS }, label = { Text("Podcasty") })
-                FilterChip(
-                    selected = mode == PodcastSearchMode.YOUTUBE,
-                    onClick = { mode = PodcastSearchMode.YOUTUBE },
-                    leadingIcon = { Icon(Icons.Rounded.SmartDisplay, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = { Text("YouTube") }
-                )
-                if (model.subscriptions.isNotEmpty()) {
-                    FilterChip(selected = mode == PodcastSearchMode.MY_EPISODES, onClick = { mode = PodcastSearchMode.MY_EPISODES }, label = { Text("Moje odcinki") })
+            if (query.isNotBlank()) {
+                Button(onClick = submit, enabled = canSearch) {
+                    Text(
+                        when {
+                            isYouTube -> "Znajdź z YouTube"
+                            extractedUrl != null -> "Dodaj z RSS"
+                            mode == PodcastSearchMode.PODCASTS -> "Szukaj"
+                            mode == PodcastSearchMode.YOUTUBE -> "Szukaj na YouTube"
+                            else -> "Szukaj w odcinkach"
+                        }
+                    )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    isYouTube -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Znajdź z YouTube") }
-                    extractedUrl != null -> Button(onClick = { actions.addByUrl(query.trim()) }) { Text("Dodaj z RSS") }
-                    else -> Button(onClick = { run(query, mode) }, enabled = query.trim().length >= 2) {
-                        Text(
-                            when (mode) {
-                                PodcastSearchMode.PODCASTS -> "Szukaj"
-                                PodcastSearchMode.YOUTUBE -> "Szukaj na YouTube"
-                                PodcastSearchMode.MY_EPISODES -> "Szukaj w odcinkach"
-                            }
-                        )
-                    }
-                }
-                OutlinedButton(onClick = { actions.browseCategory(0) }) {
-                    Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Katalog", modifier = Modifier.padding(start = 6.dp))
-                }
-                if (model.browse.searching || model.browse.ytSearching || model.browse.episodeSearching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
-            }
-            model.browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         }
+        if (model.browse.searching || model.browse.ytSearching || model.browse.episodeSearching) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+        model.browse.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
 }
 
