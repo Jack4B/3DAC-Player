@@ -151,7 +151,7 @@ internal fun CarAndBatterySettings(
             Text(if (state.isBatteryUnrestricted) "1. Optymalizacja baterii (OK)" else "1. Wyłącz optymalizację baterii")
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(
                 onClick = { BatteryGuardHelper.openOemAutostartSettings(context) },
                 shape = AppShapes.medium,

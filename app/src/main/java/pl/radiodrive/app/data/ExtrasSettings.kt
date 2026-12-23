@@ -129,6 +129,9 @@ data class ExtrasSettings(
     /** For the sync: when "Do posłuchania" changed, and what was taken off it when. */
     val podcastQueueAtMs: Long = 0L,
     val podcastQueueRemoved: Map<String, Long> = emptyMap(),
+    /** The user's own lists of episodes, and when the deleted ones were deleted (for the sync). */
+    val podcastLists: List<EpisodeList> = emptyList(),
+    val podcastListsRemoved: Map<Long, Long> = emptyMap(),
     /** Ids of deleted episode bookmarks, so another phone does not bring them back. */
     val podcastBookmarksDeleted: Set<Long> = emptySet(),
     /** Even out quiet and loud voices in podcasts. */
@@ -237,6 +240,8 @@ data class ExtrasSettings(
         .put("podAutoQ", JSONArray(podcastAutoQueued))
         .put("podQAt", podcastQueueAtMs)
         .put("podQGone", PodcastSync.encodeTimes(podcastQueueRemoved))
+        .put("podLists", EpisodeLists.encode(podcastLists))
+        .put("podListsGone", EpisodeLists.encodeRemoved(podcastListsRemoved))
         .put("podBmGone", JSONArray(podcastBookmarksDeleted.toList()))
         .put("podLevel", podcastLeveling)
         .put("podForYou", podcastForYou)
@@ -322,6 +327,8 @@ data class ExtrasSettings(
                     podcastAutoQueued = o.optJSONArray("podAutoQ")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     podcastQueueAtMs = o.optLong("podQAt"),
                     podcastQueueRemoved = PodcastSync.decodeTimes(o.optJSONObject("podQGone")),
+                    podcastLists = EpisodeLists.decode(o.optJSONArray("podLists")),
+                    podcastListsRemoved = EpisodeLists.decodeRemoved(o.optJSONObject("podListsGone")),
                     podcastBookmarksDeleted = PodcastSync.decodeIds(o.optJSONArray("podBmGone")),
                     podcastLeveling = o.optBoolean("podLevel"),
                     podcastForYou = o.optBoolean("podForYou", true),

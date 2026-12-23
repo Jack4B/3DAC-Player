@@ -114,7 +114,10 @@ import pl.radiodrive.app.ui.screens.AudiobookOptionsSheet
 import pl.radiodrive.app.ui.screens.CarModeScreen
 import pl.radiodrive.app.ui.screens.CoverSearchAndCropDialog
 import pl.radiodrive.app.ui.screens.DeskModeScreen
+import pl.radiodrive.app.ui.screens.EpisodeAboutSheet
 import pl.radiodrive.app.ui.screens.EpisodeBookmarksSheet
+import pl.radiodrive.app.ui.screens.EpisodeListActions
+import pl.radiodrive.app.ui.screens.EpisodeListPicker
 import pl.radiodrive.app.ui.screens.EqualizerSheet
 import pl.radiodrive.app.ui.screens.GlobalSearchActions
 import pl.radiodrive.app.ui.screens.GlobalSearchSheet
@@ -132,6 +135,7 @@ import pl.radiodrive.app.ui.screens.LyricsSheet
 import pl.radiodrive.app.ui.screens.MainScreen
 import pl.radiodrive.app.ui.screens.PlayerPodcastInfo
 import pl.radiodrive.app.ui.screens.PlaylistActions
+import pl.radiodrive.app.ui.screens.PlaylistNameDialog
 import pl.radiodrive.app.ui.screens.PodcastActions
 import pl.radiodrive.app.ui.screens.PodcastManageActions
 import pl.radiodrive.app.ui.screens.PodcastManageSheet
@@ -1046,7 +1050,20 @@ class MainActivity : ComponentActivity() {
                             setGroup = viewModel.podcastCenter::setPodcastGroupFilter,
                             assignGroup = viewModel.podcastCenter::setPodcastGroup,
                             clearSearches = viewModel.podcastCenter::clearPodcastSearches,
-                            openBookmarks = { showEpisodeBookmarks = true }
+                            openBookmarks = { showEpisodeBookmarks = true },
+                            showInfo = viewModel.podcastCenter::openEpisodeInfo,
+                            pickLists = viewModel.podcastCenter::pickEpisodeLists,
+                            lists = EpisodeListActions(
+                                open = viewModel.podcastCenter::openEpisodeList,
+                                close = viewModel.podcastCenter::closeEpisodeList,
+                                play = viewModel.podcastCenter::playEpisodeList,
+                                rename = viewModel.podcastCenter::askEpisodeListName,
+                                delete = viewModel.podcastCenter::deleteEpisodeList,
+                                place = viewModel.podcastCenter::placeOnEpisodeList,
+                                remove = viewModel.podcastCenter::removeFromEpisodeList,
+                                dropFinished = viewModel.podcastCenter::dropFinishedFromEpisodeList,
+                                queueAll = viewModel.podcastCenter::queueEpisodeList
+                            )
                         )
                     }
                     val podcastTabModel = PodcastTabModel(
@@ -1064,6 +1081,46 @@ class MainActivity : ComponentActivity() {
                         bookmarkCount = episodeBookmarks.size,
                         recentPlays = recentPlays
                     )
+                    val episodeInfo by viewModel.podcastCenter.episodeInfo.collectAsStateWithLifecycle()
+                    episodeInfo?.let { info ->
+                        EpisodeAboutSheet(
+                            info = info,
+                            stored = podcastProgress[info.episode.audioUrl],
+                            onPlay = { at -> viewModel.podcastCenter.closeEpisodeInfo(); viewModel.podcastCenter.playEpisodeOf(info.subscription, info.episode, at) },
+                            onPickLists = { viewModel.podcastCenter.pickEpisodeLists(info.subscription, info.episode) },
+                            onOpenPodcast = {
+                                viewModel.podcastCenter.closeEpisodeInfo()
+                                viewModel.podcastCenter.openPodcast(info.subscription)
+                            },
+                            onDismiss = viewModel.podcastCenter::closeEpisodeInfo
+                        )
+                    }
+                    val listPick by viewModel.podcastCenter.listPick.collectAsStateWithLifecycle()
+                    listPick?.let { item ->
+                        EpisodeListPicker(
+                            item = item,
+                            queue = extrasState.podcastQueue,
+                            lists = extrasState.podcastLists,
+                            onToggleQueue = { viewModel.podcastCenter.togglePodcastQueue(item.subscription, item.episode) },
+                            onToggle = { id -> viewModel.podcastCenter.toggleOnEpisodeList(id, item) },
+                            onCreate = { name -> viewModel.podcastCenter.createEpisodeList(name, item) },
+                            onDismiss = viewModel.podcastCenter::closeListPick
+                        )
+                    }
+                    val listRenamed by viewModel.podcastCenter.listRenamed.collectAsStateWithLifecycle()
+                    extrasState.podcastLists.firstOrNull { it.id == listRenamed }?.let { list ->
+                        PlaylistNameDialog(
+                            title = "Zmień nazwę",
+                            initial = list.name,
+                            confirmLabel = "Zapisz",
+                            onConfirm = { name ->
+                                viewModel.podcastCenter.renameEpisodeList(list.id, name)
+                                viewModel.podcastCenter.askEpisodeListName(null)
+                            },
+                            onDismiss = { viewModel.podcastCenter.askEpisodeListName(null) },
+                            label = "Nazwa listy"
+                        )
+                    }
                     if (showPodcastManage) {
                         val manageActions = remember(viewModel) {
                             PodcastManageActions(
@@ -1372,6 +1429,7 @@ class MainActivity : ComponentActivity() {
                                 state.currentAudiobook?.takeIf { it.isCompleted }?.let { AudiobookSeries.next(it.id, bookSeries) }
                             },
                             transcript = episodeTranscript?.takeIf { it.audioUrl == playingTrack?.uriString && !it.loading }?.lines,
+                            onReadDescription = { playingTrack?.let { viewModel.podcastCenter.loadWholeDescription(it.uriString) } },
                             onLoadTranscript = {
                                 val url = playingEpisode?.second?.transcriptUrl.orEmpty()
                                 if (playingTrack != null && url.isNotBlank()) viewModel.podcastCenter.loadTranscript(playingTrack.uriString, url)

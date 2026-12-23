@@ -3,6 +3,7 @@ package pl.radiodrive.app.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import pl.radiodrive.app.ui.components.CoverArtworkBox
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.data.YouTubeSubsImportState
+import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
@@ -284,7 +285,7 @@ private fun ChannelRow(
                 }
             }
             if (rss != null && !already) {
-                Row(Modifier.padding(start = 48.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(start = 48.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = useRss, onClick = { onUseRss(true) }, label = { Text("Podcast audio (RSS)") })
                     FilterChip(selected = !useRss, onClick = { onUseRss(false) }, label = { Text("YouTube") })
                 }

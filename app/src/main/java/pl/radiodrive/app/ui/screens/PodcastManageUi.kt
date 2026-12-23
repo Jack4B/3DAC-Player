@@ -237,7 +237,7 @@ fun PodcastManageSheet(
                     UndoBar(removal, actions.undo)
                 } else if (selecting) {
                     Surface(shape = AppShapes.medium, tonalElevation = 6.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                             Text("${selected.size}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             TextButton(onClick = {
                                 selected = if (selected.size == shown.size) emptySet() else shown.map { it.feedUrl }.toSet()

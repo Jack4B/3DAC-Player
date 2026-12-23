@@ -570,11 +570,7 @@ internal fun EpisodeInfoSheet(title: String, info: PlayerPodcastInfo, onOpenPodc
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-            Text(
-                info.description.ifBlank { "Ten odcinek nie ma opisu." },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            DescriptionBody(info.description.ifBlank { "Ten odcinek nie ma opisu." })
             if (onOpenTranscript != null) {
                 TextButton(onClick = onOpenTranscript) { Text("Transkrypcja odcinka") }
             }

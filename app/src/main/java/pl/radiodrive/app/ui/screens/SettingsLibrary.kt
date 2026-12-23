@@ -93,7 +93,7 @@ internal fun LibrarySettings(
             style = MaterialTheme.typography.bodyLarge
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(
                 onClick = onAddMusicFolder,
                 shape = AppShapes.medium,
@@ -215,7 +215,7 @@ internal fun LibrarySettings(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             FilledTonalButton(
                 onClick = onExportBackup,
                 shape = AppShapes.medium,
@@ -338,7 +338,7 @@ private fun ListenBrainzSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.queued > 0) OutlinedButton(onClick = onFlush) { Text("Wyślij teraz") }
             TextButton(onClick = onDisconnect) { Text("Rozłącz") }
         }
@@ -380,7 +380,7 @@ private fun AutoBackupSettings(
             onCheckedChange = { on -> if (on && !hasFolder) onPickFolder() else onEnabledChange(on) }
         )
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = onPickFolder, shape = AppShapes.medium, modifier = Modifier.weight(1f)) {
             Text(if (hasFolder) "Zmień folder" else "Wybierz folder")
         }
@@ -416,12 +416,12 @@ private fun ProgressSyncSettings(extras: ExtrasSettings, actions: ProgressSyncAc
             checked = extras.syncAuto,
             onCheckedChange = actions.setAuto
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             FilledTonalButton(onClick = actions.syncNow, shape = AppShapes.medium, modifier = Modifier.weight(1f)) { Text("Synchronizuj teraz") }
             TextButton(onClick = actions.disconnect) { Text("Odłącz") }
         }
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = actions.createFile, shape = AppShapes.medium, modifier = Modifier.weight(1f)) { Text("Utwórz plik") }
             OutlinedButton(onClick = actions.pickFile, shape = AppShapes.medium, modifier = Modifier.weight(1f)) { Text("Wskaż istniejący") }
         }

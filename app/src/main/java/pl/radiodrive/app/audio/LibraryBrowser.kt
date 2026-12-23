@@ -5,8 +5,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import pl.radiodrive.app.data.AudiobookSeries
 import pl.radiodrive.app.data.BookmarkExport
 import pl.radiodrive.app.data.EpisodeBookmark
+import pl.radiodrive.app.data.EpisodeList
+import pl.radiodrive.app.data.EpisodeLists
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.ListenNext
@@ -23,7 +26,6 @@ import pl.radiodrive.app.data.RecentKind
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.UserPlaylist
 import pl.radiodrive.app.data.coverFor
-import pl.radiodrive.app.data.AudiobookSeries
 import pl.radiodrive.app.model.Audiobook
 import pl.radiodrive.app.model.OfflineSortOrder
 import pl.radiodrive.app.model.OfflineTrack
@@ -70,6 +72,14 @@ internal class LibraryBrowser(
     /** "Do posłuchania" without finished episodes (same list as in the app). */
     fun listenQueue(): List<QueuedEpisode> =
         PodcastQueue.playable(host.extras.podcastQueue, host.progress, System.currentTimeMillis())
+
+    /** "podlistplay:<id>:<episode>" -> (list, what plays, index); without an episode the whole list. */
+    fun resolveEpisodeListMediaId(mediaId: String): Triple<EpisodeList, List<QueuedEpisode>, Int>? {
+        val body = mediaId.removePrefix("podlistplay:")
+        val list = host.extras.podcastLists.firstOrNull { it.id == body.substringBefore(':').toLongOrNull() } ?: return null
+        val (items, start) = EpisodeLists.toPlay(list, host.progress, body.substringAfter(':'), System.currentTimeMillis())
+        return Triple(list, items, start)
+    }
 
     fun podcastFeedFor(feedUrl: String): PodcastFeed? {
         val sub = host.podcasts.firstOrNull { it.feedUrl == feedUrl } ?: return null
@@ -191,12 +201,22 @@ internal class LibraryBrowser(
             parentId == NODE_NEW_EPISODES -> {
                 newEpisodesOf(host.podcasts).map { fe -> mediaItems.podcastEpisode(fe.feed, fe.index, fe.episode, host.progress[fe.episode.audioUrl]) }
             }
-            // User's groups first, each a folder with its new episodes and podcasts.
-            parentId == NODE_PODCASTS -> PodcastGroups.names(host.podcasts, host.extras).map { g ->
+            // The user's own lists of episodes first, then groups, each a folder with its new episodes and podcasts.
+            parentId == NODE_PODCASTS -> host.extras.podcastLists.map { list ->
+                val cover = list.episodes.firstOrNull()?.let { it.episode.coverFor(it.subscription) }.orEmpty()
+                mediaItems.node("podlist:${list.id}", "${list.queueTitle} (${list.episodes.size})", artwork = cover)
+            } + PodcastGroups.names(host.podcasts, host.extras).map { g ->
                 val inGroup = PodcastGroups.inGroup(host.podcasts, g, host.extras)
                 mediaItems.node("podgroup:$g", "$g (${inGroup.size})", artwork = inGroup.firstOrNull()?.imageUrl.orEmpty())
             } + host.podcasts.map { sub ->
                 mediaItems.node("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
+            }
+            parentId.startsWith("podlist:") -> {
+                val list = host.extras.podcastLists.firstOrNull { it.id == parentId.removePrefix("podlist:").toLongOrNull() }
+                list?.episodes.orEmpty().filterNot { it.episode.isUpcoming(System.currentTimeMillis()) }.map { q ->
+                    mediaItems.podcastEpisode(PodcastFeed(q.subscription, listOf(q.episode)), 0, q.episode, host.progress[q.audioUrl])
+                        .buildUpon().setMediaId("podlistplay:${list?.id}:${q.audioUrl}").build()
+                }
             }
             parentId.startsWith("podgroup:") -> {
                 val group = parentId.removePrefix("podgroup:")
@@ -339,6 +359,7 @@ internal class LibraryBrowser(
             id.startsWith("epbookmark:") -> host.bookmarks
                 .firstOrNull { it.createdAtMs == id.removePrefix("epbookmark:").toLongOrNull() }?.audioUrl
             id == LISTEN_NEXT_ID -> listenNext().firstOrNull()?.audioUrl
+            id.startsWith("podlistplay:") -> resolveEpisodeListMediaId(id)?.let { (_, items, idx) -> items.getOrNull(idx)?.audioUrl }
             id.startsWith("podqueue:") -> listenQueue().getOrNull(id.removePrefix("podqueue:").toIntOrNull() ?: -1)?.audioUrl
             id.startsWith("podcastplay:") -> id.removePrefix("podcastplay:").let { body ->
                 podcastFeedFor(body.substringAfter(':'))?.episodes?.getOrNull(body.substringBefore(':').toIntOrNull() ?: -1)?.audioUrl

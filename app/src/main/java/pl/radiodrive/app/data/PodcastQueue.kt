@@ -28,7 +28,6 @@ object PodcastQueue {
     fun toggle(queue: List<QueuedEpisode>, item: QueuedEpisode): List<QueuedEpisode> =
         if (contains(queue, item.audioUrl)) remove(queue, item.audioUrl) else add(queue, item)
 
-    /** Moves the episode one place up (-1) or down (+1). */
     /** [audioUrl] right before [beforeUrl], or at the end when that is null. */
     fun place(queue: List<QueuedEpisode>, audioUrl: String, beforeUrl: String?): List<QueuedEpisode> {
         val item = queue.firstOrNull { it.audioUrl == audioUrl } ?: return queue
@@ -58,6 +57,8 @@ object PodcastQueue {
                         if (e.transcriptUrl.isNotBlank()) put("tr", e.transcriptUrl)
                         if (e.chapters.isNotEmpty()) put("ch", PodcastCodec.encodeChapters(e.chapters))
                         if (e.imageUrl.isNotBlank()) put("im", e.imageUrl)
+                        // a premiere with a known start: playable from then on
+                        if (e.scheduledMs > 0L) put("sch", e.scheduledMs)
                         if (q.addedAtMs > 0L) put("ad", q.addedAtMs)
                     }
             )
@@ -84,7 +85,8 @@ object PodcastQueue {
                     chapters = PodcastCodec.decodeChapters(o.optJSONArray("ch")),
                     // queued before 3.8.1: a video's own picture is known from its id, not the channel's newest one
                     imageUrl = o.optString("im").takeIf { PodcastCodec.isHttpUrl(it) }
-                        ?: YouTubeChannels.videoIdOf(audio)?.let { YouTubeArtwork.feedThumbnail(it) }.orEmpty()
+                        ?: YouTubeChannels.videoIdOf(audio)?.let { YouTubeArtwork.feedThumbnail(it) }.orEmpty(),
+                    scheduledMs = o.optLong("sch").coerceAtLeast(0L)
                 ),
                 o.optLong("ad")
             )

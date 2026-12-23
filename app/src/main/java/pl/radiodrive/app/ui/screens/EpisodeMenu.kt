@@ -1,0 +1,108 @@
+package pl.radiodrive.app.ui.screens
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.PodcastEpisode
+import pl.radiodrive.app.data.PodcastSubscription
+
+/** The "⋮" of an episode, the same on every list: what it is about, own lists, played, skip, download, its podcast. */
+@Composable
+internal fun EpisodeMenuButton(
+    sub: PodcastSubscription,
+    ep: PodcastEpisode,
+    stored: Long?,
+    actions: PodcastActions,
+    canDismiss: Boolean = false,
+    canOpen: Boolean = true,
+    extra: @Composable (close: () -> Unit) -> Unit = {}
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(ROW_BUTTON)) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${ep.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        EpisodeMenu(open, { open = false }, sub, ep, stored, actions, canDismiss, canOpen, extra)
+    }
+}
+
+@Composable
+internal fun EpisodeMenu(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    sub: PodcastSubscription,
+    ep: PodcastEpisode,
+    stored: Long?,
+    actions: PodcastActions,
+    /** It is among the new ones and can leave them. */
+    canDismiss: Boolean = false,
+    canOpen: Boolean = true,
+    extra: @Composable (close: () -> Unit) -> Unit = {}
+) {
+    val url = ep.audioUrl
+    val finished = stored == PodcastCodec.FINISHED
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        EpisodeMenuItems(sub, ep, actions, onDismiss)
+        extra(onDismiss)
+        MenuLine(if (finished) "Oznacz jako niewysłuchany" else "Oznacz jako wysłuchany", if (finished) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle) {
+            onDismiss()
+            // from the new ones it disappears, so that can be undone
+            if (finished) actions.markPlayed(url, false) else actions.markPlayedMany(listOf(url))
+        }
+        if (canDismiss) MenuLine("Pomiń", Icons.Rounded.VisibilityOff) { onDismiss(); actions.dismissMany(listOf(url)) }
+        if (PodcastCodec.isHttpUrl(url)) MenuLine("Pobierz", Icons.Rounded.Download) { onDismiss(); actions.download(url) }
+        if (canOpen) MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { onDismiss(); actions.open(sub) }
+    }
+}
+
+/** What every menu of an episode starts with. */
+@Composable
+internal fun EpisodeMenuItems(sub: PodcastSubscription, ep: PodcastEpisode, actions: PodcastActions, close: () -> Unit) {
+    MenuLine("Opis odcinka", Icons.Rounded.Info) { close(); actions.showInfo(sub, ep) }
+    MenuLine("Dodaj do listy…", Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); actions.pickLists(sub, ep) }
+}
+
+@Composable
+internal fun MenuLine(title: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(title) }, leadingIcon = { Icon(icon, contentDescription = null) }, onClick = onClick)
+}
+
+/** One tap puts the episode on "Do posłuchania", another takes it off. */
+@Composable
+internal fun QueueToggle(queued: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle, modifier = Modifier.size(ROW_BUTTON)) {
+        Icon(
+            if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
+            contentDescription = if (queued) "Usuń z listy Do posłuchania" else "Dodaj do listy Do posłuchania",
+            tint = if (queued) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Buttons side by side at the end of a row: a little narrower than usual, so the title keeps its place. */
+internal val ROW_BUTTON = DpSize(40.dp, 48.dp)

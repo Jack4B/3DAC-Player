@@ -77,6 +77,7 @@ import pl.radiodrive.app.data.BookmarkExport
 import pl.radiodrive.app.data.DefaultStations
 import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.EpisodeBookmarks
+import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.EpisodeOrder
 import pl.radiodrive.app.data.EpisodeTrouble
 import pl.radiodrive.app.data.ExtrasSettings
@@ -1824,6 +1825,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     /** "Do posłuchania" changed while an episode plays: what follows it changes too. */
     private fun followListenQueue(before: List<QueuedEpisode>) {
         if (!currentExtras.podcastContinueQueue || PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.OFFLINE) return
+        if (EpisodeList.isQueueTitle(currentQueueTitle)) return
         val index = localPlayer.currentMediaItemIndex
         val played = currentOfflineQueue.take(index + 1)
         if (!PodcastCodec.isPodcastTrack(played.lastOrNull()) || localPlayer.mediaItemCount != currentOfflineQueue.size) return
@@ -2067,6 +2069,13 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 val feed = b.toFeed()
                 val track = PodcastCodec.toTrack(feed.subscription, feed.episodes[0])
                 mainHandler.post { playOfflineQueue(b.podcast, listOf(track), 0, b.positionMs) }
+            }
+            mediaId.startsWith("podlistplay:") -> {
+                val (list, items, idx) = library.resolveEpisodeListMediaId(mediaId) ?: return
+                val item = items.getOrNull(idx) ?: return
+                val tracks = items.map { PodcastCodec.toTrack(it.subscription, it.episode) }
+                val start = episodeStartMs(item.subscription.feedUrl, item.episode)
+                mainHandler.post { playOfflineQueue(list.queueTitle, tracks, idx, start) }
             }
             mediaId.startsWith("podqueue:") -> {
                 val queue = library.listenQueue()

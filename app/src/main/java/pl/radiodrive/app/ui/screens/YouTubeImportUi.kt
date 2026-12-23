@@ -1,10 +1,10 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.util.plural
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +49,7 @@ import pl.radiodrive.app.data.TrackMatch
 import pl.radiodrive.app.data.YouTubeImportState
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.plural
 
 /**
  * "Import z YouTube": turns a YouTube / YouTube Music playlist into a playlist of the user's own
@@ -119,7 +120,7 @@ fun YouTubeImportSheet(
                     }
                     item(key = "actions") {
                         val toSave = state.matches.indices.count { state.matches[it].found && it !in skipped }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = { onSave(name, skipped) }, enabled = toSave > 0) {
                                 Text("Utwórz playlistę ($toSave)")
                             }
@@ -193,7 +194,7 @@ private fun InputForm(
         if (error.isNotBlank()) {
             Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onMatch, enabled = text.isNotBlank()) {
                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))

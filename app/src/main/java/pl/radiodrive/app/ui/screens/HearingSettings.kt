@@ -285,7 +285,7 @@ private fun HearingTestSheet(st: HearingTestState, hearing: HearingSettings, act
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (st.playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = { c.answer(true) }, enabled = !st.playing, modifier = Modifier.weight(1f).height(56.dp)) { Text("Słyszę") }
                         FilledTonalButton(onClick = { c.answer(false) }, enabled = !st.playing, modifier = Modifier.weight(1f).height(56.dp)) { Text("Nie słyszę") }
                     }

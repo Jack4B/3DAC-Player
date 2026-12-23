@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,7 +98,8 @@ fun PlaylistNameDialog(
     initial: String,
     confirmLabel: String,
     onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    label: String = "Nazwa playlisty"
 ) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
@@ -108,7 +110,7 @@ fun PlaylistNameDialog(
                 value = name,
                 onValueChange = { name = it.take(80) },
                 singleLine = true,
-                label = { Text("Nazwa playlisty") }
+                label = { Text(label) }
             )
         },
         confirmButton = {
@@ -334,7 +336,7 @@ fun PlaylistDetailSheet(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = { actions.play(playlist, false, 0); onDismiss() },
                     enabled = resolved.any { it != null }

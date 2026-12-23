@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * The podcast side of the progress sync: settings of each podcast (group, favourite, speed…),
- * "Do posłuchania" and episode bookmarks. Every change carries its time, so the later one wins and
+ * "Do posłuchania", own lists and episode bookmarks. Every change carries its time, so the later one wins and
  * something removed on one phone does not come back from another.
  */
 data class PodcastSyncState(
@@ -17,6 +17,8 @@ data class PodcastSyncState(
     val queueRemoved: Map<String, Long> = emptyMap(),
     /** Favourites' episodes already queued once. */
     val autoQueued: List<String> = emptyList(),
+    val lists: List<EpisodeList> = emptyList(),
+    val listsRemoved: Map<Long, Long> = emptyMap(),
     val bookmarks: List<EpisodeBookmark> = emptyList(),
     val bookmarksDeleted: Set<Long> = emptySet()
 )
@@ -52,7 +54,7 @@ object PodcastSync {
                 podcastQueueRemoved = newest(removed)
             )
         }
-        return out
+        return EpisodeLists.stamp(old, out, nowMs)
     }
 
     fun stateOf(extras: ExtrasSettings, bookmarks: List<EpisodeBookmark>) = PodcastSyncState(
@@ -61,6 +63,8 @@ object PodcastSync {
         queueAtMs = extras.podcastQueueAtMs,
         queueRemoved = extras.podcastQueueRemoved,
         autoQueued = extras.podcastAutoQueued,
+        lists = extras.podcastLists,
+        listsRemoved = extras.podcastListsRemoved,
         bookmarks = bookmarks,
         bookmarksDeleted = extras.podcastBookmarksDeleted
     )
@@ -72,6 +76,8 @@ object PodcastSync {
         podcastQueueAtMs = s.queueAtMs,
         podcastQueueRemoved = s.queueRemoved,
         podcastAutoQueued = s.autoQueued,
+        podcastLists = s.lists,
+        podcastListsRemoved = s.listsRemoved,
         podcastBookmarksDeleted = s.bookmarksDeleted
     )
 
@@ -90,6 +96,9 @@ object PodcastSync {
             val off = removed[q.audioUrl]
             q.audioUrl !in finished && (off == null || addedAt.getValue(q.audioUrl) > off)
         }.map { it.copy(addedAtMs = addedAt.getValue(it.audioUrl)) }.take(PodcastQueue.MAX_SIZE)
+        val listsRemoved = (local.listsRemoved.keys + remote.listsRemoved.keys)
+            .associateWith { maxOf(local.listsRemoved[it] ?: 0L, remote.listsRemoved[it] ?: 0L) }
+        val lists = EpisodeLists.merge(local.lists, remote.lists, listsRemoved)
         val deleted = (local.bookmarksDeleted + remote.bookmarksDeleted).sortedDescending().take(MAX_REMEMBERED).toSet()
         return PodcastSyncState(
             prefs = prefs,
@@ -97,13 +106,15 @@ object PodcastSync {
             queueAtMs = maxOf(local.queueAtMs, remote.queueAtMs),
             queueRemoved = newest(removed - queue.map { it.audioUrl }.toSet()),
             autoQueued = (local.autoQueued + remote.autoQueued).distinct().takeLast(PodcastAutoQueue.MAX_REMEMBERED),
+            lists = lists,
+            listsRemoved = newest(listsRemoved - lists.map { it.id }.toSet()),
             bookmarks = (local.bookmarks + remote.bookmarks).distinctBy { it.createdAtMs }.filter { it.createdAtMs !in deleted }
                 .sortedByDescending { it.createdAtMs }.take(EpisodeBookmarks.MAX),
             bookmarksDeleted = deleted
         )
     }
 
-    private fun newest(m: Map<String, Long>): Map<String, Long> =
+    private fun <K> newest(m: Map<K, Long>): Map<K, Long> =
         if (m.size <= MAX_REMEMBERED) m else m.entries.sortedByDescending { it.value }.take(MAX_REMEMBERED).associate { it.key to it.value }
 
     /** What the user is told: how many podcasts, queued episodes and bookmarks came from elsewhere. */
@@ -114,6 +125,10 @@ object PodcastSync {
         val has = merged.queue.map { it.audioUrl }.toSet()
         val queue = (has - had).size + (had - has).size
         if (queue > 0) add("„Do posłuchania”: $queue")
+        val lists = (local.lists + merged.lists).map { it.id }.distinct().count { id ->
+            local.lists.firstOrNull { it.id == id }?.copy(changedAtMs = 0L) != merged.lists.firstOrNull { it.id == id }?.copy(changedAtMs = 0L)
+        }
+        if (lists > 0) add("własne listy: $lists")
         val marks = local.bookmarks.map { it.createdAtMs }.toSet()
         val now = merged.bookmarks.map { it.createdAtMs }.toSet()
         val changed = (now - marks).size + (marks - now).size
@@ -126,6 +141,8 @@ object PodcastSync {
         .put("queueAt", s.queueAtMs)
         .put("queueRemoved", encodeTimes(s.queueRemoved))
         .put("autoQueued", JSONArray(s.autoQueued))
+        .put("lists", EpisodeLists.encode(s.lists))
+        .put("listsRemoved", EpisodeLists.encodeRemoved(s.listsRemoved))
         .put("bookmarks", JSONArray(EpisodeBookmarks.encode(s.bookmarks)))
         .put("bookmarksDeleted", JSONArray(s.bookmarksDeleted.toList()))
 
@@ -138,6 +155,8 @@ object PodcastSync {
             queueAtMs = o.optLong("queueAt"),
             queueRemoved = decodeTimes(o.optJSONObject("queueRemoved")),
             autoQueued = o.optJSONArray("autoQueued")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+            lists = EpisodeLists.decode(o.optJSONArray("lists")),
+            listsRemoved = EpisodeLists.decodeRemoved(o.optJSONObject("listsRemoved")),
             bookmarks = EpisodeBookmarks.decode(o.optJSONArray("bookmarks")?.toString()),
             bookmarksDeleted = decodeIds(o.optJSONArray("bookmarksDeleted"))
         )

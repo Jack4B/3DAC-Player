@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pl.radiodrive.app.data.CommutePlanResult
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastCommutePlan
@@ -171,6 +173,9 @@ internal fun StationRowCard(
                             Text(
                                 text = if (station.isAdFree) "Bez reklam" else "Pomija reklamy",
                                 style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize),
+                                overflow = TextOverflow.Ellipsis,
                                 color = badge,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )

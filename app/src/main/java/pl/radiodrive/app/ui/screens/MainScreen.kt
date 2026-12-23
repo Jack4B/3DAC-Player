@@ -275,7 +275,7 @@ fun MainScreen(
         if (selectedTab == MainTab.PODCASTS || podcastTab?.subscriptions?.isNotEmpty() == true) podcastTab?.actions?.loadLibrary?.invoke()
     }
     // Opening a podcast or the directory starts at the top of the page.
-    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex, podcastTab?.browse?.inboxOpen) {
+    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex, podcastTab?.browse?.inboxOpen, podcastTab?.browse?.listOpen) {
         if (selectedTab == MainTab.PODCASTS) tabListStates.getValue(MainTab.PODCASTS).scrollToItem(0)
     }
     androidx.activity.compose.BackHandler(enabled = selectedTab == MainTab.PODCASTS && podcastTab?.hasSubPage == true) {
@@ -283,6 +283,7 @@ fun MainScreen(
         when {
             pt.browse.feed != null || pt.browse.loadingFeed -> pt.actions.closeFeed()
             pt.browse.directoryIndex >= 0 -> pt.actions.closeDirectory()
+            pt.openList != null -> pt.actions.lists.close()
             // a podcast's filter on the "Nowe odcinki" page first, then the page itself
             pt.browse.inboxFilter != null -> pt.actions.setInboxFilter(null)
             else -> pt.actions.closeInbox()
@@ -321,6 +322,7 @@ fun MainScreen(
             // Re-tapping Podcasts inside a podcast or the directory goes back to the overview.
             podcastTab.actions.closeFeed()
             podcastTab.actions.closeDirectory()
+            podcastTab.actions.lists.close()
             podcastTab.actions.closeInbox()
         } else if (tab == selectedTab) {
             // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)

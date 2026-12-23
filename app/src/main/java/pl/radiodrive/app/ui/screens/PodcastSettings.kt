@@ -126,7 +126,7 @@ private fun YouTubeSearchKeyCard(saved: String, onSave: (String) -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onSave(key) }, enabled = key.trim() != saved) { Text("Zapisz") }
                 if (saved.isNotBlank()) OutlinedButton(onClick = { key = ""; onSave("") }) { Text("Usuń klucz") }
             }

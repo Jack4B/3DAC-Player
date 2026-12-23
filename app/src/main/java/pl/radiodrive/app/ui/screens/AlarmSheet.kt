@@ -211,7 +211,7 @@ fun AlarmSheet(
                 TextButton(onClick = onOpenExactAlarmSettings) { Text("Zezwól na alarmy i przypomnienia") }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { onTestNow(current) }, modifier = Modifier.weight(1f)) { Text("Wypróbuj teraz") }
                 Spacer(Modifier.width(2.dp))
                 Button(onClick = { onSave(current); onDismiss() }, modifier = Modifier.weight(1f)) { Text("Zapisz") }

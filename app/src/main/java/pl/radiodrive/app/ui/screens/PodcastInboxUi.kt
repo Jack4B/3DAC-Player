@@ -400,15 +400,12 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${ep.title}") }
                 }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Odtwórz") }, onClick = { menu = false; actions.play(fe.feed, fe.index) })
-                DropdownMenuItem(text = { Text("Do posłuchania") }, onClick = { menu = false; actions.queueMany(listOf(fe)) })
-                DropdownMenuItem(text = { Text("Wysłuchany") }, onClick = { menu = false; actions.markPlayedMany(listOf(url)) })
-                DropdownMenuItem(text = { Text("Pomiń") }, onClick = { menu = false; actions.dismissMany(listOf(url)) })
-                if (PodcastCodec.isHttpUrl(url)) {
-                    DropdownMenuItem(text = { Text("Pobierz") }, onClick = { menu = false; actions.download(url) })
-                }
-                DropdownMenuItem(text = { Text("Otwórz podcast") }, onClick = { menu = false; actions.open(fe.subscription) })
+            EpisodeMenu(menu, { menu = false }, fe.subscription, ep, stored, actions, canDismiss = !ep.isUpcoming(System.currentTimeMillis())) { close ->
+                DropdownMenuItem(
+                    text = { Text("Do posłuchania") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                    onClick = { close(); actions.queueMany(listOf(fe)) }
+                )
             }
         }
     }
@@ -419,7 +416,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
 private fun InboxHint(days: Int, onOpenSettings: () -> Unit) {
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            "Przesuń odcinek w prawo – wysłuchany, w lewo – do „Do posłuchania”. Przytrzymaj, by pominąć lub pobrać.",
+            "Przesuń odcinek w prawo – wysłuchany, w lewo – do „Do posłuchania”. Opis, własne listy i pobieranie są w menu ⋮.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

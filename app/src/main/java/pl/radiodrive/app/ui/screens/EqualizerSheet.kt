@@ -1187,7 +1187,7 @@ private fun AutoEqCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onImport) {
                     Text(if (current == null) "Importuj ParametricEQ.txt" else "Zmień profil")
                 }

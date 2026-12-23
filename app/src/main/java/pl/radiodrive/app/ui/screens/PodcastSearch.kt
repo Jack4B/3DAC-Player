@@ -20,8 +20,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -125,13 +123,14 @@ internal fun LazyListScope.youTubeResultItems(model: PodcastTabModel, yt: YouTub
             v,
             queued = YouTubeChannels.audioUrlFor(v.videoId) in queued,
             onPlay = { actions.play(v.toFeed(), 0) },
-            onQueue = { v.toFeed().let { f -> actions.toggleQueue(f.subscription, f.episodes[0]) } }
+            onQueue = { v.toFeed().let { f -> actions.toggleQueue(f.subscription, f.episodes[0]) } },
+            menu = { v.toFeed().let { f -> EpisodeMenuButton(f.subscription, f.episodes[0], model.progress[f.episodes[0].audioUrl], actions) } }
         )
     }
 }
 
 @Composable
-private fun YouTubeVideoRow(v: YouTubeVideoHit, queued: Boolean, onPlay: () -> Unit, onQueue: () -> Unit) {
+private fun YouTubeVideoRow(v: YouTubeVideoHit, queued: Boolean, onPlay: () -> Unit, onQueue: () -> Unit, menu: @Composable () -> Unit) {
     Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
@@ -157,13 +156,8 @@ private fun YouTubeVideoRow(v: YouTubeVideoHit, queued: Boolean, onPlay: () -> U
                 }.joinToString(" · ")
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onQueue) {
-                Icon(
-                    if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = if (queued) "Usuń z „Do posłuchania”" else "Dodaj do „Do posłuchania”",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+            QueueToggle(queued, onQueue)
+            menu()
         }
     }
 }
@@ -351,7 +345,7 @@ internal fun YouTubeCard(yt: YouTubeLinkMeta, hasResults: Boolean, onFollow: () 
                     Text("Odtwórz ten film (sam dźwięk)", modifier = Modifier.padding(start = 6.dp))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onFollow) {
                     Icon(Icons.Rounded.Podcasts, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text("Słuchaj kanału", modifier = Modifier.padding(start = 6.dp))

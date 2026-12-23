@@ -144,6 +144,8 @@ fun UnifiedPlayerScreen(
     /** This episode's transcript, null while it is being loaded; asked for with [onLoadTranscript]. */
     transcript: List<TranscriptLine>? = null,
     onLoadTranscript: () -> Unit = {},
+    /** The description is being read: the whole one is wanted. */
+    onReadDescription: () -> Unit = {},
     onOpenPodcast: (() -> Unit)? = null,
     onSetPodcastSpeed: (Float) -> Unit = {},
     onSetPodcastSkipSilence: (Boolean) -> Unit = {},
@@ -630,6 +632,7 @@ fun UnifiedPlayerScreen(
     }
 
     if (sheet == PlayerSheet.EPISODE_INFO && podcastInfo != null) {
+        LaunchedEffect(state.currentTrack?.uriString) { onReadDescription() }
         EpisodeInfoSheet(
             title = state.liveTitle,
             info = podcastInfo,

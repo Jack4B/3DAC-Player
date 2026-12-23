@@ -54,6 +54,9 @@
 - **„Do posłuchania” gra bez przerw** — po odcinku od razu rusza następny z listy, także po odcinku z YouTube. Dodane, usunięte i przestawione odcinki liczą się od razu, nawet gdy coś już gra. „Losowo” i „Powtarzanie” dotyczą tylko muzyki.
 - **Niedostępny odcinek nie zatrzymuje listy** — gdy filmu lub pliku już nie ma, aplikacja mówi o tym i gra następny (najwyżej trzy z rzędu). Odcinka wybranego przez Ciebie nie zastępuje innym, a bez internetu czeka.
 - **Karta Podcasty** — szukanie to jeden wiersz, który rozwija się dopiero w użyciu, obok jest katalog. „Do posłuchania” ma przycisk „Graj”, pokazuje trzy pierwsze odcinki i rozwija się do całej listy. Odcinek przestawiasz, przytrzymując go nieruchomo, aż się podniesie (za strzałki po prawej wystarczy krócej); zwykły ruch palca tylko przewija listę; to samo i usuwanie są w menu ⋮.
+- **Menu ⋮ przy każdym odcinku** — w nowych, w „Do posłuchania”, na stronie podcastu i w wynikach szukania: opis odcinka, dodanie do listy, oznaczenie jako wysłuchany, pobranie i rozdziały.
+- **Własne listy odcinków** — „Na podróż”, „Do snu” albo cokolwiek innego. Jeden odcinek może być na kilku listach, kolejność zmieniasz przeciąganiem, a „Graj” pomija to, co już wysłuchane. Listy są też w Android Auto, w kopii zapasowej i w synchronizacji.
+- **Pełny opis odcinka** — cały tekst autora z klikalnymi linkami i rozdziałami, zanim włączysz odcinek.
 - **„Zasnąłem”** — gdy audiobook lub podcast gra w nocy, a nikt nie dotyka telefonu, aplikacja zapamiętuje miejsce ostatniego ruchu i rano pyta, czy tam wrócić (można wyłączyć w *Ustawienia → Budzik i minutnik snu*).
 - **Cofnij skok** — po dużym skoku w audiobooku lub odcinku w odtwarzaczu jest przez chwilę „Wróć do 3:41:07”, a ostatnie miejsca zostają w *Więcej → Poprzednie miejsca*.
 - **Przypomnij o premierze** — dzwonek przy zapowiedzianych odcinkach daje powiadomienie w chwili startu, a stuknięcie włącza odcinek. Może też sam trafić na początek „Do posłuchania”.

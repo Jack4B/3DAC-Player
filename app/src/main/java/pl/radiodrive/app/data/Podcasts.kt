@@ -80,6 +80,7 @@ object PodcastCodec {
     const val MAX_EPISODES = 1_000
     /** Episode descriptions in the on-phone cache are shortened, so a big feed stays small. */
     private const val CACHED_DESCRIPTION_CHARS = 400
+    private const val SHORT_DESCRIPTION_CHARS = 600
     private const val MAX_PROGRESS = 1000
 
     /** "Wkrótce · dziś 19:00", "Wkrótce · jutro 8:30", "Wkrótce · 24 gru 19:00" or just "Wkrótce". */
@@ -197,7 +198,8 @@ object PodcastCodec {
 
     // ---------- RSS ----------
 
-    fun parseRss(bytes: ByteArray, feedUrl: String): PodcastFeed? = runCatching {
+    /** [wholeDescriptions]: with paragraphs and links, for reading one of them; otherwise shortened to a line of text. */
+    fun parseRss(bytes: ByteArray, feedUrl: String, wholeDescriptions: Boolean = false): PodcastFeed? = runCatching {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
             isExpandEntityReferences = false
@@ -236,7 +238,9 @@ object PodcastCodec {
                 audioUrl = url,
                 pubDateMs = parseRfc822(childText(item, "pubDate")),
                 durationMs = duration,
-                description = stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(600),
+                description = if (wholeDescriptions) DescriptionText.longest(
+                    childText(item, "encoded", CONTENT_NS), childText(item, "description"), childText(item, "summary", ITUNES_NS)
+                ) else stripHtml(childText(item, "summary", ITUNES_NS).ifBlank { childText(item, "description") }).take(SHORT_DESCRIPTION_CHARS),
                 chaptersUrl = chaptersUrl,
                 transcriptUrl = transcriptUrl(item),
                 chapters = chapters,
@@ -307,7 +311,7 @@ object PodcastCodec {
             }
             val guid = if (isShort) "${YouTubeChannels.SHORT_GUID_PREFIX}$videoId" else childText(entry, "id", ns).ifBlank { audioUrl }
             val dateRaw = childText(entry, "published", ns).ifBlank { childText(entry, "updated", ns) }
-            val desc = stripHtml(childText(entry, "summary", ns).ifBlank { childText(entry, "content", ns) }.ifBlank { ytDescription }).take(600)
+            val desc = stripHtml(childText(entry, "summary", ns).ifBlank { childText(entry, "content", ns) }.ifBlank { ytDescription }).take(SHORT_DESCRIPTION_CHARS)
             PodcastEpisode(
                 guid = guid,
                 title = epTitle.trim(),
@@ -500,7 +504,7 @@ object PodcastCodec {
 object PodcastClient {
     private const val MAX_FEED_BYTES = 12 * 1024 * 1024
 
-    fun fetchFeed(feedUrl: String): PodcastFeed? {
+    fun fetchFeed(feedUrl: String, wholeDescriptions: Boolean = false): PodcastFeed? {
         var url = feedUrl
         repeat(5) {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -530,7 +534,7 @@ object PodcastClient {
                     }
                     out.toByteArray()
                 }
-                return PodcastCodec.parseRss(bytes, feedUrl)
+                return PodcastCodec.parseRss(bytes, feedUrl, wholeDescriptions)
             } finally {
                 conn.disconnect()
             }

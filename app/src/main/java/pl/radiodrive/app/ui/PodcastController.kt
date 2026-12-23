@@ -34,6 +34,8 @@ import pl.radiodrive.app.data.AppPreferencesRepository
 import pl.radiodrive.app.data.DescriptionChapters
 import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.EpisodeBookmarks
+import pl.radiodrive.app.data.EpisodeList
+import pl.radiodrive.app.data.EpisodeLists
 import pl.radiodrive.app.data.EpisodeSearch
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.FeedEpisode
@@ -147,7 +149,7 @@ class PodcastController(
         val sub = podcasts.value.firstOrNull { it.feedUrl == feedUrl } ?: feed?.subscription
             ?: PodcastSubscription(feedUrl, track?.artist.orEmpty())
         val ep = feed?.episodes?.firstOrNull { it.audioUrl == track?.uriString }
-            ?: extras.value.podcastQueue.firstOrNull { it.audioUrl == track?.uriString }?.episode
+            ?: extras.value.run { podcastQueue + podcastLists.flatMap { it.episodes } }.firstOrNull { it.audioUrl == track?.uriString }?.episode
         return sub to ep
     }
 
@@ -178,10 +180,80 @@ class PodcastController(
             }
             loadingEpisodeDetails.remove(audioUrl)
             // null: no answer (offline, captcha); asked again next time the player opens it
-            if (found != null) _episodeDetails.update { (it + (audioUrl to found)).entries.toList().takeLast(50).associate { e -> e.key to e.value } }
+            if (found != null) remember(audioUrl, found)
             if (videoId != null) AppLog.i("Rozdziały", "$videoId: " + if (found == null) "strona filmu bez opisu" else "${found.chapters.size} z opisu filmu")
         }
     }
+
+    /** "Opis odcinka" from the menu of an episode on a list; null when it is closed. */
+    data class EpisodeInfo(val subscription: PodcastSubscription, val episode: PodcastEpisode, val loading: Boolean = false)
+
+    private val _episodeInfo = MutableStateFlow<EpisodeInfo?>(null)
+    val episodeInfo: StateFlow<EpisodeInfo?> = _episodeInfo.asStateFlow()
+    private var episodeInfoJob: Job? = null
+
+    /** Shows what is known at once, then the whole description and the chapters. */
+    fun openEpisodeInfo(sub: PodcastSubscription, ep: PodcastEpisode) {
+        episodeInfoJob?.cancel()
+        // an episode from one of the lists carries no description of its own
+        val known = savedEpisode(sub.feedUrl, ep.audioUrl) ?: ep
+        _episodeInfo.value = EpisodeInfo(sub, known, loading = true)
+        episodeInfoJob = scope.launch {
+            val details = wholeDescription(sub.feedUrl, known)
+            _episodeInfo.update { now ->
+                now?.copy(
+                    loading = false,
+                    episode = known.copy(
+                        description = details?.description?.takeIf { it.isNotBlank() } ?: known.description,
+                        chapters = known.chapters.ifEmpty { details?.chapters.orEmpty() }
+                    )
+                )
+            }
+        }
+    }
+
+    fun closeEpisodeInfo() {
+        episodeInfoJob?.cancel()
+        _episodeInfo.value = null
+    }
+
+    /** "Opis" in the player: the saved one may be cut. */
+    fun loadWholeDescription(audioUrl: String) {
+        val feedUrl = _podcastLibrary.value.feeds.entries.firstOrNull { (_, f) -> f.episodes.any { it.audioUrl == audioUrl } }?.key ?: return
+        val ep = savedEpisode(feedUrl, audioUrl) ?: return
+        scope.launch { wholeDescription(feedUrl, ep) }
+    }
+
+    private fun savedEpisode(feedUrl: String, audioUrl: String): PodcastEpisode? =
+        listOfNotNull(_podcastBrowse.value.feed?.takeIf { it.subscription.feedUrl == feedUrl }, _podcastLibrary.value.feeds[feedUrl])
+            .firstNotNullOfOrNull { feed -> feed.episodes.firstOrNull { it.audioUrl == audioUrl } }
+
+    /** The description as its author wrote it, from the video's page or the podcast's feed, with the chapters; null when there is no answer. */
+    private suspend fun wholeDescription(feedUrl: String, ep: PodcastEpisode): EpisodeDetails? {
+        val url = ep.audioUrl
+        _episodeDetails.value[url]?.takeIf { it.description.isNotBlank() }?.let { return it }
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val videoId = YouTubeChannels.videoIdOf(url)
+                if (videoId != null) return@runCatching YouTubeChannels.fetchDescription(videoId)?.let {
+                    EpisodeDetails(DescriptionChapters.parse(it, ep.durationMs), it.trim())
+                }
+                // the saved one is shortened, and often only the summary of a longer text
+                val text = PodcastClient.fetchFeed(feedUrl, wholeDescriptions = true)?.episodes?.firstOrNull { it.audioUrl == url || it.guid == ep.guid }?.description.orEmpty()
+                val chapters = _episodeDetails.value[url]?.chapters.orEmpty().ifEmpty {
+                    if (ep.chapters.isEmpty() && ep.chaptersUrl.isNotBlank()) runCatching { PodcastClient.fetchChapters(ep.chaptersUrl) }.getOrDefault(emptyList())
+                    else ep.chapters
+                }
+                EpisodeDetails(chapters, text)
+            }.getOrNull()
+        }
+        // without its chapters the player would not ask for them again
+        if (found != null && found.description.isNotBlank() && (ep.chaptersUrl.isBlank() || found.chapters.isNotEmpty())) remember(url, found)
+        return found
+    }
+
+    private fun remember(audioUrl: String, details: EpisodeDetails) =
+        _episodeDetails.update { (it + (audioUrl to details)).entries.toList().takeLast(50).associate { e -> e.key to e.value } }
 
     /** The transcript of the episode in the player; null until it is opened. */
     data class EpisodeTranscript(val audioUrl: String, val loading: Boolean = true, val lines: List<TranscriptLine> = emptyList())
@@ -1007,6 +1079,77 @@ class PodcastController(
         }
     }
 
+    // ---------- the user's own lists of episodes ----------
+
+    private val _listPick = MutableStateFlow<QueuedEpisode?>(null)
+    /** The episode that "Dodaj do listy…" is open for. */
+    val listPick: StateFlow<QueuedEpisode?> = _listPick.asStateFlow()
+
+    fun pickEpisodeLists(sub: PodcastSubscription, ep: PodcastEpisode) { _listPick.value = QueuedEpisode(sub, ep) }
+
+    fun closeListPick() { _listPick.value = null }
+
+    private val _listRenamed = MutableStateFlow<Long?>(null)
+    /** The own list whose name is being changed. */
+    val listRenamed: StateFlow<Long?> = _listRenamed.asStateFlow()
+
+    fun askEpisodeListName(id: Long?) { _listRenamed.value = id }
+
+    fun openEpisodeList(id: Long) = _podcastBrowse.update { it.copy(listOpen = id) }
+
+    fun closeEpisodeList() = _podcastBrowse.update { it.copy(listOpen = null) }
+
+    private fun editLists(edit: (List<EpisodeList>) -> List<EpisodeList>) {
+        scope.launch { prefs.updateExtras { it.copy(podcastLists = edit(it.podcastLists)) } }
+    }
+
+    /** The same with "Cofnij", which brings back the list as it was. */
+    private fun editListWithUndo(id: Long, label: (EpisodeList) -> String, edit: (List<EpisodeList>) -> List<EpisodeList>) {
+        val before = episodeList(id) ?: return
+        editLists(edit)
+        offerPodcastUndo(label(before)) { prefs.updateExtras { it.copy(podcastLists = EpisodeLists.restore(it.podcastLists, before)) } }
+    }
+
+    private fun episodeList(id: Long): EpisodeList? = extras.value.podcastLists.firstOrNull { it.id == id }
+
+    fun toggleOnEpisodeList(id: Long, item: QueuedEpisode) = editLists { EpisodeLists.toggle(it, id, item) }
+
+    fun createEpisodeList(name: String, first: QueuedEpisode?) {
+        val full = extras.value.podcastLists.size >= EpisodeLists.MAX_LISTS
+        if (full) showFeedback("Masz już ${EpisodeLists.MAX_LISTS} list – usuń którąś, aby dodać nową.")
+        else editLists { EpisodeLists.create(it, name, first, System.currentTimeMillis()) }
+    }
+
+    fun renameEpisodeList(id: Long, name: String) = editLists { EpisodeLists.rename(it, id, name) }
+
+    fun placeOnEpisodeList(id: Long, audioUrl: String, beforeUrl: String?) = editLists { EpisodeLists.place(it, id, audioUrl, beforeUrl) }
+
+    fun removeFromEpisodeList(id: Long, audioUrl: String) =
+        editListWithUndo(id, { "Usunięto z listy „${it.name}”" }) { EpisodeLists.remove(it, id, audioUrl) }
+
+    fun dropFinishedFromEpisodeList(id: Long) =
+        editListWithUndo(id, { "Usunięto wysłuchane z listy „${it.name}”" }) { EpisodeLists.dropFinished(it, id, podcastProgress.value) }
+
+    fun deleteEpisodeList(id: Long) {
+        editListWithUndo(id, { "Usunięto listę „${it.name}”" }) { lists -> lists.filterNot { it.id == id } }
+        closeEpisodeList()
+    }
+
+    /** The whole list to "Do posłuchania". */
+    fun queueEpisodeList(id: Long) {
+        val left = episodeList(id)?.let { PodcastQueue.withoutFinished(it.episodes, podcastProgress.value) }.orEmpty()
+        queuePodcastEpisodes(left.map { FeedEpisode(PodcastFeed(it.subscription, listOf(it.episode)), 0) })
+    }
+
+    /** Plays the list, or from one of its episodes on. */
+    fun playEpisodeList(id: Long, fromUrl: String?) {
+        val list = episodeList(id) ?: return
+        list.episodes.firstOrNull { it.audioUrl == fromUrl }?.let { if (refuseUpcoming(it.episode)) return }
+        val (items, start) = EpisodeLists.toPlay(list, podcastProgress.value, fromUrl, System.currentTimeMillis())
+        val first = items.getOrNull(start) ?: return
+        playQueue(list.queueTitle, items.map { PodcastCodec.toTrack(it.subscription, it.episode) }, start, podcastStartMs(first.subscription.feedUrl, first.episode, null))
+    }
+
     // ---------- reminders of premieres ----------
 
     fun togglePremiereReminder(sub: PodcastSubscription, ep: PodcastEpisode) {
@@ -1109,8 +1252,10 @@ class PodcastController(
     }
 
     /** Adds episodes to "Do posłuchania" (swipe or "all"); "Cofnij" takes them off again. */
-    fun queuePodcastEpisodes(items: List<FeedEpisode>) {
-        if (items.isEmpty()) return
+    fun queuePodcastEpisodes(episodes: List<FeedEpisode>) {
+        if (episodes.isEmpty()) return
+        val items = episodes.filterNot { PodcastQueue.contains(extras.value.podcastQueue, it.episode.audioUrl) }
+        if (items.isEmpty()) return showFeedback("To już jest na liście „Do posłuchania”.")
         val urls = items.map { it.episode.audioUrl }
         scope.launch {
             prefs.updateExtras { e ->
@@ -1292,6 +1437,14 @@ class PodcastController(
         if (refuseUpcoming(ep)) return
         val (tracks, start) = podcastPlayOrder(feed, index)
         playQueue(feed.subscription.title, tracks, start, podcastStartMs(feed.subscription.feedUrl, ep, null))
+    }
+
+    /** From the description of an episode: with the rest of its podcast when that is known. */
+    fun playEpisodeOf(sub: PodcastSubscription, ep: PodcastEpisode, positionMs: Long?) {
+        val feed = listOfNotNull(_podcastBrowse.value.feed, _podcastLibrary.value.feeds[sub.feedUrl])
+            .firstOrNull { f -> f.subscription.feedUrl == sub.feedUrl && f.episodes.any { it.audioUrl == ep.audioUrl } } ?: PodcastFeed(sub, listOf(ep))
+        val index = feed.episodes.indexOfFirst { it.audioUrl == ep.audioUrl }
+        if (positionMs == null) playPodcastEpisode(feed, index) else playPodcastEpisodeAt(feed, index, positionMs)
     }
 
     /** Starts an episode at a chapter. */

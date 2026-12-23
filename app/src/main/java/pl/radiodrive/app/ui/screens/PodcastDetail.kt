@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -211,13 +210,8 @@ private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPod
                     Text(found.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 }
             }
-            IconButton(onClick = { actions.toggleQueue(sub, ep) }) {
-                Icon(
-                    if (queued) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = if (queued) "Usuń z listy Do posłuchania" else "Dodaj do listy Do posłuchania",
-                    tint = if (queued) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            QueueToggle(queued) { actions.toggleQueue(sub, ep) }
+            EpisodeMenuButton(sub, ep, model.progress[ep.audioUrl], actions, canOpen = showPodcast)
         }
     }
 }
@@ -245,6 +239,7 @@ private fun DetailEpisodeRow(model: PodcastTabModel, feed: PodcastFeed, sub: Pod
         onToggleQueue = { actions.toggleQueue(sub, ep) },
         onLoadChapters = { actions.loadChapters(ep) },
         onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) },
+        menu = { extra -> EpisodeMenuButton(sub, ep, model.progress[ep.audioUrl], actions, canOpen = false, extra = extra) },
         reminded = Premieres.contains(model.extras.premieres, ep.audioUrl),
         onRemind = { actions.toggleReminder(sub, ep) }
     )
@@ -273,7 +268,8 @@ private fun PodcastHeader(
             )
             Column(modifier = Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(sub.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (sub.author.isNotBlank()) {
+                // a YouTube channel is its own author
+                if (sub.author.isNotBlank() && !sub.author.equals(sub.title, ignoreCase = true)) {
                     Text(sub.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
@@ -283,24 +279,24 @@ private fun PodcastHeader(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // "Play" resumes the newest episode that is not finished yet.
             val resumeIdx = feed.episodes.indexOfFirst { progress[it.audioUrl] != PodcastCodec.FINISHED }
             if (resumeIdx >= 0) {
                 Button(onClick = { actions.play(feed, resumeIdx) }) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(if ((progress[feed.episodes[resumeIdx].audioUrl] ?: 0L) > 0L) "Wznów" else "Odtwórz najnowszy", modifier = Modifier.padding(start = 6.dp))
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Odtwórz", modifier = Modifier.size(18.dp))
+                    Text(if ((progress[feed.episodes[resumeIdx].audioUrl] ?: 0L) > 0L) "Wznów" else "Najnowszy", maxLines = 1, modifier = Modifier.padding(start = 6.dp))
                 }
             }
             if (subscribed) {
                 OutlinedButton(onClick = { actions.unsubscribe(sub.feedUrl) }) {
                     Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Subskrybujesz", modifier = Modifier.padding(start = 6.dp))
+                    Text("Subskrybujesz", maxLines = 1, modifier = Modifier.padding(start = 6.dp))
                 }
             } else {
                 FilledTonalButton(onClick = { actions.subscribe(sub) }) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Subskrybuj", modifier = Modifier.padding(start = 6.dp))
+                    Text("Subskrybuj", maxLines = 1, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
