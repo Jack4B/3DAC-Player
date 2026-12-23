@@ -174,7 +174,8 @@ internal fun LazyListScope.episodeListItems(model: PodcastTabModel, list: Episod
                 FeedEpisode(PodcastFeed(q.subscription, listOf(q.episode)), 0), model,
                 modifier = Modifier.animateItem(),
                 onPlay = { actions.lists.play(list.id, q.audioUrl) },
-                canDismiss = false
+                canDismiss = false,
+                swipeLeft = SwipeAction("Ukryj na tej liście", Icons.Rounded.VisibilityOff, removes = true) { actions.lists.hide(list.id, q.audioUrl) }
             ) { close -> MenuLine("Ukryj na tej liście", Icons.Rounded.VisibilityOff, removes = true) { close(); actions.lists.hide(list.id, q.audioUrl) } }
         }
         return

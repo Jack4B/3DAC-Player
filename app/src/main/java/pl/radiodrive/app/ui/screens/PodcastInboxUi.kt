@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,30 +32,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Locale
-import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastInbox
@@ -206,7 +197,9 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
         }
     }
 
-    if (!browse.inboxInProgress) {
+    if (browse.inboxInProgress) {
+        if (shown.isNotEmpty()) item(key = "inbox_started_hint") { SwipeHint("Przesuń odcinek w prawo – wysłuchany, w lewo – usuń z „W trakcie”.") }
+    } else {
         item(key = "inbox_settings") { InboxHint(model.extras.podcastAutoHideDays, actions.openSettings) }
     }
 }
@@ -312,8 +305,6 @@ private fun InboxEpisodeRow(fe: FeedEpisode, model: PodcastTabModel, sinceLastVi
     val actions = model.actions
     val stored = model.progress[ep.audioUrl]
     val url = ep.audioUrl
-    val scope = rememberCoroutineScope()
-    val state = rememberSwipeToDismissBoxState()
     val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("pl-PL")) }
     val status = when {
         ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
@@ -322,46 +313,18 @@ private fun InboxEpisodeRow(fe: FeedEpisode, model: PodcastTabModel, sinceLastVi
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    SwipeToDismissBox(
-        state = state,
-        // while ticking, a slip of the finger must not take an episode away
-        gesturesEnabled = model.browse.selected.isEmpty(),
-        onDismiss = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> actions.markPlayedMany(listOf(url))
-                SwipeToDismissBoxValue.EndToStart -> actions.queueMany(listOf(fe))
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-            scope.launch { state.reset() }
-        },
-        backgroundContent = {
-            val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (toRight) Arrangement.Start else Arrangement.End,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(AppShapes.medium)
-                    .background(if (toRight) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 20.dp)
-            ) {
-                Icon(if (toRight) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (toRight) "Wysłuchany" else "Do posłuchania", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    ) {
+    val started = model.browse.inboxInProgress
+    val right = swipePlayed(actions, url)
+    val left = if (started) swipeRemove("Usuń z „W trakcie”") { actions.forgetStarted(url) }
+    else SwipeAction("Do posłuchania", Icons.AutoMirrored.Rounded.PlaylistAdd) { actions.queueMany(listOf(fe)) }
+    // while ticking, a slip of the finger must not take an episode away
+    EpisodeSwipe(enabled = model.browse.selected.isEmpty(), right = right, left = left) {
         EpisodeCard(
             model, fe.subscription, ep,
             onPlay = { actions.play(fe.feed, fe.index) },
             // the same actions without swiping (TalkBack)
-            modifier = Modifier.semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction("Wysłuchany") { actions.markPlayedMany(listOf(url)); true },
-                    CustomAccessibilityAction("Do posłuchania") { actions.queueMany(listOf(fe)); true },
-                    CustomAccessibilityAction("Pomiń") { actions.dismissMany(listOf(url)); true }
-                )
-            }
+            modifier = if (started) Modifier.swipeSemantics(right, left)
+            else Modifier.swipeSemantics(right, left, SwipeAction("Pomiń", Icons.Rounded.VisibilityOff) { actions.dismissMany(listOf(url)) })
         ) {
             Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 CoverArtworkBox(
@@ -393,7 +356,9 @@ private fun InboxEpisodeRow(fe: FeedEpisode, model: PodcastTabModel, sinceLastVi
                 }
                 if (canRemind(ep)) PremiereBell(Premieres.contains(model.extras.premieres, url)) { actions.toggleReminder(fe.subscription, ep) }
                 else QueueToggle(PodcastQueue.contains(model.extras.podcastQueue, url)) { actions.toggleQueue(fe.subscription, ep) }
-                EpisodeMenuButton(fe.subscription, ep, stored, actions, canDismiss = !ep.isUpcoming(System.currentTimeMillis()))
+                EpisodeMenuButton(fe.subscription, ep, stored, actions, canDismiss = !started && !ep.isUpcoming(System.currentTimeMillis())) { close ->
+                    if (started) ForgetStartedLine(actions, url, close)
+                }
             }
         }
     }

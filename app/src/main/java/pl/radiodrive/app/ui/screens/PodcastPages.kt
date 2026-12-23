@@ -181,7 +181,18 @@ private fun LazyListScope.listenItems(model: PodcastTabModel, wholeQueueState: M
         }
         val shown = started.take(STARTED_PREVIEW)
         val keys = shown.stableKeys("st_") { it.episode.audioUrl }
-        items(shown.size, key = { keys[it] }) { i -> NewEpisodeRow(shown[i], model) }
+        items(shown.size, key = { keys[it] }) { i ->
+            val url = shown[i].episode.audioUrl
+            NewEpisodeRow(
+                shown[i], model,
+                modifier = Modifier.animateItem(),
+                canDismiss = false,
+                swipeLeft = swipeRemove("Usuń z „W trakcie”") { actions.forgetStarted(url) }
+            ) { close -> ForgetStartedLine(actions, url, close) }
+        }
+    }
+    if (started.isNotEmpty() || PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress).isNotEmpty()) {
+        item(key = "pod_swipe_hint") { SwipeHint("Przesuń odcinek w lewo, aby go usunąć, albo w prawo, aby oznaczyć jako wysłuchany.") }
     }
     if (model.forYou.isNotEmpty()) {
         item(key = "pod_foryou_h") { SectionHeader("Dla Ciebie") }

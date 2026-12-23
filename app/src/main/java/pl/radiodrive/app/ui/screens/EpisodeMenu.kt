@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
@@ -88,6 +89,11 @@ internal fun EpisodeMenu(
         lastLine(onDismiss)
     }
 }
+
+/** Takes an episode out of "W trakcie". */
+@Composable
+internal fun ForgetStartedLine(actions: PodcastActions, audioUrl: String, close: () -> Unit) =
+    MenuLine("Usuń z „W trakcie”", Icons.Rounded.Close, removes = true) { close(); actions.forgetStarted(audioUrl) }
 
 /** What every menu of an episode has first. */
 @Composable

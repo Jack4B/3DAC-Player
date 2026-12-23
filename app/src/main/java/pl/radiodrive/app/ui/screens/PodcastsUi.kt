@@ -171,6 +171,8 @@ class PodcastActions(
     val toggleReminder: (PodcastSubscription, PodcastEpisode) -> Unit = { _, _ -> },
     val setPremiereToQueue: (Boolean) -> Unit = {},
     val removeFromQueue: (String) -> Unit = {},
+    /** Out of "W trakcie": its place is forgotten. */
+    val forgetStarted: (String) -> Unit = {},
     val playQueue: (Int) -> Unit = {},
     val clearSearch: () -> Unit = {},
     /** Shows cached episodes; refreshes from the network only when stale. */
@@ -472,6 +474,8 @@ internal fun NewEpisodeRow(
     onPlay: () -> Unit = { model.actions.play(item.feed, item.index) },
     /** It is among the new ones and can leave them. */
     canDismiss: Boolean = true,
+    /** What moving it to the left does (to the right it is always "Wysłuchany"); without it the row stays. */
+    swipeLeft: SwipeAction? = null,
     /** The last line of its menu. */
     lastLine: @Composable (close: () -> Unit) -> Unit = {}
 ) {
@@ -485,38 +489,46 @@ internal fun NewEpisodeRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    EpisodeCard(model, item.subscription, ep, onPlay = onPlay, modifier = modifier) {
-        Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CoverArtworkBox(
-                artworkPathOrUrl = ep.coverFor(item.subscription),
-                fallbackLabel = item.subscription.title,
-                fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = Corners.small,
-                modifier = Modifier.size(60.dp)
-            )
-            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(
-                    item.subscription.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+    val row: @Composable (Modifier) -> Unit = { m ->
+        EpisodeCard(model, item.subscription, ep, onPlay = onPlay, modifier = m) {
+            Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CoverArtworkBox(
+                    artworkPathOrUrl = ep.coverFor(item.subscription),
+                    fallbackLabel = item.subscription.title,
+                    fallbackIcon = Icons.Rounded.Podcasts,
+                    cornerRadius = Corners.small,
+                    modifier = Modifier.size(60.dp)
                 )
-                Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(episodeDate(ep, dateFmt), status)
-                        .filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(
+                        item.subscription.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOf(episodeDate(ep, dateFmt), status)
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (canRemind(ep)) PremiereBell(Premieres.contains(model.extras.premieres, ep.audioUrl)) { actions.toggleReminder(item.subscription, ep) }
+                else QueueToggle(PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)) { actions.toggleQueue(item.subscription, ep) }
+                EpisodeMenuButton(
+                    item.subscription, ep, stored, actions,
+                    canDismiss = canDismiss && !ep.isUpcoming(System.currentTimeMillis()), lastLine = lastLine
                 )
             }
-            if (canRemind(ep)) PremiereBell(Premieres.contains(model.extras.premieres, ep.audioUrl)) { actions.toggleReminder(item.subscription, ep) }
-            else QueueToggle(PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)) { actions.toggleQueue(item.subscription, ep) }
-            EpisodeMenuButton(
-                item.subscription, ep, stored, actions,
-                canDismiss = canDismiss && !ep.isUpcoming(System.currentTimeMillis()), lastLine = lastLine
-            )
         }
+    }
+    if (swipeLeft == null) row(modifier)
+    else {
+        val right = swipePlayed(actions, ep.audioUrl)
+        // while ticking, a slip of the finger must not take an episode away
+        EpisodeSwipe(enabled = model.browse.selected.isEmpty(), right = right, left = swipeLeft, modifier = modifier) { row(Modifier.swipeSemantics(right, swipeLeft)) }
     }
 }
 
@@ -590,65 +602,71 @@ internal fun QueueRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    Surface(
-        onClick = onPlay,
-        shape = AppShapes.medium,
-        color = if (held) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = if (held) 8.dp else 0.dp,
-        modifier = modifier.then(
-            if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.offsetOf(url) } else Modifier
-        ).fillMaxWidth().semantics {
-            // the same without dragging (TalkBack)
-            customActions = buildList {
-                if (!first) add(CustomAccessibilityAction("Wyżej") { up(); true })
-                if (!last) add(CustomAccessibilityAction("Niżej") { down(); true })
-            }
-        }
+    val right = swipePlayed(actions, url)
+    val left = swipeRemove("Usuń z listy", onRemove)
+    EpisodeSwipe(
+        enabled = drag.held == null, right = right, left = left,
+        modifier = modifier.then(if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.offsetOf(url) } else Modifier)
     ) {
-        Row(
-            // inside the clickable card: a long press that drags is not a click
-            modifier = Modifier
-                .queueDrag(drag, url, saved, haptics, onPlace)
-                .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CoverArtworkBox(
-                artworkPathOrUrl = ep.coverFor(item.subscription),
-                fallbackLabel = item.subscription.title,
-                fallbackIcon = Icons.Rounded.Podcasts,
-                cornerRadius = Corners.small,
-                modifier = Modifier.size(60.dp)
-            )
-            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(item.subscription.title, status).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje odcinka na liście") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    val close = { menu = false }
-                    EpisodeMenuItems(item.subscription, ep, actions, close)
-                    if (!first) {
-                        MenuLine("Na początek", Icons.Rounded.VerticalAlignTop) { close(); onPlace(url, saved.firstOrNull()) }
-                        MenuLine("Wyżej", Icons.Rounded.KeyboardArrowUp) { close(); up() }
-                    }
-                    if (!last) MenuLine("Niżej", Icons.Rounded.KeyboardArrowDown) { close(); down() }
-                    MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { close(); actions.open(item.subscription) }
-                    MenuLine("Usuń z listy", Icons.Rounded.Close, removes = true) { close(); onRemove() }
+        Surface(
+            onClick = onPlay,
+            shape = AppShapes.medium,
+            color = if (held) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = if (held) 8.dp else 0.dp,
+            modifier = Modifier.fillMaxWidth().semantics {
+                // the same without dragging (TalkBack)
+                customActions = buildList {
+                    if (!first) add(CustomAccessibilityAction("Wyżej") { up(); true })
+                    if (!last) add(CustomAccessibilityAction("Niżej") { down(); true })
+                    addAll(swipeAccessibility(right, left))
                 }
             }
-            if (!first || !last) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(width = HANDLE_WIDTH - 2.dp, height = 60.dp).testTag("queue_handle")
-                ) {
-                    Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) {
+            Row(
+                // inside the clickable card: a long press that drags is not a click
+                modifier = Modifier
+                    .queueDrag(drag, url, saved, haptics, onPlace)
+                    .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CoverArtworkBox(
+                    artworkPathOrUrl = ep.coverFor(item.subscription),
+                    fallbackLabel = item.subscription.title,
+                    fallbackIcon = Icons.Rounded.Podcasts,
+                    cornerRadius = Corners.small,
+                    modifier = Modifier.size(60.dp)
+                )
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOf(item.subscription.title, status).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje odcinka na liście") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        val close = { menu = false }
+                        EpisodeMenuItems(item.subscription, ep, actions, close)
+                        if (!first) {
+                            MenuLine("Na początek", Icons.Rounded.VerticalAlignTop) { close(); onPlace(url, saved.firstOrNull()) }
+                            MenuLine("Wyżej", Icons.Rounded.KeyboardArrowUp) { close(); up() }
+                        }
+                        if (!last) MenuLine("Niżej", Icons.Rounded.KeyboardArrowDown) { close(); down() }
+                        MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { close(); actions.open(item.subscription) }
+                        MenuLine("Usuń z listy", Icons.Rounded.Close, removes = true) { close(); onRemove() }
+                    }
+                }
+                if (!first || !last) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(width = HANDLE_WIDTH - 2.dp, height = 60.dp).testTag("queue_handle")
+                    ) {
+                        Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

@@ -28,6 +28,7 @@ internal fun podcastActions(center: PodcastController, windows: PodcastWindowsSt
         placeInQueue = center.episodes::placeInPodcastQueue,
         toggleReminder = center.episodes::togglePremiereReminder,
         removeFromQueue = center.episodes::removeFromPodcastQueue,
+        forgetStarted = center.episodes::forgetStarted,
         playQueue = center.play::playPodcastQueue,
         clearSearch = center.search::clearPodcastSearch,
         loadLibrary = center::loadPodcastLibrary,

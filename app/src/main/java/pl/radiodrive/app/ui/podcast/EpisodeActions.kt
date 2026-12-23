@@ -156,7 +156,26 @@ class EpisodeActions(center: PodcastController) : PodcastPart(center) {
         scope.launch { prefs.updateExtras { it.copy(podcastQueue = PodcastQueue.place(it.podcastQueue, audioUrl, beforeUrl)) } }
     }
 
+    /** Off "Do posłuchania"; "Cofnij" puts it back where it was. */
     fun removeFromPodcastQueue(audioUrl: String) {
-        scope.launch { prefs.updateExtras { it.copy(podcastQueue = PodcastQueue.remove(it.podcastQueue, audioUrl)) } }
+        val before = extras.value.podcastQueue
+        scope.launch {
+            prefs.updateExtras { it.copy(podcastQueue = PodcastQueue.remove(it.podcastQueue, audioUrl)) }
+            center.offerPodcastUndo("Usunięto z „Do posłuchania”") {
+                prefs.updateExtras { it.copy(podcastQueue = PodcastQueue.putBack(it.podcastQueue, before, audioUrl)) }
+            }
+        }
+    }
+
+    /** Out of "W trakcie": starts from the beginning next time, and does not come back as a new one. */
+    fun forgetStarted(audioUrl: String) {
+        val snapshot = PlaybackEngineBridge.snapshot.value
+        // its place is being saved all the time
+        if (snapshot.isPlaying && snapshot.currentTrack?.uriString == audioUrl) return showFeedback("Ten odcinek właśnie gra.")
+        val place = podcastProgress.value[audioUrl] ?: return
+        scope.launch {
+            prefs.setPodcastProgress(audioUrl, 0L)
+            center.offerPodcastUndo("Usunięto z „W trakcie”") { prefs.setPodcastProgress(audioUrl, place) }
+        }
     }
 }

@@ -28,6 +28,14 @@ object PodcastQueue {
     fun toggle(queue: List<QueuedEpisode>, item: QueuedEpisode): List<QueuedEpisode> =
         if (contains(queue, item.audioUrl)) remove(queue, item.audioUrl) else add(queue, item)
 
+    /** An episode taken off returns before the one that followed it in [before]. */
+    fun putBack(queue: List<QueuedEpisode>, before: List<QueuedEpisode>, audioUrl: String): List<QueuedEpisode> {
+        val at = before.indexOfFirst { it.audioUrl == audioUrl }
+        if (at < 0 || contains(queue, audioUrl)) return queue
+        val next = before.drop(at + 1).firstOrNull { contains(queue, it.audioUrl) }
+        return place(add(queue, before[at]), audioUrl, next?.audioUrl)
+    }
+
     /** [audioUrl] right before [beforeUrl], or at the end when that is null. */
     fun place(queue: List<QueuedEpisode>, audioUrl: String, beforeUrl: String?): List<QueuedEpisode> {
         val item = queue.firstOrNull { it.audioUrl == audioUrl } ?: return queue
