@@ -223,7 +223,7 @@ internal fun LibrarySettings(
             ) {
                 Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Eksportuj")
+                Text("Eksportuj", maxLines = 1, softWrap = false)
             }
             OutlinedButton(
                 onClick = onImportBackup,
@@ -232,7 +232,7 @@ internal fun LibrarySettings(
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Importuj")
+                Text("Importuj", maxLines = 1, softWrap = false)
             }
         }
         AutoBackupSettings(

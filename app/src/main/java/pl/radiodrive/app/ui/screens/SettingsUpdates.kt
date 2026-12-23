@@ -278,7 +278,7 @@ private fun DiagnosticsCard() {
                     .putExtra(Intent.EXTRA_SUBJECT, "3DAC Player – zgłoszenie problemu")
                     .putExtra(Intent.EXTRA_TEXT, text)
                 quietly { context.startActivity(Intent.createChooser(send, "Udostępnij dziennik")) }
-            }, modifier = Modifier.weight(1f)) { Text("Udostępnij") }
+            }, modifier = Modifier.weight(1f)) { Text("Udostępnij", maxLines = 1, softWrap = false) }
         }
         preview?.let { text ->
             Text("Skopiowano. Ostatnie wpisy:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

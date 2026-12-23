@@ -46,8 +46,8 @@ internal fun AlarmRingingCard(onSnooze: () -> Unit, onStop: () -> Unit) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
                     modifier = Modifier.weight(1f)
-                ) { Text("Drzemka") }
-                Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Zatrzymaj") }
+                ) { Text("Drzemka", maxLines = 1, softWrap = false) }
+                Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Zatrzymaj", maxLines = 1, softWrap = false) }
             }
         }
     }
