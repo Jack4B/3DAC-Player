@@ -130,7 +130,7 @@ object LrcParser {
             .takeIf { !it.equals("Nieznany wykonawca", ignoreCase = true) }
             .orEmpty()
 
-        val separators = listOf(" - ", " — ", " – ", " : ")
+        val separators = listOf(" - ", " — ", " – ", " : ", " · ")
         if (cleanedFallback.isBlank()) {
             for (sep in separators) {
                 val idx = cleanedRaw.indexOf(sep)

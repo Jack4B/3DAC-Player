@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.audio.RadioSong
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.LrcParser
 import pl.radiodrive.app.data.LyricLine
@@ -78,9 +79,8 @@ class LyricsController(
                 }
             }
             PlaybackSource.RADIO -> {
-                val rawTitle = st.liveTitle.trim()
-                val stationName = st.currentStation?.name.orEmpty()
-                if (rawTitle.isBlank() || rawTitle.equals(stationName, ignoreCase = true)) {
+                val rawTitle = RadioSong.playing(st.currentStation, st.liveTitle, st.liveSubtitle, st.adGuard.isSkippingAd)
+                if (rawTitle == null) {
                     _lyricsState.value = LyricsUiState(
                         isOpen = true,
                         isLoading = false,

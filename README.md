@@ -34,6 +34,7 @@
 - **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
 - **Zapis utworu z bufora cofania** — przycisk „Zapisz utwór” wycina z bufora granie utworu od zmiany tytułu ICY do teraz i zapisuje plik w Muzyka/3DAC Player.
 - **Nagrywanie według harmonogramu** — np. „w każdą sobotę o 10:00, 2 godziny, Radio 357”, także przy zamkniętej aplikacji.
+- **Radio wraca samo** — po utracie zasięgu aplikacja łączy się ponownie, gdy tylko wróci internet (czeka do 10 minut), a nagranie audycji toczy się dalej w tym samym pliku.
 - **Budzik** — budzi stacją, playlistą albo tym, co grało ostatnio, z łagodnym narastaniem i własną głośnością (wyciszony telefon też obudzi). „Drzemka” (5–20 min) i „Zatrzymaj” są w powiadomieniu i na Starcie; bez sieci gra muzyka z telefonu albo dzwonek.
 - **Historia radia** — lista granych utworów z podziałem na dni, zapisywanie ulubionych i eksport listy. Gdy masz grany w radiu utwór w telefonie, jednym stuknięciem przełączysz się na własny plik.
 
@@ -44,6 +45,7 @@
 - **Cykle audiobooków** — tomy jednego cyklu są razem i po kolei (sortowanie „Cykle”, lista tomów na stronie książki), a po skończonym tomie aplikacja podsuwa następny: w odtwarzaczu, na Starcie i w Android Auto. Cykl i numer tomu są rozpoznawane z tytułów i nazw folderów, z ręczną korektą.
 - **Podział długiego pliku na części** — audiobook w jednym pliku bez rozdziałów aplikacja dzieli w miejscach dłuższych przerw lektora. Plik się nie zmienia, miejsce i zakładki zostają, a podział można cofnąć.
 - **Pełna pamięć ostatniej sesji** — przywraca po starcie ostatnią stację, dokładny utwór FLAC i sekundę lub rozdział audiobooka.
+- **Biblioteka przeczeka wyjętą kartę** — gdy karty pamięci albo folderu chwilowo nie ma, utwory, książki, postępy i zakładki zostają. Uszkodzony plik w kolejce jest pomijany, a muzyka gra dalej.
 - **Kolejka, którą da się zmieniać** — w odtwarzaczu pod „Kolejka”: przesunięcie w lewo usuwa utwór („Cofnij” przywraca go na miejsce), w prawo ustawia go jako następny, a przytrzymanie pozwala go przenieść. Widać, ile zostało do końca, a przy „Losowo” – prawdziwą kolejność grania. Całość zapiszesz jako playlistę. Przy podcastach kolejność ustawiasz w „Do posłuchania”.
 - **Gesty na listach utworów** — w ulubionych, singlach, utworach, folderach i na stronie płyty: w prawo „Zagraj następne”, w lewo „Dodaj do kolejki”. Gest nigdy nie usuwa pliku.
 - **Audyt biblioteki i edytor tagów** — duplikaty, albumy bez okładek, braki w tagach, uszkodzone pliki i niska jakość; tagi MP3/FLAC/M4A/OGG poprawiasz od razu w pliku.

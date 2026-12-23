@@ -3,11 +3,11 @@ package pl.radiodrive.app.audio
 import androidx.media3.common.Player
 import java.time.LocalDate
 import java.time.LocalTime
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.LbListen
 import pl.radiodrive.app.data.ListenBrainzPayload
+import pl.radiodrive.app.data.Listened
 import pl.radiodrive.app.data.ListeningStats
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.YearStats
@@ -26,16 +26,12 @@ internal class ListeningRecorder(
 ) {
     private var skippedSilenceSeenUs = 0L
 
-    /** Listening time accumulated since the last flush, keyed by ListeningStats.sourceKey(). */
+    // since the last flush, as in [Listened]
     private val pendingListeningMs = mutableMapOf<String, Long>()
-    /** The same by hour of the day. */
     private val pendingHourMs = mutableMapOf<Int, Long>()
-    /** The same per station and book (kind, title, author), for "Podsumowanie roku". */
-    private val pendingYearMs = mutableMapOf<Triple<YearStats.Kind, String, String>, Long>()
-    /** The same per podcast: feed url -> title and ms. */
-    private val pendingPodcastMs = mutableMapOf<String, Pair<String, Long>>()
-    /** And per episode: audio url -> feed url and ms. */
-    private val pendingEpisodeMs = mutableMapOf<String, Pair<String, Long>>()
+    private val pendingTitleMs = mutableMapOf<Listened.Title, Long>()
+    private val pendingPodcasts = mutableMapOf<String, Listened.PodcastTime>()
+    private val pendingEpisodes = mutableMapOf<String, Listened.EpisodeTime>()
     /** Time saved by skipping silence, per podcast. */
     private val pendingSilenceUs = mutableMapOf<String, Long>()
 
@@ -64,7 +60,7 @@ internal class ListeningRecorder(
             track?.let { app.listenBrainz.nowPlaying(it.toListen(scrobbleStartedAtSec)) }
         }
         if (playCountRecorded && scrobbleSent) return
-        playCountAudibleMs += 250L
+        playCountAudibleMs += TICK_MS
         track ?: return
         if (!scrobbleSent && ListenBrainzPayload.isScrobbleDue(playCountAudibleMs, track.durationMs)) {
             scrobbleSent = true
@@ -90,24 +86,15 @@ internal class ListeningRecorder(
     /** Writes down what was gathered since the last time. */
     fun flush() {
         if (pendingListeningMs.isEmpty()) return
-        val deltas = pendingListeningMs.toMap()
-        pendingListeningMs.clear()
-        val hours = pendingHourMs.toMap()
-        pendingHourMs.clear()
-        val yearly = pendingYearMs.toMap()
-        pendingYearMs.clear()
-        val podcasts = pendingPodcastMs.toMap()
-        pendingPodcastMs.clear()
-        val heardEpisodes = pendingEpisodeMs.toMap()
-        pendingEpisodeMs.clear()
-        val saved = pendingSilenceUs.toMap()
-        pendingSilenceUs.clear()
-        app.applicationScope.launch {
-            app.preferencesRepository.addListeningTime(LocalDate.now(), deltas, hours)
-            yearly.forEach { (what, ms) -> app.preferencesRepository.addYearTime(LocalDate.now(), what.first, what.second, what.third, ms) }
-            podcasts.forEach { (url, t) -> app.preferencesRepository.addPodcastTime(url, t.first, t.second, (saved[url] ?: 0L) / 1000) }
-            app.preferencesRepository.addEpisodeTimes(heardEpisodes, LocalDate.now())
-        }
+        val heard = Listened(
+            bySourceMs = pendingListeningMs.toMap(),
+            byHourMs = pendingHourMs.toMap(),
+            titles = pendingTitleMs.toMap(),
+            podcasts = pendingPodcasts.mapValues { (url, t) -> t.copy(silenceSavedMs = (pendingSilenceUs[url] ?: 0L) / 1000) },
+            episodes = pendingEpisodes.toMap()
+        )
+        listOf(pendingListeningMs, pendingHourMs, pendingTitleMs, pendingPodcasts, pendingEpisodes, pendingSilenceUs).forEach { it.clear() }
+        app.applicationScope.launch { app.preferencesRepository.addListened(LocalDate.now(), heard) }
     }
 
     /** Repeat-one replays the same media id: count it as a new play. */
@@ -122,22 +109,26 @@ internal class ListeningRecorder(
         val k = ListeningStats.sourceKey(src, episode)
         if (episode && heard != null) {
             val url = PodcastCodec.feedUrlOf(heard).orEmpty()
-            pendingEpisodeMs[heard.uriString] = url to ((pendingEpisodeMs[heard.uriString]?.second ?: 0L) + 250L)
-            pendingPodcastMs[url] = heard.artist to ((pendingPodcastMs[url]?.second ?: 0L) + 250L)
+            pendingEpisodes[heard.uriString] = Listened.EpisodeTime(url, (pendingEpisodes[heard.uriString]?.ms ?: 0L) + TICK_MS)
+            pendingPodcasts[url] = Listened.PodcastTime(heard.artist, (pendingPodcasts[url]?.ms ?: 0L) + TICK_MS)
             // at 1.5x a skipped minute saves only 40 s of listening
             val savedUs = ((skippedSilence.totalUs - skippedSilenceSeenUs) / player.playbackParameters.speed).toLong()
             if (savedUs > 0L) pendingSilenceUs[url] = (pendingSilenceUs[url] ?: 0L) + savedUs
         }
         skippedSilenceSeenUs = skippedSilence.totalUs
-        pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + 250L
+        pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + TICK_MS
         val hour = LocalTime.now().hour
-        pendingHourMs[hour] = (pendingHourMs[hour] ?: 0L) + 250L
-        val yearly = when (src) {
-            PlaybackSource.RADIO -> station?.name?.let { Triple(YearStats.Kind.STATION, it, "") }
-            PlaybackSource.AUDIOBOOK -> book?.let { Triple(YearStats.Kind.BOOK, it.title, it.author) }
+        pendingHourMs[hour] = (pendingHourMs[hour] ?: 0L) + TICK_MS
+        val title = when (src) {
+            PlaybackSource.RADIO -> station?.name?.let { Listened.Title(YearStats.Kind.STATION, it) }
+            PlaybackSource.AUDIOBOOK -> book?.let { Listened.Title(YearStats.Kind.BOOK, it.title, it.author) }
             PlaybackSource.OFFLINE -> null
         }
-        if (yearly != null) pendingYearMs[yearly] = (pendingYearMs[yearly] ?: 0L) + 250L
+        if (title != null) pendingTitleMs[title] = (pendingTitleMs[title] ?: 0L) + TICK_MS
         if (src == PlaybackSource.OFFLINE) countTrackPlayIfDue()
+    }
+
+    private companion object {
+        const val TICK_MS = 250L
     }
 }

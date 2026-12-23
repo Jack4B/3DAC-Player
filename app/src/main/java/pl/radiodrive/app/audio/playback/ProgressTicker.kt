@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.radiodrive.app.audio.GaplessPolicy
 import pl.radiodrive.app.audio.PlaybackEngineBridge
-import pl.radiodrive.app.audio.readSystemMusicVolumeFraction
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.model.PlaybackSource
 
@@ -38,6 +37,7 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
                 if (audible) {
                     listening.tick(src, radio.current, books.currentAudiobook)
                 }
+                if (audible && tickCount % 2 == 0) sound.followVolume()
                 if (tickCount % 120 == 0) listening.flush() // every ~30 s
                 if (tickCount % 4 == 0) sound.salonWatch.tick(saved.currentExtras.salon, audible)
                 if (tickCount % 4 == 0) places.tick(transport.placeNow(), audible, byHand = !alarm.isFading)
@@ -59,14 +59,6 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
                         places.movedByApp()
                         if (episodes.isYouTubeTrack(curTrack)) episodes.seekToMediaMs(curTrack, (loopStart * episodes.mediaTimeFactor(curTrack)).toLong())
                         else localPlayer.seekTo(loopStart)
-                    }
-
-                    // ISO-226 Psychoacoustic Contour live volume tracking
-                    if (currentSettings.psychoacousticContourEnabled && !currentSettings.bitPerfectDirect) {
-                        val volFrac = readSystemMusicVolumeFraction(sound.audioManager)
-                        if (abs(volFrac - sound.lastSystemVolumeFraction) > 0.02) {
-                            sound.applyEffectiveDspForActiveSource()
-                        }
                     }
 
                     PlaybackEngineBridge.updateSnapshot {
@@ -110,10 +102,10 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
                     } else if (!inSleepFade && src == PlaybackSource.OFFLINE && localPlayer.volume < 0.99f && !trueCrossfade.isFading) {
                         localPlayer.volume = 1f
                     }
-                    if (src == PlaybackSource.AUDIOBOOK && tickCount % 6 == 0) {
+                    if (src == PlaybackSource.AUDIOBOOK && tickCount % SAVE_EVERY_TICKS == 0) {
                         books.persistCurrentAudiobookProgress(force = false)
                     }
-                    if (tickCount % 10 == 0 && localPlayer.isPlaying) {
+                    if (tickCount % SAVE_EVERY_TICKS == 0 && localPlayer.isPlaying) {
                         lastSession.persistLastSessionSnapshot(force = false)
                     }
                     if (src == PlaybackSource.OFFLINE) episodes.goOnAfterYouTubeEpisode()
@@ -142,5 +134,10 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
 
     fun stop() {
         progressJob?.cancel()
+    }
+
+    private companion object {
+        /** 5 s; pausing, moving and leaving save at once. */
+        const val SAVE_EVERY_TICKS = 20
     }
 }

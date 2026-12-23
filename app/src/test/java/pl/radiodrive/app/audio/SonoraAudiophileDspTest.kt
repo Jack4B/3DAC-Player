@@ -27,6 +27,28 @@ import androidx.media3.common.audio.AudioProcessor
 class SonoraAudiophileDspTest {
 
     @Test
+    fun monoSoundsLikeTheSameInBothChannels() {
+        val config = AudiophileDspConfig(
+            tubeWarmth = 0.8,
+            psychoacousticContourEnabled = true,
+            systemVolumeFraction = 0.2,
+            autoHeadroomEnabled = false,
+            truePeakLimiterEnabled = false
+        )
+        val sound = DoubleArray(4_800) { 0.3 * sin(2.0 * PI * 60.0 * it / 48_000) + 0.1 * sin(2.0 * PI * 9_000.0 * it / 48_000) }
+        val mono = sound.copyOf()
+        val stereo = DoubleArray(sound.size * 2) { sound[it / 2] }
+        for ((buffer, channels) in listOf(mono to 1, stereo to 2)) {
+            val core = SonoraAudiophileDspCore()
+            core.configureSampleRate(48_000)
+            core.updateConfig(config)
+            if (channels == 1) core.processMonoFrames(buffer, sound.size) else core.processStereoFrames(buffer, sound.size)
+        }
+        for (i in sound.indices) assertEquals(stereo[i * 2], mono[i], 1e-9)
+        assertTrue("nothing was changed", sound.indices.any { abs(mono[it] - sound[it]) > 0.02 })
+    }
+
+    @Test
     fun bitPerfectDirectLeavesSamplesBitForBitIdentical() {
         val core = SonoraAudiophileDspCore()
         core.configureSampleRate(96_000)

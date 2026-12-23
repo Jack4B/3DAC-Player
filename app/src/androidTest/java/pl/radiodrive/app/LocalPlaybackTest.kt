@@ -166,6 +166,35 @@ class LocalPlaybackTest {
     }
 
     @Test
+    fun aShuffledQueueGoesRoundInItsOwnOrder() {
+        tell { playOfflineQueue("Kolejka testowa", (1..5).map { track("T$it") }, 2) }
+        assertTrue("T3 does not play: ${now.errorMessage}", plays(PlaybackSource.OFFLINE, "T3"))
+        tell { setShuffle(true) }
+        try {
+            assertTrue("no order", waitFor(5_000) { now.queuePlayOrder.size == 5 && now.queuePlayOrder.first() == 2 })
+            val last = now.currentQueueTracks[now.queuePlayOrder.last()].title
+            tell {
+                seekTo(0L)
+                skipPrevious()
+            }
+            assertTrue("the last of the order ($last) does not play but ${now.liveTitle}", plays(PlaybackSource.OFFLINE, last))
+            tell { skipNext() }
+            assertTrue("the first of the order does not play but ${now.liveTitle}", plays(PlaybackSource.OFFLINE, "T3"))
+        } finally {
+            tell { setShuffle(false) }
+        }
+    }
+
+    @Test
+    fun damagedFilesDoNotStopTheMusic() {
+        val damaged = track("Uszkodzony").also { File(dir, "Uszkodzony.wav").writeText("to nie jest dźwięk") }
+        val missing = track("Brak").also { File(dir, "Brak.wav").delete() }
+        tell { playOfflineQueue("Kolejka testowa", listOf(damaged, missing, track("A"))) }
+        assertTrue("A does not play: ${now.errorMessage}", plays(PlaybackSource.OFFLINE, "A"))
+        assertEquals(2, now.currentQueueIndex)
+    }
+
+    @Test
     fun aBookGoesOnAfterMusic() {
         val id = "test-book"
         val book = Audiobook(

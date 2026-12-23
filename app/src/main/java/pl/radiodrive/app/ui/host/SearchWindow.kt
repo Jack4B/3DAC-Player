@@ -26,8 +26,8 @@ internal fun SearchWindow(
     onShowInTab: (LibraryFilter) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val globalQuery by viewModel.globalQuery.collectAsStateWithLifecycle()
-    val globalResults by viewModel.globalResults.collectAsStateWithLifecycle()
+    val globalQuery by viewModel.search.query.collectAsStateWithLifecycle()
+    val globalResults by viewModel.search.results.collectAsStateWithLifecycle()
     val searchActions = GlobalSearchActions(
         playStation = viewModel::playStation,
         openGroup = onOpenGroup,
@@ -47,7 +47,7 @@ internal fun SearchWindow(
     GlobalSearchSheet(
         query = globalQuery,
         results = globalResults,
-        onQueryChange = viewModel::setGlobalQuery,
+        onQueryChange = viewModel.search::search,
         actions = searchActions,
         onDismiss = onDismiss,
         openedFrom = openedFrom

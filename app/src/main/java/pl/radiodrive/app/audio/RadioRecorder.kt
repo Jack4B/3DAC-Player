@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.compositionLocalOf
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -63,53 +64,33 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
         _state.value = RadioRecordingState(active = true, stationName = stationName, startedAtMs = startedAt)
         job = scope.launch {
             var target: Target? = null
+            var trouble: Exception? = null
             try {
-                val conn = openStream(streamUrl)
-                try {
-                    val ext = extensionFor(conn.contentType)
+                RecordingStream(
+                    connect = { openStream(streamUrl).let { RecordingStream.Connection(it.inputStream, it.contentType, it::disconnect) } },
+                    isOver = { System.currentTimeMillis() - startedAt > maxDurationMs },
+                    onBytes = { total -> _state.update { it.copy(bytes = total) } }
+                ).copyTo { contentType ->
+                    val ext = extensionFor(contentType)
                     val name = recordingFileName(stationName, startedAt, ext)
-                    target = createTarget(name, mimeFor(ext))
                     _state.update { it.copy(fileName = name) }
-                    target.stream.use { out ->
-                        conn.inputStream.use { input ->
-                            val buf = ByteArray(64 * 1024)
-                            var total = 0L
-                            var lastUi = 0L
-                            while (isActive) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                total += n
-                                if (total - lastUi > 256 * 1024) {
-                                    lastUi = total
-                                    _state.update { it.copy(bytes = total) }
-                                }
-                                if (System.currentTimeMillis() - startedAt > maxDurationMs) break
-                            }
-                            _state.update { it.copy(bytes = total) }
-                        }
-                    }
-                } finally {
-                    conn.disconnect()
+                    createTarget(name, mimeFor(ext)).also { target = it }.stream
                 }
-                target.finish()
-                _state.update { it.copy(active = false, message = "Zapisano nagranie: ${it.fileName} (Muzyka/3DAC Player)") }
             } catch (e: Exception) {
-                val saved = _state.value.bytes > 0
-                quietly { target?.finish?.invoke() }
-                _state.update {
-                    it.copy(
-                        active = false,
-                        message = if (saved && e is CancellationException) {
-                            "Zapisano nagranie: ${it.fileName} (Muzyka/3DAC Player)"
-                        } else if (saved) {
-                            "Nagrywanie przerwane (${e.message ?: "błąd sieci"}). Zapisano to, co udało się nagrać."
-                        } else {
-                            "Nie udało się nagrać: ${e.message ?: "błąd sieci"}"
-                        }
-                    )
-                }
-                if (e is CancellationException) throw e
+                trouble = e
+            }
+            val saved = _state.value.bytes > 0
+            quietly { target?.stream?.close() }
+            quietly { if (saved) target?.finish?.invoke() else target?.discard?.invoke() }
+            _state.update {
+                it.copy(
+                    active = false,
+                    message = when {
+                        !saved -> "Nie udało się nagrać: ${trouble?.takeIf { e -> e !is CancellationException }?.message ?: "stacja nie zdążyła nic przesłać"}"
+                        trouble == null || trouble is CancellationException -> "Zapisano nagranie: ${it.fileName} (Muzyka/3DAC Player)"
+                        else -> "Nagrywanie przerwane (${trouble.message ?: "błąd sieci"}). Zapisano to, co udało się nagrać."
+                    }
+                )
             }
         }
         return true
@@ -121,7 +102,7 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
 
     fun clearMessage() = _state.update { it.copy(message = null) }
 
-    private class Target(val stream: OutputStream, val finish: () -> Unit)
+    private class Target(val stream: OutputStream, val finish: () -> Unit, val discard: () -> Unit)
 
     /**
      * Saves a file to Music/3DAC Player: [write] fills it. Runs on the caller's thread (use IO).
@@ -129,7 +110,12 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
      */
     fun saveFile(name: String, mime: String, write: (OutputStream) -> Unit): String {
         val target = createTarget(name, mime)
-        target.stream.use(write)
+        try {
+            target.stream.use(write)
+        } catch (e: Exception) {
+            quietly { target.discard() }
+            throw e
+        }
         target.finish()
         return name
     }
@@ -153,7 +139,7 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
             }
             if (code != 200) {
                 conn.disconnect()
-                throw IllegalStateException("HTTP $code")
+                throw IOException("HTTP $code") // may pass, e.g. a server restarting
             }
             val type = conn.contentType.orEmpty()
             if (type.contains("mpegurl", ignoreCase = true) || type.contains("x-scpls", ignoreCase = true)) {
@@ -176,13 +162,21 @@ class RadioRecorder(private val context: Context, private val scope: CoroutineSc
             }
             val uri: Uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Brak dostępu do folderu Muzyka")
-            val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("Nie można zapisać pliku")
-            return Target(out) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+            val discard: () -> Unit = { resolver.delete(uri, null, null) }
+            val out = runCatching { resolver.openOutputStream(uri) }.getOrNull()
+            if (out == null) {
+                quietly { discard() }
+                throw IllegalStateException("Nie można zapisać pliku")
             }
+            return Target(
+                out,
+                finish = { resolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null) },
+                discard = discard
+            )
         }
         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "3DAC Player").apply { mkdirs() }
-        return Target(File(dir, name).outputStream()) {}
+        val file = File(dir, name)
+        return Target(file.outputStream(), finish = {}, discard = { file.delete() })
     }
 
     companion object {

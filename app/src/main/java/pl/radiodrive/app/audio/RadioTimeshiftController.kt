@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -75,7 +76,7 @@ class RadioTimeshiftController(
                 }
             }
         )
-        val newRecorder = TimeshiftRecorder(upstream, url.toUri(), newRing)
+        val newRecorder = TimeshiftRecorder(upstream, newRing) { it.open(DataSpec(url.toUri())) }
         cursor.startAt = 0L
         cursor.readPos = 0L
         ring = newRing

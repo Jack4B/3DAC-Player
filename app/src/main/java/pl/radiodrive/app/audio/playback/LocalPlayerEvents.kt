@@ -20,12 +20,16 @@ import pl.radiodrive.app.audio.TrackInspection
 import pl.radiodrive.app.audio.youtube.YouTubeAudioEngine
 import pl.radiodrive.app.data.EpisodeTrouble
 import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.util.AppLog
 
 /** What happens in the local player (music, episodes, audiobooks) and what follows from it. */
 @OptIn(UnstableApi::class)
 internal class LocalPlayerEvents(parts: PlaybackParts) : PlaybackPart(parts), Player.Listener {
+    /** Songs in a row that would not play. */
+    private var brokenInARow = 0
+
     override fun onEvents(player: Player, events: Player.Events) {
         if (!events.containsAny(
                 Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -34,8 +38,8 @@ internal class LocalPlayerEvents(parts: PlaybackParts) : PlaybackPart(parts), Pl
         ) return
         // the same places [skipNext] and [skipPrevious] go to, round the ends of the queue too
         val count = player.mediaItemCount
-        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0
-        val previous = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: (count - 1)
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: transport.firstInOrder()
+        val previous = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: transport.lastInOrder()
         val order = queue.playOrder()
         PlaybackEngineBridge.updateSnapshot {
             it.copy(nextQueueIndex = if (count > 1) next else -1, previousQueueIndex = if (count > 1) previous else -1, queuePlayOrder = order)
@@ -70,6 +74,7 @@ internal class LocalPlayerEvents(parts: PlaybackParts) : PlaybackPart(parts), Pl
             (episodes.isYouTubeTrack(activeTrack) || activeTrack.uriString.startsWith("http://") || activeTrack.uriString.startsWith("https://"))
         parts.wifi.hold(isPlaying && isNetworkLocal)
         if (isPlaying) {
+            brokenInARow = 0
             if (src == PlaybackSource.OFFLINE) episodes.onPlaying()
             lastSession.restoredEpisodeWaits = false
             ticker.wake()
@@ -233,6 +238,7 @@ internal class LocalPlayerEvents(parts: PlaybackParts) : PlaybackPart(parts), Pl
 
         val online = isOnline()
         if (src == PlaybackSource.OFFLINE && episodes.onEpisodeError(error.errorCode, online)) return
+        if (src == PlaybackSource.OFFLINE && !PodcastCodec.isPodcastTrack(failing) && skipBroken(failing)) return
         PlaybackEngineBridge.updateSnapshot {
             it.copy(
                 isBuffering = false,
@@ -242,8 +248,27 @@ internal class LocalPlayerEvents(parts: PlaybackParts) : PlaybackPart(parts), Pl
         }
     }
 
+    /** One damaged or missing file must not end the music; a whole run of them (a card taken out) does. */
+    private fun skipBroken(track: OfflineTrack?): Boolean {
+        if (!localPlayer.playWhenReady || localPlayer.repeatMode == Player.REPEAT_MODE_ONE) return false
+        if (!localPlayer.hasNextMediaItem()) return false
+        if (++brokenInARow > MAX_BROKEN_IN_A_ROW) {
+            // the next queue starts with all its tries
+            brokenInARow = 0
+            return false
+        }
+        PlaybackEngineBridge.postUserMessage("Nie da się odtworzyć „${track?.title.orEmpty()}”, gram dalej.")
+        localPlayer.seekToNextMediaItem()
+        localPlayer.prepare()
+        return true
+    }
+
     private fun isOnline(): Boolean = runCatching {
         val cm = service.getSystemService(ConnectivityManager::class.java)
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }.getOrDefault(true)
+
+    private companion object {
+        const val MAX_BROKEN_IN_A_ROW = 5
+    }
 }

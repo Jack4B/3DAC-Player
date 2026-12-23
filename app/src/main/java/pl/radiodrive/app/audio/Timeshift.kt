@@ -312,8 +312,9 @@ class TimeshiftDataSource(private val ring: TimeshiftRing, private val cursor: T
 @OptIn(UnstableApi::class)
 class TimeshiftRecorder(
     private val upstream: DataSource.Factory,
-    private val uri: Uri,
-    private val ring: TimeshiftRing
+    private val ring: TimeshiftRing,
+    private val pause: (Long) -> Unit = Thread::sleep,
+    private val open: (DataSource) -> Unit
 ) {
     @Volatile
     private var running = true
@@ -329,15 +330,21 @@ class TimeshiftRecorder(
             try {
                 val ds = upstream.createDataSource()
                 source = ds
-                ds.open(DataSpec(uri))
+                open(ds)
                 ds.responseHeaders.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
                     ?.value?.firstOrNull()?.let { ring.contentType = it }
-                failures = 0
+                var received = false
                 while (running) {
                     val n = ds.read(buf, 0, buf.size)
                     if (n == C.RESULT_END_OF_INPUT) break
-                    if (n > 0) ring.write(buf, 0, n)
+                    if (n > 0) {
+                        ring.write(buf, 0, n)
+                        // only sound counts as connected: a server may accept and hang up at once
+                        failures = 0
+                        received = true
+                    }
                 }
+                if (running && !received) throw IOException("Stacja rozłączyła się bez dźwięku")
             } catch (e: IOException) {
                 if (!running) break
                 if (++failures > MAX_RECONNECTS) {
@@ -345,7 +352,7 @@ class TimeshiftRecorder(
                     break
                 }
                 try {
-                    Thread.sleep(1_000L * failures)
+                    pause(1_000L * failures)
                 } catch (_: InterruptedException) {
                     break
                 }

@@ -1,10 +1,13 @@
 package pl.radiodrive.app.audio
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import pl.radiodrive.app.data.Place
 import pl.radiodrive.app.data.RadioHistoryStore
@@ -162,6 +165,10 @@ object PlaybackEngineBridge {
 
     private val _masteringTelemetry = MutableStateFlow(MasteringTelemetrySnapshot())
     val masteringTelemetry: StateFlow<MasteringTelemetrySnapshot> = _masteringTelemetry.asStateFlow()
+
+    /** Whether anybody looks at them now; with the screen off nobody does. */
+    val spectrumWatched: Flow<Boolean> = _liveSpectrum.subscriptionCount.map { it > 0 }.distinctUntilChanged()
+    val telemetryWatched: Flow<Boolean> = _masteringTelemetry.subscriptionCount.map { it > 0 }.distinctUntilChanged()
 
     @Volatile
     var commandReceiver: ServiceCommandReceiver? = null

@@ -54,13 +54,17 @@ data class MusicSyncOutcome(
     val folders: List<OfflineFolder>,
     val addedOrUpdated: Int,
     val removed: Int,
-    val unchanged: Int
+    val unchanged: Int,
+    /** Folders that could not be read now; what is known of them stays. */
+    val unavailableRoots: Int = 0
 )
 
 data class AudiobookSyncOutcome(
     val audiobooks: List<Audiobook>,
     val addedOrUpdatedBooks: Int,
-    val removedBooks: Int
+    val removedBooks: Int,
+    /** Folders that could not be read now; their books stay, with the place in them. */
+    val unavailableRoots: Int = 0
 )
 
 /**
@@ -121,6 +125,7 @@ class IncrementalLibraryIndexer(
         var totalAddedOrUpdated = 0
         var totalRemoved = database.deleteMusicTracksOutsideFolders(activeFolderUris)
         var totalUnchanged = 0
+        val unavailable = mutableSetOf<String>()
 
         val tagSemaphore = Semaphore(permits = 6)
         val hiddenTrackUris = database.getHiddenKeys(LibraryDatabase.HIDDEN_TYPE_TRACK)
@@ -129,17 +134,17 @@ class IncrementalLibraryIndexer(
             val rootUri = rootUriStr.toUri()
             val rootInfo = resolveTreeRootInfo(rootUri)
             if (rootInfo == null) {
-                val cached = database.getMusicFingerprintsByFolder(rootUriStr)
-                if (cached.isNotEmpty()) {
-                    database.deleteMusicTracksByUris(cached.keys)
-                    totalRemoved += cached.size
-                }
+                // a card taken out or a folder not mounted yet: its songs wait for it
+                totalUnchanged += database.getMusicFingerprintsByFolder(rootUriStr).size
+                unavailable += rootUriStr
                 continue
             }
 
             val (rootDocId, rootName) = rootInfo
             val discovered = mutableListOf<DiscoveredAudioFile>()
+            val scan = FolderScan()
             collectMusicFilesFast(
+                scan = scan,
                 treeUri = rootUri,
                 dirDocId = rootDocId,
                 dirUriString = DocumentsContract.buildDocumentUriUsingTree(rootUri, rootDocId).toString(),
@@ -158,7 +163,11 @@ class IncrementalLibraryIndexer(
             val diff = computeIncrementalDiff(visibleDiscovered, cachedMap)
             totalUnchanged += diff.unchangedCount
 
-            if (diff.toRemoveUris.isNotEmpty()) {
+            if (!scan.complete) {
+                // some of it could not be read: what was not found may well be there
+                totalUnchanged += diff.toRemoveUris.size
+                unavailable += rootUriStr
+            } else if (diff.toRemoveUris.isNotEmpty()) {
                 database.deleteMusicTracksByUris(diff.toRemoveUris)
                 totalRemoved += diff.toRemoveUris.size
             }
@@ -228,7 +237,8 @@ class IncrementalLibraryIndexer(
             folders = database.loadMusicFolders(activeFolderUris),
             addedOrUpdated = totalAddedOrUpdated,
             removed = totalRemoved,
-            unchanged = totalUnchanged
+            unchanged = totalUnchanged,
+            unavailableRoots = unavailable.size
         )
     }
 
@@ -237,6 +247,7 @@ class IncrementalLibraryIndexer(
         fetchOnlineCovers: Boolean
     ): AudiobookSyncOutcome = withContext(Dispatchers.IO) {
         val validBookIds = mutableSetOf<String>()
+        val unavailable = mutableSetOf<String>()
         var updatedBooks = 0
         val tagSemaphore = Semaphore(permits = 6)
         val bookSemaphore = Semaphore(permits = 4)
@@ -255,11 +266,17 @@ class IncrementalLibraryIndexer(
 
         for (rootUriStr in activeRootUris) {
             val rootUri = rootUriStr.toUri()
-            val rootInfo = resolveTreeRootInfo(rootUri) ?: continue
+            val rootInfo = resolveTreeRootInfo(rootUri)
+            val rootScan = FolderScan()
+            val children = if (rootInfo == null) emptyList() else listDirectoryChildrenFast(rootUri, rootInfo.first, rootScan)
+            if (rootInfo == null || !rootScan.complete) {
+                // a card taken out or a folder not mounted yet: its books wait for it, with the place in them
+                validBookIds += database.getAudiobookIds(rootUriStr)
+                unavailable += rootUriStr
+                continue
+            }
             val (rootDocId, rootName) = rootInfo
             val rootDocUriStr = DocumentsContract.buildDocumentUriUsingTree(rootUri, rootDocId).toString()
-
-            val children = listDirectoryChildrenFast(rootUri, rootDocId)
 
             // Strategy (like Voice Audiobook Player):
             // 1) Each subdirectory containing audio files is treated as a multi-chapter Audiobook.
@@ -271,9 +288,12 @@ class IncrementalLibraryIndexer(
             for (bookDir in subDirs) {
                 val bookName = bookDir.displayName
                 val bookFiles = mutableListOf<DiscoveredAudioFile>()
-                val dirChildren = listDirectoryChildrenFast(rootUri, bookDir.documentId)
+                val bookId = "book:${bookDir.uriString}"
+                val scan = FolderScan()
+                val dirChildren = listDirectoryChildrenFast(rootUri, bookDir.documentId, scan)
                 val folderCover = resolveAndCacheDirCover(dirChildren, "book_dir_${bookDir.uriString}")
                 collectFlatBookFilesFromListing(
+                    scan = scan,
                     treeUri = rootUri,
                     children = dirChildren,
                     rootUri = rootUriStr,
@@ -284,10 +304,14 @@ class IncrementalLibraryIndexer(
                     maxDepth = 3,
                     out = bookFiles
                 )
-                if (bookFiles.isEmpty()) continue
-
-                val bookId = "book:${bookDir.uriString}"
                 if (bookId in hiddenBookIds) continue
+                if (!scan.complete) {
+                    // read only in part: the book stays as it was
+                    validBookIds.add(bookId)
+                    unavailable += rootUriStr
+                    continue
+                }
+                if (bookFiles.isEmpty()) continue
                 validBookIds.add(bookId)
                 jobs.add(
                     BookSyncJob(
@@ -396,7 +420,8 @@ class IncrementalLibraryIndexer(
         AudiobookSyncOutcome(
             audiobooks = database.loadAudiobooks(activeRootUris),
             addedOrUpdatedBooks = updatedBooks,
-            removedBooks = removedBooks
+            removedBooks = removedBooks,
+            unavailableRoots = unavailable.size
         )
     }
 
@@ -720,14 +745,19 @@ class IncrementalLibraryIndexer(
         }.getOrNull()
     }
 
+    /** Whether everything in a folder could be listed. An empty folder and one that failed to open look the same otherwise. */
+    private class FolderScan {
+        var complete = true
+    }
+
     /**
      * Lists all immediate children of [parentDocId] inside [treeUri] in ONE Binder IPC call
      * (fetches documentId, displayName, mimeType, lastModified, size together).
      */
-    private fun listDirectoryChildrenFast(treeUri: Uri, parentDocId: String): List<SafChildEntry> {
+    private fun listDirectoryChildrenFast(treeUri: Uri, parentDocId: String, scan: FolderScan): List<SafChildEntry> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val result = ArrayList<SafChildEntry>(32)
-        quietly {
+        val listed = runCatching {
             context.contentResolver.query(
                 childrenUri,
                 SAF_CHILD_PROJECTION,
@@ -740,7 +770,7 @@ class IncrementalLibraryIndexer(
                 val idxMime = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 val idxMod = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
                 val idxSize = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                if (idxId < 0 || idxName < 0) return@use
+                if (idxId < 0 || idxName < 0) return@use null
 
                 while (cursor.moveToNext()) {
                     val docId = cursor.getString(idxId) ?: continue
@@ -761,8 +791,10 @@ class IncrementalLibraryIndexer(
                         )
                     )
                 }
+                result
             }
-        }
+        }.getOrNull()
+        if (listed == null) scan.complete = false
         return result
     }
 
@@ -774,6 +806,7 @@ class IncrementalLibraryIndexer(
     }
 
     private fun collectMusicFilesFast(
+        scan: FolderScan,
         treeUri: Uri,
         dirDocId: String,
         dirUriString: String,
@@ -786,7 +819,7 @@ class IncrementalLibraryIndexer(
         out: MutableList<DiscoveredAudioFile>
     ) {
         if (depth > maxDepth) return
-        val children = listDirectoryChildrenFast(treeUri, dirDocId)
+        val children = listDirectoryChildrenFast(treeUri, dirDocId, scan)
         if (children.isEmpty()) return
 
         val localCover = resolveAndCacheDirCover(children, "dir_$dirUriString")
@@ -806,6 +839,7 @@ class IncrementalLibraryIndexer(
                     else -> entry.displayName
                 }
                 collectMusicFilesFast(
+                    scan = scan,
                     treeUri = treeUri,
                     dirDocId = entry.documentId,
                     dirUriString = entry.uriString,
@@ -835,6 +869,7 @@ class IncrementalLibraryIndexer(
     }
 
     private fun collectFlatBookFilesFromListing(
+        scan: FolderScan,
         treeUri: Uri,
         children: List<SafChildEntry>,
         rootUri: String,
@@ -850,8 +885,9 @@ class IncrementalLibraryIndexer(
             if (entry.displayName.startsWith(".")) continue
             if (entry.isDirectory) {
                 if (depth < maxDepth) {
-                    val subChildren = listDirectoryChildrenFast(treeUri, entry.documentId)
+                    val subChildren = listDirectoryChildrenFast(treeUri, entry.documentId, scan)
                     collectFlatBookFilesFromListing(
+                        scan = scan,
                         treeUri = treeUri,
                         children = subChildren,
                         rootUri = rootUri,

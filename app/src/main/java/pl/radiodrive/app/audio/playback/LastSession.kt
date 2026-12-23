@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,8 +55,7 @@ internal class LastSession(parts: PlaybackParts) : PlaybackPart(parts) {
                 PlaybackEngineBridge.cachedAudiobooks
             ) { session, folders, allBooks ->
                 Triple(session, folders, allBooks)
-            }.collect { (session, folders, allBooks) ->
-                if (hasRestoredLastSession || hasUserInitiatedPlayback) return@collect
+            }.takeWhile { !hasRestoredLastSession && !hasUserInitiatedPlayback }.collect { (session, folders, allBooks) ->
                 if (session == null) return@collect
                 val settings = app.preferencesRepository.settingsFlow.first()
                 if (!settings.resumeLastSessionOnStart) {

@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.data.AudiobookSeries
@@ -289,9 +290,12 @@ internal class BookPlayback(parts: PlaybackParts) : PlaybackPart(parts) {
                 app.preferencesRepository.audiobookFolderUrisFlow.first()
             )
             PlaybackEngineBridge.updateCachedAudiobooks(refreshed)
-            refreshed.firstOrNull { it.id == book.id }?.let { updated ->
-                currentAudiobook = updated
-                PlaybackEngineBridge.updateSnapshot { it.copy(currentAudiobook = updated) }
+            val bookmarks = refreshed.firstOrNull { it.id == book.id }?.bookmarks ?: return@launch
+            withContext(Dispatchers.Main) {
+                // another book may be playing by now, and this one has moved on
+                val now = currentAudiobook?.takeIf { it.id == book.id }?.copy(bookmarks = bookmarks) ?: return@withContext
+                currentAudiobook = now
+                PlaybackEngineBridge.updateSnapshot { it.copy(currentAudiobook = now) }
             }
         }
     }

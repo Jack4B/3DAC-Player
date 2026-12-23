@@ -47,29 +47,29 @@ internal fun SettingsPage(
     val context = LocalContext.current
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val hiddenLibraryCount by viewModel.hiddenLibraryCount.collectAsStateWithLifecycle()
-    val listeningStatsLabel by viewModel.listeningStatsLabel.collectAsStateWithLifecycle()
-    val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
-    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
-    val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
-    val listenBrainzState by viewModel.listenBrainz.collectAsStateWithLifecycle()
+    val listeningStatsLabel by viewModel.stats.label.collectAsStateWithLifecycle()
+    val shizukuStatus by viewModel.system.shizukuStatus.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.system.updateState.collectAsStateWithLifecycle()
+    val alarmConfig by viewModel.schedule.alarm.collectAsStateWithLifecycle()
+    val listenBrainzState by viewModel.listenBrainz.state.collectAsStateWithLifecycle()
     val setRoadNoise = rememberRoadNoiseSwitch(viewModel)
     val salonActions = remember {
         SalonActions(
-            update = viewModel::updateSalon,
-            openCalibration = viewModel::openSalonCalibration,
-            calibration = viewModel.salonCalibration,
-            saveCalibration = viewModel::saveSalonCalibration,
-            deleteProfile = viewModel::deleteSalonProfile,
+            update = viewModel.headphones::updateSalon,
+            openCalibration = viewModel.headphones::openSalonCalibration,
+            calibration = viewModel.headphones.salonCalibration,
+            saveCalibration = viewModel.headphones::saveSalonCalibration,
+            deleteProfile = viewModel.headphones::deleteSalonProfile,
             startListening = { SalonListenerService.start(context) }
         )
     }
     val hearingActions = remember {
         HearingActions(
-            update = viewModel::updateHearing,
-            openTest = viewModel::openHearingTest,
-            test = viewModel.hearingTest,
-            saveTest = viewModel::saveHearingTest,
-            deleteProfile = viewModel::deleteHearingProfile
+            update = viewModel.headphones::updateHearing,
+            openTest = viewModel.headphones::openHearingTest,
+            test = viewModel.headphones.hearingTest,
+            saveTest = viewModel.headphones::saveHearingTest,
+            deleteProfile = viewModel.headphones::deleteHearingProfile
         )
     }
     val podcastActions = remember(viewModel) { podcastSettingsActions(viewModel.podcastCenter) }
@@ -112,10 +112,10 @@ internal fun SettingsPage(
         onReplayIntroNow = onReplayIntro,
         onRoadNoiseDspChange = setRoadNoise,
         onCarCabinProfileChange = viewModel.settings::setCarCabinProfile,
-        onCheckForUpdates = viewModel::checkForAppUpdates,
-        onDownloadUpdate = viewModel::downloadAppUpdate,
-        onInstallUpdate = viewModel::installDownloadedUpdate,
-        onOpenGitHubReleases = viewModel::openGitHubReleasesPage,
+        onCheckForUpdates = viewModel.system::checkForUpdates,
+        onDownloadUpdate = viewModel.system::downloadUpdate,
+        onInstallUpdate = viewModel.system::installUpdate,
+        onOpenGitHubReleases = viewModel.system::openReleasesPage,
         onAutoSourceEqChange = viewModel.settings::setAutoSourceEqEnabled,
         onBitPerfectDirectChange = viewModel.settings::setBitPerfectDirect,
         onPsychoacousticContourChange = viewModel.settings::setPsychoacousticContourEnabled,
@@ -190,12 +190,12 @@ internal fun SettingsPage(
         alarmLabel = alarmSummary(alarmConfig),
         onOpenAlarm = onOpenAlarm,
         onOpenRecordings = onOpenRecordings,
-        onOpenLibraryAudit = viewModel::runLibraryAudit,
+        onOpenLibraryAudit = viewModel.tags::openAudit,
         listenBrainz = listenBrainzState,
-        onConnectListenBrainz = viewModel::connectListenBrainz,
-        onDisconnectListenBrainz = viewModel::disconnectListenBrainz,
-        onListenBrainzEnabledChange = viewModel::setListenBrainzEnabled,
-        onFlushListenBrainz = viewModel::flushListenBrainz,
+        onConnectListenBrainz = viewModel.listenBrainz::connect,
+        onDisconnectListenBrainz = viewModel.listenBrainz::disconnect,
+        onListenBrainzEnabledChange = viewModel.listenBrainz::setEnabled,
+        onFlushListenBrainz = viewModel.listenBrainz::flush,
         onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
         extras = extras,
         onPickAutoBackupFolder = { autoBackupFolderLauncher.launch(null) },
@@ -203,10 +203,10 @@ internal fun SettingsPage(
         onAutoBackupNow = viewModel.backup::runAutoBackupNow,
         syncActions = syncActions,
         onRefreshBatteryStatus = viewModel::refreshBatteryStatus,
-        onRefreshShizuku = viewModel::refreshShizukuStatus,
-        onRequestShizukuPermission = viewModel::requestShizukuPermission,
-        onApplyShizukuOemGuard = viewModel::applyOemGuardWithShizuku,
-        onInspectShizukuAudio = viewModel::inspectAudioOutputWithShizuku,
+        onRefreshShizuku = viewModel.system::refreshShizukuStatus,
+        onRequestShizukuPermission = viewModel.system::requestShizukuPermission,
+        onApplyShizukuOemGuard = viewModel.system::applyOemGuard,
+        onInspectShizukuAudio = viewModel.system::inspectAudioOutput,
         salonActions = salonActions,
         hearingActions = hearingActions,
         podcastActions = podcastActions,

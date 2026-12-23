@@ -6,7 +6,10 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -34,6 +37,7 @@ import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.SalonMode
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.model.DeviceAudioProfile
+import pl.radiodrive.app.model.MasteringTelemetrySnapshot
 import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.util.quietly
 
@@ -257,31 +261,43 @@ internal class SoundSettings(parts: PlaybackParts) : PlaybackPart(parts) {
         SpectrumPacer({ r, delay -> mainHandler.postDelayed(r, delay) }, { PlaybackEngineBridge.updateLiveSpectrum(it) })
     }
 
+    /** Quiet listening gets fuller lows and highs: they follow the volume of the phone. */
+    fun followVolume() {
+        if (!currentSettings.psychoacousticContourEnabled || currentSettings.bitPerfectDirect) return
+        if (abs(readSystemMusicVolumeFraction(audioManager) - lastSystemVolumeFraction) > 0.02) applyEffectiveDspForActiveSource()
+    }
+
     fun clearSpectrum() {
         spectrumPacer.clear()
         PlaybackEngineBridge.clearLiveSpectrum()
     }
 
+    private var measuring: Job? = null
+
+    /** The bars on the cover are worked out only while somebody can see them. */
+    private fun measureSpectrum(on: Boolean) {
+        fun of(radio: Boolean): ((FloatArray) -> Unit)? = if (!on) null else { bands ->
+            if ((PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) == radio) spectrumPacer.offer(bands)
+        }
+        audiophileProcessor.dspCore.onSpectrumFrame = of(radio = false)
+        radioAudiophileProcessor.dspCore.onSpectrumFrame = of(radio = true)
+        if (!on) clearSpectrum()
+    }
+
+    /** The same for the loudness and quality figures in the equaliser. */
+    private fun measureLoudness(on: Boolean) {
+        fun of(radio: Boolean): ((MasteringTelemetrySnapshot) -> Unit)? = if (!on) null else { telemetry ->
+            if ((PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) == radio) PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
+        }
+        audiophileProcessor.dspCore.onMasteringTelemetry = of(radio = false)
+        radioAudiophileProcessor.dspCore.onMasteringTelemetry = of(radio = true)
+        if (!on) PlaybackEngineBridge.clearMasteringTelemetry()
+    }
+
     fun start() {
-        audiophileProcessor.dspCore.onSpectrumFrame = { bands ->
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
-                spectrumPacer.offer(bands)
-            }
-        }
-        audiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
-            if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
-                PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
-            }
-        }
-        radioAudiophileProcessor.dspCore.onSpectrumFrame = { bands ->
-            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
-                spectrumPacer.offer(bands)
-            }
-        }
-        radioAudiophileProcessor.dspCore.onMasteringTelemetry = { telemetry ->
-            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
-                PlaybackEngineBridge.updateMasteringTelemetry(telemetry)
-            }
+        measuring = serviceScope.launch {
+            launch { PlaybackEngineBridge.spectrumWatched.collect(::measureSpectrum) }
+            launch { PlaybackEngineBridge.telemetryWatched.collect(::measureLoudness) }
         }
 
         audioManager = service.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -316,12 +332,9 @@ internal class SoundSettings(parts: PlaybackParts) : PlaybackPart(parts) {
 
     /** Nothing more is measured or followed; the players may still be playing out. */
     fun stop() {
-        audiophileProcessor.dspCore.onSpectrumFrame = null
-        audiophileProcessor.dspCore.onMasteringTelemetry = null
-        radioAudiophileProcessor.dspCore.onSpectrumFrame = null
-        radioAudiophileProcessor.dspCore.onMasteringTelemetry = null
-        clearSpectrum()
-        PlaybackEngineBridge.clearMasteringTelemetry()
+        measuring?.cancel()
+        measureSpectrum(false)
+        measureLoudness(false)
         roadSpeed.stop()
         quietly { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
     }

@@ -1006,7 +1006,7 @@ private fun CarTilesEditorSheet(
             // Add new tiles picker
             Text("Dodaj kafel", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CarTileType.entries) { type ->
+                items(CarTileType.entries, key = { it.name }) { type ->
                     FilterChip(
                         selected = pickerType == type,
                         onClick = { pickerType = type },

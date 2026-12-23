@@ -59,7 +59,8 @@ class MediaShareServer(context: Context) {
     private fun acceptLoop(s: ServerSocket, executor: ExecutorService) {
         while (!s.isClosed) {
             val client = try { s.accept() } catch (e: SocketException) { break } catch (e: IOException) { continue }
-            runCatching { executor.execute { handle(client) } }.onFailure { quietly { client.close() } }
+            // a device that hangs up or stays silent ends only its own request
+            runCatching { executor.execute { quietly { handle(client) } } }.onFailure { quietly { client.close() } }
         }
     }
 

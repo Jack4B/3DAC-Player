@@ -172,23 +172,23 @@ internal fun LibraryWindows(viewModel: RadioDriveViewModel, windows: LibraryWind
             }
         )
     }
-    val tagEdit by viewModel.tagEdit.collectAsStateWithLifecycle()
+    val tagEdit by viewModel.tags.edited.collectAsStateWithLifecycle()
     tagEdit?.let { st ->
         TagEditorSheet(
             track = st.track,
             tags = st.tags,
             busy = st.busy,
             error = st.error,
-            onSave = viewModel::saveTags,
-            onDismiss = viewModel::closeTagEditor
+            onSave = viewModel.tags::save,
+            onDismiss = viewModel.tags::closeEditor
         )
     }
-    val auditReport by viewModel.libraryAudit.collectAsStateWithLifecycle()
-    val auditOpen by viewModel.libraryAuditOpen.collectAsStateWithLifecycle()
+    val auditReport by viewModel.tags.audit.collectAsStateWithLifecycle()
+    val auditOpen by viewModel.tags.auditOpen.collectAsStateWithLifecycle()
     if (auditOpen) {
         LibraryAuditSheet(
             report = auditReport,
-            onEditTags = viewModel::openTagEditor,
+            onEditTags = viewModel.tags::edit,
             onDeleteTrack = { windows.delete = LibraryDeleteTarget.SingleTrack(it) },
             onFixArtwork = { album ->
                 val all = OfflineLibraryOrganizer.allTracks(state.offlineFolders)
@@ -199,7 +199,7 @@ internal fun LibraryWindows(viewModel: RadioDriveViewModel, windows: LibraryWind
                 if (group != null) windows.albumOptions = group
                 else viewModel.showFeedback("Ten album nie ma tagu albumu: najpierw uzupełnij tagi.")
             },
-            onDismiss = viewModel::closeLibraryAudit
+            onDismiss = viewModel.tags::closeAudit
         )
     }
 }

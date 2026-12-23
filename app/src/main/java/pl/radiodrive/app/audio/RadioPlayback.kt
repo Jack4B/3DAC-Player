@@ -82,13 +82,11 @@ internal class RadioPlayback(
     private var offlineFallbackCursor = 0
 
     private var reconnectJob: Job? = null
-    private var reconnectAttempt = 0
-    private var usingBackupUrl = false
-    /**
-     * Stations whose custom ICY/ad-stripping source delivered nothing: they are then played
-     * through Media3's own HTTP + ICY stack (no pre-roll stripping, but they start).
-     */
-    private val plainHttpStationIds = mutableSetOf<String>()
+    private var reconnecting = false
+    private val retry = RadioRetry()
+    private val network = NetworkReturn(context, host.handler)
+    /** Nothing to connect through: it goes on by itself once there is. */
+    private var waitsForNetwork = false
     private var startWatchdog: Job? = null
 
     private val adDetector = AdDetector()
@@ -214,7 +212,7 @@ internal class RadioPlayback(
     val isPlaying: Boolean get() = player.isPlaying || adPlayer.isPlaying
 
     /** Wants to play but is not heard yet: connecting or filling the buffer. */
-    val isStarting: Boolean get() = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+    val isStarting: Boolean get() = player.playWhenReady && (player.playbackState == Player.STATE_BUFFERING || waitsForNetwork)
 
     fun updateStations(list: List<RadioStation>, defaultId: String) {
         stations = list
@@ -241,18 +239,17 @@ internal class RadioPlayback(
     }
 
     fun play(station: RadioStation) {
-        usingBackupUrl = false
+        retry.starting(byHand = !reconnecting)
         playUrl(station, station.streamUrl)
     }
 
     fun togglePlayPause() {
         if (player.isPlaying || isStarting) {
             pause()
-        } else if (player.mediaItemCount == 0) {
+        } else if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
             (current ?: stations.firstOrNull { it.id == host.settings.defaultStationId } ?: stations.firstOrNull())
                 ?.let { host.playStation(it) }
         } else {
-            if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.play()
             if (isStarting) {
                 PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = true) }
@@ -264,7 +261,7 @@ internal class RadioPlayback(
 
     /** Also while connecting, or waiting to connect again. */
     fun pause() {
-        reconnectJob?.cancel()
+        cancelReconnect()
         startWatchdog?.cancel()
         player.pause()
         if (isSkippingAd) adPlayer.pause()
@@ -277,7 +274,7 @@ internal class RadioPlayback(
 
     /** Something else is about to play. */
     fun stop() {
-        reconnectJob?.cancel()
+        cancelReconnect()
         stopAdOverride()
         player.stop()
         stopTimeshift()
@@ -286,7 +283,7 @@ internal class RadioPlayback(
 
     fun release() {
         adCountdownJob?.cancel()
-        reconnectJob?.cancel()
+        cancelReconnect()
         startWatchdog?.cancel()
         player.removeListener(listener)
         player.release()
@@ -342,16 +339,27 @@ internal class RadioPlayback(
                 )
             }
             if (isPlaying) {
-                reconnectAttempt = 0
-                reconnectJob?.cancel()
+                retry.playing(current)
+                cancelReconnect()
                 startWatchdog?.cancel()
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
+            val station = current
+            if (playbackState == Player.STATE_ENDED && player.playWhenReady && station != null) {
+                // live radio has no end: the server hung up
+                AppLog.w("Radio", "${station.name}: strumień się urwał")
+                goOn(
+                    station, retry.next(station, network.isOnline),
+                    trouble = "Stacja przerwała połączenie. Łączę ponownie...",
+                    givenUp = "${station.name} nie odpowiada. Spróbuj za chwilę albo wybierz inną stację."
+                )
+                return
+            }
             // paused while connecting: no spinner
-            val buffering = playbackState == Player.STATE_BUFFERING && player.playWhenReady
+            val buffering = isStarting
             if (playbackState == Player.STATE_READY) {
                 startWatchdog?.cancel()
                 quietly { host.attachEffects(player.audioSessionId) }
@@ -363,7 +371,8 @@ internal class RadioPlayback(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
-            // paused from the notification or a headset while connecting: no spinner
+            // paused from the notification or a headset while connecting: no spinner, and no starting again by itself
+            if (!playWhenReady) cancelReconnect()
             PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = isStarting) }
         }
 
@@ -399,8 +408,7 @@ internal class RadioPlayback(
         override fun onPlayerError(error: PlaybackException) {
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
             val st = current
-            // Instant automatic failover to backup stream URL (e.g. RedCDN -> Revma)
-            AppLog.w("Radio", "${st?.name}: ${error.errorCodeName}" + if (usingBackupUrl) " (zapasowy strumień)" else "", error)
+            AppLog.w("Radio", "${st?.name}: ${error.errorCodeName}" + if (retry.onSpareStream) " (zapasowy strumień)" else "", error)
             if (!player.playWhenReady) {
                 // The stream ended while paused: it connects again on "play", not by itself.
                 PlaybackEngineBridge.updateSnapshot {
@@ -408,26 +416,14 @@ internal class RadioPlayback(
                 }
                 return
             }
-            if (st != null && !usingBackupUrl && st.backupStreamUrl.isNotBlank()) {
-                usingBackupUrl = true
-                playUrl(st, st.backupStreamUrl)
-                return
-            }
-            if (st != null && plainHttpStationIds.add(st.id)) {
-                usingBackupUrl = false
-                playUrl(st, st.streamUrl)
-                return
-            }
+            if (st == null) return
             val cause = generateSequence(error as Throwable) { it.cause }.last()
             val detail = cause.message?.take(80)?.let { ": $it" }.orEmpty()
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(
-                    isBuffering = false,
-                    adGuard = it.adGuard.copy(isStrippingPreRoll = false),
-                    errorMessage = "Nie mogę połączyć ze stacją (${error.errorCodeName}$detail). Ponawiam połączenie..."
-                )
-            }
-            scheduleReconnect()
+            goOn(
+                st, retry.next(st, network.isOnline),
+                trouble = "Nie mogę połączyć ze stacją (${error.errorCodeName}$detail). Ponawiam połączenie...",
+                givenUp = "${st.name} nie odpowiada. Spróbuj za chwilę albo wybierz inną stację."
+            )
         }
     }
 
@@ -485,27 +481,67 @@ internal class RadioPlayback(
         }
     }
 
-    private fun scheduleReconnect() {
-        reconnectJob?.cancel()
-        if (reconnectAttempt >= 6) {
-            PlaybackEngineBridge.updateSnapshot {
-                it.copy(errorMessage = "Brak sieci. Muzyka i książki z telefonu grają dalej.")
+    /** The next thing to try with a station that does not play; see [RadioRetry]. */
+    private fun goOn(station: RadioStation, step: RadioRetry.Step, trouble: String, givenUp: String) {
+        when (step) {
+            // at once, e.g. RedCDN -> Revma
+            RadioRetry.Step.SPARE_STREAM -> playUrl(station, station.backupStreamUrl)
+            RadioRetry.Step.PLAIN_CONNECTION -> playUrl(station, station.streamUrl)
+            RadioRetry.Step.AGAIN -> {
+                showTrouble(trouble)
+                cancelReconnect()
+                val delayMs = retry.delayMs
+                reconnectJob = host.scope.launch {
+                    delay(delayMs)
+                    reconnect()
+                }
             }
-            return
-        }
-        val delayMs = (2000L * (1 shl reconnectAttempt.coerceAtMost(3))).coerceAtMost(16_000L)
-        reconnectAttempt++
-        reconnectJob = host.scope.launch {
-            delay(delayMs)
-            val station = current ?: return@launch
-            if (PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
-                host.playStation(station)
-            }
+            RadioRetry.Step.WHEN_ONLINE -> awaitNetwork(offline = true, "Brak sieci. Radio włączy się samo, gdy wróci. Muzyka i książki z telefonu grają dalej.")
+            RadioRetry.Step.GIVE_UP -> awaitNetwork(offline = false, givenUp)
         }
     }
 
-    private fun playUrl(station: RadioStation, url: String) {
+    private fun showTrouble(message: String) = PlaybackEngineBridge.updateSnapshot {
+        it.copy(isPlaying = false, isBuffering = isStarting, adGuard = it.adGuard.copy(isStrippingPreRoll = false), errorMessage = message)
+    }
+
+    /** Connects again once there is a network, or another one; not after so long that it would only startle. */
+    private fun awaitNetwork(offline: Boolean, message: String) {
+        cancelReconnect()
+        waitsForNetwork = offline
+        showTrouble(message)
+        val onTimeout = {
+            waitsForNetwork = false
+            if (offline && PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.RADIO) {
+                showTrouble("Brak sieci. Muzyka i książki z telefonu grają dalej.")
+            }
+        }
+        network.await(NETWORK_WAIT_MS, onTimeout) {
+            waitsForNetwork = false
+            retry.starting(byHand = true)
+            reconnect()
+        }
+    }
+
+    private fun reconnect() {
+        val station = current ?: return
+        if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO || !player.playWhenReady) return
+        reconnecting = true
+        try {
+            host.playStation(station)
+        } finally {
+            reconnecting = false
+        }
+    }
+
+    private fun cancelReconnect() {
         reconnectJob?.cancel()
+        network.cancel()
+        waitsForNetwork = false
+    }
+
+    private fun playUrl(station: RadioStation, url: String) {
+        cancelReconnect()
         stopAdOverride()
         host.onStationStarting()
 
@@ -533,7 +569,7 @@ internal class RadioPlayback(
         val retiredTimeshift = timeshift.detach()
         pendingSongStart = null
         val isHls = url.contains(".m3u8", ignoreCase = true)
-        val timeshiftSource = if (!isHls && station.id !in plainHttpStationIds && host.extras.radioTimeshift) {
+        val timeshiftSource = if (!isHls && !retry.usesPlainConnection(station) && host.extras.radioTimeshift) {
             runCatching { timeshift.start(url, mediaItem) }
                 .onFailure { Log.w(TAG, "Timeshift unavailable, playing live", it) }
                 .getOrNull()
@@ -541,7 +577,7 @@ internal class RadioPlayback(
         val mediaSource = when {
             isHls -> HlsMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
             // Media3's own HTTP stack also parses ICY titles (delivered via onMetadata).
-            station.id in plainHttpStationIds -> ProgressiveMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
+            retry.usesPlainConnection(station) -> ProgressiveMediaSource.Factory(hlsHttpFactory).createMediaSource(mediaItem)
             timeshiftSource != null -> timeshiftSource
             else -> ProgressiveMediaSource.Factory(icyDataSourceFactory).createMediaSource(mediaItem)
         }
@@ -586,7 +622,10 @@ internal class RadioPlayback(
     }
 
     fun updateTimeshiftStatus() {
-        val (behind, max) = timeshift.status() ?: return
+        val (exactly, reach) = timeshift.status() ?: return
+        // only as fine as the screen shows it: every change draws the whole player again
+        val behind = exactly / 1_000L * 1_000L
+        val max = maxOf(reach / 10_000L * 10_000L, behind)
         PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind, radioTimeshiftMaxMs = max) }
     }
 
@@ -661,30 +700,18 @@ internal class RadioPlayback(
             if (snap.activeSource != PlaybackSource.RADIO || current?.id != station.id) return@launch
             if (player.isPlaying || player.playbackState == Player.STATE_READY) return@launch
             if (!player.playWhenReady || isSkippingAd) return@launch
-            Log.w(TAG, "Radio start timeout on ${station.name} (backup=$usingBackupUrl, plain=${station.id in plainHttpStationIds})")
-            when {
-                !usingBackupUrl && station.backupStreamUrl.isNotBlank() -> {
-                    usingBackupUrl = true
-                    playUrl(station, station.backupStreamUrl)
-                }
-                plainHttpStationIds.add(station.id) -> {
-                    usingBackupUrl = false
-                    playUrl(station, station.streamUrl)
-                }
-                else -> {
-                    player.stop()
-                    stopTimeshift()
-                    PlaybackEngineBridge.updateSnapshot {
-                        it.copy(
-                            isBuffering = false,
-                            isPlaying = false,
-                            adGuard = it.adGuard.copy(isStrippingPreRoll = false),
-                            errorMessage = "${station.name} nie przesyła dźwięku. Sprawdź internet " +
-                                "(i czy 3DAC Player ma dostęp do danych w ustawieniach systemu) albo wybierz inną stację."
-                        )
-                    }
-                }
+            Log.w(TAG, "Radio start timeout on ${station.name} (backup=${retry.onSpareStream}, plain=${retry.usesPlainConnection(station)})")
+            val step = retry.next(station, network.isOnline, silent = true)
+            if (step != RadioRetry.Step.SPARE_STREAM && step != RadioRetry.Step.PLAIN_CONNECTION) {
+                player.stop()
+                stopTimeshift()
             }
+            goOn(
+                station, step,
+                trouble = "${station.name} nie przesyła dźwięku. Ponawiam połączenie...",
+                givenUp = "${station.name} nie przesyła dźwięku. Sprawdź internet " +
+                    "(i czy 3DAC Player ma dostęp do danych w ustawieniach systemu) albo wybierz inną stację."
+            )
         }
     }
 
@@ -820,5 +847,6 @@ internal class RadioPlayback(
         const val TAG = "RadioPlayback"
         /** How long a station may stay "connecting" before the next fallback kicks in. */
         const val START_TIMEOUT_MS = 20_000L
+        const val NETWORK_WAIT_MS = 10 * 60_000L
     }
 }

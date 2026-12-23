@@ -666,27 +666,28 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         return writableDatabase.delete("hidden_library_items", null, null)
     }
 
-    fun pruneAudiobooksNotIn(validBookIds: Set<String>): Int {
-        val db = writableDatabase
-        db.beginTransaction()
-        var removed = 0
-        try {
-            if (validBookIds.isEmpty()) {
-                removed = db.delete("audiobooks", null, null)
-                db.delete("audiobook_chapters", null, null)
-                db.delete("audiobook_bookmarks", null, null)
-            } else {
-                val placeholders = validBookIds.joinToString(",") { "?" }
-                val args = validBookIds.toTypedArray()
-                removed = db.delete("audiobooks", "id NOT IN ($placeholders)", args)
-                db.delete("audiobook_chapters", "audiobook_id NOT IN ($placeholders)", args)
-                db.delete("audiobook_bookmarks", "audiobook_id NOT IN ($placeholders)", args)
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+    fun getAudiobookIds(rootFolderUri: String): Set<String> {
+        val ids = mutableSetOf<String>()
+        readableDatabase.rawQuery("SELECT id FROM audiobooks WHERE root_folder_uri = ?", arrayOf(rootFolderUri)).use { c ->
+            while (c.moveToNext()) ids += c.getString(0)
         }
-        return removed
+        return ids
+    }
+
+    fun pruneAudiobooksNotIn(validBookIds: Set<String>): Int {
+        val gone = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT id FROM audiobooks", null).use { c ->
+            while (c.moveToNext()) c.getString(0).let { if (it !in validBookIds) gone += it }
+        }
+        // one by one: a query takes only so many arguments
+        writableDatabase.transaction {
+            gone.forEach { id ->
+                delete("audiobooks", "id = ?", arrayOf(id))
+                delete("audiobook_chapters", "audiobook_id = ?", arrayOf(id))
+                delete("audiobook_bookmarks", "audiobook_id = ?", arrayOf(id))
+            }
+        }
+        return gone.size
     }
 
     fun loadAudiobooks(activeRootUris: Set<String>): List<Audiobook> {

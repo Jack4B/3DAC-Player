@@ -22,7 +22,7 @@ import pl.radiodrive.app.util.quietly
 @Composable
 internal fun EqualizerWindow(viewModel: RadioDriveViewModel, state: PlayerUiState, extras: ExtrasSettings, onDismiss: () -> Unit) {
     val masteringTelemetry by viewModel.masteringTelemetry.collectAsStateWithLifecycle()
-    val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val shizukuStatus by viewModel.system.shizukuStatus.collectAsStateWithLifecycle()
     val setRoadNoise = rememberRoadNoiseSwitch(viewModel)
     // The device is captured when the picker opens, so switching headphones meanwhile changes nothing.
     var pendingAutoEqDevice by rememberSaveable { mutableStateOf("") }
@@ -63,7 +63,7 @@ internal fun EqualizerWindow(viewModel: RadioDriveViewModel, state: PlayerUiStat
         onChangeTubeWarmth = viewModel.settings::setTubeWarmthPercent,
         onToggleCarCompressor = viewModel.settings::setCarCompressorEnabled,
         onToggleLimiter = viewModel.settings::setLimiterEnabled,
-        onRefreshOutputRoute = viewModel::inspectAudioOutputWithShizuku
+        onRefreshOutputRoute = viewModel.system::inspectAudioOutput
     )
 }
 

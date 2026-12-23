@@ -24,14 +24,14 @@ import pl.radiodrive.app.util.quietly
 @Composable
 internal fun AlarmWindow(viewModel: RadioDriveViewModel, state: PlayerUiState, playlists: List<UserPlaylist>, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val config by viewModel.alarm.collectAsStateWithLifecycle()
+    val config by viewModel.schedule.alarm.collectAsStateWithLifecycle()
     AlarmSheet(
         config = config,
         stations = state.stations,
         playlists = playlists,
         exactAlarmsAllowed = AlarmScheduler.canScheduleExact(context),
-        onSave = viewModel::saveAlarm,
-        onTestNow = viewModel::testAlarm,
+        onSave = viewModel.schedule::saveAlarm,
+        onTestNow = viewModel.schedule::testAlarm,
         mediaMuted = remember {
             context.getSystemService(AudioManager::class.java)
                 ?.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
@@ -49,8 +49,8 @@ internal fun RecordingsWindow(viewModel: RadioDriveViewModel, state: PlayerUiSta
         stations = state.stations,
         initialStationId = state.currentStation?.id,
         exactAlarmsAllowed = AlarmScheduler.canScheduleExact(context),
-        onSave = viewModel::saveRecordingSchedule,
-        onDelete = viewModel::deleteRecordingSchedule,
+        onSave = viewModel.schedule::saveRecording,
+        onDelete = viewModel.schedule::deleteRecording,
         onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
         onDismiss = onDismiss
     )

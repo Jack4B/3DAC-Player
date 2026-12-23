@@ -230,9 +230,9 @@ class MainActivity : ComponentActivity() {
         val playbackPosition = viewModel.playbackPositionMs.collectAsStateWithLifecycle()
         val userPlaylists by viewModel.playlists.playlists.collectAsStateWithLifecycle()
         val smartPlaylists by viewModel.playlists.smartPlaylists.collectAsStateWithLifecycle()
-        val radioRecording by viewModel.radioRecording.collectAsStateWithLifecycle()
-        val yearSummaries by viewModel.yearSummaries.collectAsStateWithLifecycle()
-        val alarmRinging by viewModel.alarmRinging.collectAsStateWithLifecycle()
+        val radioRecording by viewModel.schedule.recording.collectAsStateWithLifecycle()
+        val yearSummaries by viewModel.stats.years.collectAsStateWithLifecycle()
+        val alarmRinging by viewModel.schedule.alarmRinging.collectAsStateWithLifecycle()
 
         // ---- what is open ----
         val pages = rememberOpenPages()
@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
         val openSettings: () -> Unit = {
             viewModel.refreshBatteryStatus()
             viewModel.refreshCacheSize()
-            viewModel.refreshShizukuStatus()
+            viewModel.system.refreshShizukuStatus()
             pages.openSettings()
         }
         val openAlbum: (OfflineGroup) -> Unit = { group ->
@@ -340,8 +340,8 @@ class MainActivity : ComponentActivity() {
             LocalSmartPlaylists provides smartPlaylists,
             LocalPlaylistActions provides playlistActions,
             LocalPlaylistPicker provides { tracks: List<OfflineTrack> -> playlistPickerTracks = tracks },
-            LocalTagEditor provides viewModel::openTagEditor,
-            LocalRadioRecording provides RadioRecordingUi(radioRecording, viewModel::toggleRadioRecording)
+            LocalTagEditor provides viewModel.tags::edit,
+            LocalRadioRecording provides RadioRecordingUi(radioRecording, viewModel.schedule::toggleRecording)
         ) {
             if (pages.search) {
                 SearchWindow(
@@ -360,7 +360,7 @@ class MainActivity : ComponentActivity() {
             }
             if (pages.recordings) RecordingsWindow(viewModel, state, extras, onDismiss = { pages.recordings = false })
             if (pages.stats) {
-                val statsDetails by viewModel.listeningStatsDetails.collectAsStateWithLifecycle()
+                val statsDetails by viewModel.stats.details.collectAsStateWithLifecycle()
                 val podcastRemoval by podcasts.manage.podcastRemoval.collectAsStateWithLifecycle()
                 StatsSheet(
                     details = statsDetails,
@@ -403,7 +403,7 @@ class MainActivity : ComponentActivity() {
                         libraryFilter = libraryFilter,
                         onLibraryFilterShown = { libraryFilter = null },
                         onOpenSearch = { tab ->
-                            viewModel.prepareGlobalSearch()
+                            viewModel.search.prepare()
                             searchOpenedFrom = tab
                             pages.search = true
                         },
@@ -486,7 +486,7 @@ class MainActivity : ComponentActivity() {
                 FadeLayer(visible = pages.fullLyrics, onBack = { pages.fullLyrics = false }) { FullLyrics(state, touch, onClose = { pages.fullLyrics = false }) }
 
                 FadeLayer(visible = desk.shown, onBack = closeDesk) {
-                    val alarmConfig by viewModel.alarm.collectAsStateWithLifecycle()
+                    val alarmConfig by viewModel.schedule.alarm.collectAsStateWithLifecycle()
                     CoverTheme(state) {
                         DeskModeScreen(
                             state = state,
@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
                             onSkipPrevious = touch.skipPrevious,
                             onSkipNext = touch.skipNext,
                             onSeekDelta = touch.seekByDelta,
-                            banner = { if (alarmRinging) AlarmRingingCard(viewModel::snoozeAlarm, viewModel::stopAlarm) }
+                            banner = { if (alarmRinging) AlarmRingingCard(viewModel.schedule::snoozeAlarm, viewModel.schedule::stopAlarm) }
                         )
                     }
                 }
@@ -552,7 +552,7 @@ class MainActivity : ComponentActivity() {
         val userFeedback by viewModel.userFeedback.collectAsStateWithLifecycle()
         val bookSeries by viewModel.bookSeries.collectAsStateWithLifecycle()
         val bookSplit by viewModel.bookSplitter.state.collectAsStateWithLifecycle()
-        val alarmRinging by viewModel.alarmRinging.collectAsStateWithLifecycle()
+        val alarmRinging by viewModel.schedule.alarmRinging.collectAsStateWithLifecycle()
         val recentPlays by viewModel.recentPlays.collectAsStateWithLifecycle()
         val podcastUndo by podcasts.podcastUndo.collectAsStateWithLifecycle()
         val podcastActions = remember(viewModel) { podcastActions(podcasts, podcastWindows, onOpenSettings = { pages.openSettings(SettingsSection.PODCASTS) }) }
@@ -641,8 +641,8 @@ class MainActivity : ComponentActivity() {
             bookSortOrder = extras.audiobookSort,
             onBookSortOrderChange = viewModel.settings::setAudiobookSort,
             alarmRinging = alarmRinging,
-            onSnoozeAlarm = viewModel::snoozeAlarm,
-            onStopAlarm = viewModel::stopAlarm,
+            onSnoozeAlarm = viewModel.schedule::snoozeAlarm,
+            onStopAlarm = viewModel.schedule::stopAlarm,
             bookSplit = bookSplit,
             onCancelBookSplit = viewModel.bookSplitter::cancel
         )
@@ -797,7 +797,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshBatteryStatus()
-        viewModel.refreshShizukuStatus()
+        viewModel.system.refreshShizukuStatus()
         PlaybackEngineBridge.touched()
         viewModel.checkAsleep()
     }

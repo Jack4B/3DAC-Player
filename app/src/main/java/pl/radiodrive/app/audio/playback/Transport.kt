@@ -42,7 +42,7 @@ internal class Transport(parts: PlaybackParts) : PlaybackPart(parts) {
                     return
                 }
                 if (localPlayer.playbackState == Player.STATE_ENDED) {
-                    localPlayer.seekTo(0, 0L)
+                    localPlayer.seekTo(firstInOrder(), 0L)
                 } else if (src == PlaybackSource.AUDIOBOOK && currentSettings.audiobookAutoRewindSec > 0) {
                     val back = (localPlayer.currentPosition - currentSettings.audiobookAutoRewindSec * 1000L)
                         .coerceAtLeast(0L)
@@ -73,7 +73,7 @@ internal class Transport(parts: PlaybackParts) : PlaybackPart(parts) {
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             if (localPlayer.hasNextMediaItem()) localPlayer.seekToNextMediaItem()
-            else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) localPlayer.seekTo(0, 0L)
+            else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) localPlayer.seekTo(firstInOrder(), 0L)
         } else {
             radio.neighbour(1)?.let { playStation(it) }
         }
@@ -86,12 +86,17 @@ internal class Transport(parts: PlaybackParts) : PlaybackPart(parts) {
             if (localPlayer.currentPosition > 4000L) localPlayer.seekTo(0L)
             else if (localPlayer.hasPreviousMediaItem()) localPlayer.seekToPreviousMediaItem()
             else if (src == PlaybackSource.OFFLINE && localPlayer.mediaItemCount > 0) {
-                localPlayer.seekTo(localPlayer.mediaItemCount - 1, 0L)
+                localPlayer.seekTo(lastInOrder(), 0L)
             }
         } else {
             radio.neighbour(-1)?.let { playStation(it) }
         }
     }
+
+    /** With "Losowo" the queue starts and ends elsewhere than the list does. */
+    fun firstInOrder(): Int = localPlayer.currentTimeline.getFirstWindowIndex(localPlayer.shuffleModeEnabled).coerceAtLeast(0)
+
+    fun lastInOrder(): Int = localPlayer.currentTimeline.getLastWindowIndex(localPlayer.shuffleModeEnabled).coerceAtLeast(0)
 
     fun seekTo(positionMs: Long) {
         PlaybackEngineBridge.touched()

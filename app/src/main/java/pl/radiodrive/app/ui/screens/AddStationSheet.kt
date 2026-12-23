@@ -155,7 +155,7 @@ fun AddStationSheet(
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DirectoryFilters) { filter ->
+                    items(DirectoryFilters, key = { it.label }) { filter ->
                         FilterChip(
                             selected = selectedFilter == filter,
                             onClick = {

@@ -17,6 +17,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -53,6 +54,14 @@ private val Context.radioDriveDataStore: DataStore<Preferences> by preferencesDa
 )
 
 class AppPreferencesRepository(private val context: Context) {
+    private val data = context.radioDriveDataStore.data
+
+    /**
+     * One stored value. Something in the file is written every few seconds of playback, and each
+     * write comes through here: what has not changed is not decoded again.
+     */
+    private fun <V, T> stored(key: Preferences.Key<V>, decode: (V?) -> T): Flow<T> =
+        data.map { it[key] }.distinctUntilChanged().map(decode).distinctUntilChanged()
 
     private object Keys {
         val DEFAULT_STATION_ID = stringPreferencesKey("default_station_id")
@@ -206,29 +215,19 @@ class AppPreferencesRepository(private val context: Context) {
             favoriteTrackUris = prefs[Keys.FAVORITE_TRACK_URIS] ?: emptySet(),
             hiddenDefaultStationIds = prefs[Keys.HIDDEN_DEFAULT_STATION_IDS] ?: emptySet()
         )
+    }.distinctUntilChanged()
+
+    val folderUrisFlow: Flow<Set<String>> = stored(Keys.FOLDER_URIS) { it.orEmpty() }
+
+    val audiobookFolderUrisFlow: Flow<Set<String>> = stored(Keys.AUDIOBOOK_FOLDER_URIS) { it.orEmpty() }
+
+    val customStationsFlow: Flow<List<RadioStation>> = stored(Keys.CUSTOM_STATIONS) { raw ->
+        raw.orEmpty().mapNotNull { deserializeStation(it) }.sortedBy { it.name.lowercase() }
     }
 
-    val folderUrisFlow: Flow<Set<String>> = context.radioDriveDataStore.data
-        .map { prefs -> prefs[Keys.FOLDER_URIS] ?: emptySet() }
-        .distinctUntilChanged()
-
-    val audiobookFolderUrisFlow: Flow<Set<String>> = context.radioDriveDataStore.data
-        .map { prefs -> prefs[Keys.AUDIOBOOK_FOLDER_URIS] ?: emptySet() }
-        .distinctUntilChanged()
-
-    val customStationsFlow: Flow<List<RadioStation>> = context.radioDriveDataStore.data
-        .map { prefs ->
-            val raw = prefs[Keys.CUSTOM_STATIONS] ?: emptySet()
-            raw.mapNotNull { deserializeStation(it) }.sortedBy { it.name.lowercase() }
-        }
-        .distinctUntilChanged()
-
-    val savedRadioTracksFlow: Flow<List<SavedRadioTrack>> = context.radioDriveDataStore.data
-        .map { prefs ->
-            val raw = prefs[Keys.SAVED_RADIO_TRACKS] ?: emptySet()
-            raw.mapNotNull { deserializeSavedRadioTrack(it) }.sortedByDescending { it.savedAtMs }
-        }
-        .distinctUntilChanged()
+    val savedRadioTracksFlow: Flow<List<SavedRadioTrack>> = stored(Keys.SAVED_RADIO_TRACKS) { raw ->
+        raw.orEmpty().mapNotNull { deserializeSavedRadioTrack(it) }.sortedByDescending { it.savedAtMs }
+    }
 
     suspend fun setShowStartupIntro(enabled: Boolean) {
         context.radioDriveDataStore.edit { it[Keys.SHOW_STARTUP_INTRO] = enabled }
@@ -320,13 +319,9 @@ class AppPreferencesRepository(private val context: Context) {
         context.radioDriveDataStore.edit { it[Keys.EQ_ENABLED] = enabled }
     }
 
-    val lastSessionFlow: Flow<LastSessionState?> = context.radioDriveDataStore.data
-        .map { prefs -> prefs[Keys.LAST_SESSION_JSON]?.let { parseLastSessionJson(it) } }
-        .distinctUntilChanged()
+    val lastSessionFlow: Flow<LastSessionState?> = stored(Keys.LAST_SESSION_JSON) { raw -> raw?.let { parseLastSessionJson(it) } }
 
-    val deviceProfilesFlow: Flow<Map<String, DeviceAudioProfile>> = context.radioDriveDataStore.data
-        .map { prefs -> parseDeviceProfilesJson(prefs[Keys.DEVICE_PROFILES_JSON].orEmpty()) }
-        .distinctUntilChanged()
+    val deviceProfilesFlow: Flow<Map<String, DeviceAudioProfile>> = stored(Keys.DEVICE_PROFILES_JSON) { parseDeviceProfilesJson(it.orEmpty()) }
 
     suspend fun saveLastSession(session: LastSessionState) {
         context.radioDriveDataStore.edit {
@@ -739,10 +734,7 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val playlistsKey = stringPreferencesKey("user_playlists_v1")
 
-    val playlistsFlow: Flow<List<UserPlaylist>> = context.radioDriveDataStore.data
-        .map { it[playlistsKey].orEmpty() }
-        .distinctUntilChanged()
-        .map { PlaylistCodec.decode(it) }
+    val playlistsFlow: Flow<List<UserPlaylist>> = stored(playlistsKey) { PlaylistCodec.decode(it.orEmpty()) }
 
     /** Atomically transforms the stored playlists (read-modify-write inside one DataStore edit). */
     suspend fun updatePlaylists(transform: (List<UserPlaylist>) -> List<UserPlaylist>) {
@@ -756,9 +748,7 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val listeningStatsKey = stringPreferencesKey("listening_stats_v1")
 
-    val listeningStatsFlow: Flow<String> = context.radioDriveDataStore.data
-        .map { it[listeningStatsKey].orEmpty() }
-        .distinctUntilChanged()
+    val listeningStatsFlow: Flow<String> = stored(listeningStatsKey) { it.orEmpty() }
 
     private val lbEnabledKey = booleanPreferencesKey("listenbrainz_enabled")
     private val lbTokenKey = stringPreferencesKey(LB_TOKEN_KEY)
@@ -766,17 +756,15 @@ class AppPreferencesRepository(private val context: Context) {
     private val lbQueueKey = stringPreferencesKey(LB_QUEUE_KEY)
     private val lbErrorKey = stringPreferencesKey("listenbrainz_error")
 
-    val listenBrainzFlow: Flow<ListenBrainzState> = context.radioDriveDataStore.data
-        .map { p ->
-            ListenBrainzState(
-                enabled = p[lbEnabledKey] ?: false,
-                token = p[lbTokenKey].orEmpty(),
-                userName = p[lbUserKey].orEmpty(),
-                queued = ListenBrainzPayload.decodeQueue(p[lbQueueKey].orEmpty()).size,
-                lastError = p[lbErrorKey].orEmpty()
-            )
-        }
-        .distinctUntilChanged()
+    val listenBrainzFlow: Flow<ListenBrainzState> = combine(
+        stored(lbEnabledKey) { it ?: false },
+        stored(lbTokenKey) { it.orEmpty() },
+        stored(lbUserKey) { it.orEmpty() },
+        stored(lbQueueKey) { ListenBrainzPayload.decodeQueue(it.orEmpty()).size },
+        stored(lbErrorKey) { it.orEmpty() }
+    ) { enabled, token, userName, queued, lastError ->
+        ListenBrainzState(enabled = enabled, token = token, userName = userName, queued = queued, lastError = lastError)
+    }.distinctUntilChanged()
 
     suspend fun setListenBrainzAccount(token: String, userName: String) {
         context.radioDriveDataStore.edit {
@@ -806,9 +794,7 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val extrasKey = stringPreferencesKey("extras_v1")
 
-    val extrasFlow: Flow<ExtrasSettings> = context.radioDriveDataStore.data
-        .map { ExtrasSettings.decode(it[extrasKey]) }
-        .distinctUntilChanged()
+    val extrasFlow: Flow<ExtrasSettings> = stored(extrasKey) { ExtrasSettings.decode(it) }
 
     suspend fun updateExtras(transform: (ExtrasSettings) -> ExtrasSettings) {
         context.radioDriveDataStore.edit { p ->
@@ -820,9 +806,7 @@ class AppPreferencesRepository(private val context: Context) {
     private val recentPlaysKey = stringPreferencesKey("recent_plays_v1")
 
     /** "Ostatnio odtwarzane" on the Start tab, newest first. */
-    val recentPlaysFlow: Flow<List<RecentPlay>> = context.radioDriveDataStore.data
-        .map { RecentPlays.decode(it[recentPlaysKey]) }
-        .distinctUntilChanged()
+    val recentPlaysFlow: Flow<List<RecentPlay>> = stored(recentPlaysKey) { RecentPlays.decode(it) }
 
     suspend fun upsertRecentPlay(entry: RecentPlay) {
         context.radioDriveDataStore.edit { p -> p[recentPlaysKey] = RecentPlays.encode(RecentPlays.upsert(RecentPlays.decode(p[recentPlaysKey]), entry)) }
@@ -839,20 +823,14 @@ class AppPreferencesRepository(private val context: Context) {
     private val podcastsKey = stringPreferencesKey("podcasts_v1")
     private val podcastProgressKey = stringPreferencesKey("podcast_progress_v1")
 
-    val podcastsFlow: Flow<List<PodcastSubscription>> = context.radioDriveDataStore.data
-        .map { PodcastCodec.decodeSubs(it[podcastsKey].orEmpty()) }
-        .distinctUntilChanged()
+    val podcastsFlow: Flow<List<PodcastSubscription>> = stored(podcastsKey) { PodcastCodec.decodeSubs(it.orEmpty()) }
 
-    val podcastProgressFlow: Flow<Map<String, Long>> = context.radioDriveDataStore.data
-        .map { PodcastCodec.decodeProgress(it[podcastProgressKey].orEmpty()) }
-        .distinctUntilChanged()
+    val podcastProgressFlow: Flow<Map<String, Long>> = stored(podcastProgressKey) { PodcastCodec.decodeProgress(it.orEmpty()) }
 
     private val podcastHeardAtKey = stringPreferencesKey("podcast_heard_at_v1")
 
     /** When the started episodes were last listened to (since 3.8.20). */
-    val podcastHeardAtFlow: Flow<Map<String, Long>> = context.radioDriveDataStore.data
-        .map { PodcastCodec.decodeProgress(it[podcastHeardAtKey].orEmpty()) }
-        .distinctUntilChanged()
+    val podcastHeardAtFlow: Flow<Map<String, Long>> = stored(podcastHeardAtKey) { PodcastCodec.decodeProgress(it.orEmpty()) }
 
     private fun noteHeard(p: MutablePreferences, audioUrls: Collection<String>) {
         if (audioUrls.isEmpty()) return
@@ -903,6 +881,7 @@ class AppPreferencesRepository(private val context: Context) {
         context.radioDriveDataStore.edit { p ->
             val map = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()).filterKeys { it !in drop }
             p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+            p[podcastHeardAtKey]?.let { heard -> p[podcastHeardAtKey] = PodcastCodec.encodeProgress(PodcastCodec.decodeProgress(heard).filterKeys { it !in drop }) }
         }
     }
 
@@ -924,9 +903,7 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val alarmKey = stringPreferencesKey("alarm_v1")
 
-    val alarmFlow: Flow<AlarmConfig> = context.radioDriveDataStore.data
-        .map { AlarmConfig.decode(it[alarmKey]) }
-        .distinctUntilChanged()
+    val alarmFlow: Flow<AlarmConfig> = stored(alarmKey) { AlarmConfig.decode(it) }
 
     suspend fun setAlarm(config: AlarmConfig) {
         context.radioDriveDataStore.edit { it[alarmKey] = config.encode() }
@@ -942,9 +919,7 @@ class AppPreferencesRepository(private val context: Context) {
 
     private val listeningTopsKey = stringPreferencesKey("listening_tops_v1")
 
-    val listeningTopsFlow: Flow<String> = context.radioDriveDataStore.data
-        .map { it[listeningTopsKey].orEmpty() }
-        .distinctUntilChanged()
+    val listeningTopsFlow: Flow<String> = stored(listeningTopsKey) { it.orEmpty() }
 
     suspend fun recordTrackPlay(artist: String, album: String, title: String) {
         context.radioDriveDataStore.edit { prefs ->
@@ -962,41 +937,41 @@ class AppPreferencesRepository(private val context: Context) {
     private fun yearStatsOf(p: Preferences): String =
         YearStats.startFrom(p[yearStatsKey].orEmpty(), p[listeningStatsKey].orEmpty(), p[listeningTopsKey].orEmpty())
 
-    val yearStatsFlow: Flow<String> = context.radioDriveDataStore.data.map(::yearStatsOf).distinctUntilChanged()
+    val yearStatsFlow: Flow<String> = data
+        .distinctUntilChanged { a, b -> listOf(yearStatsKey, listeningStatsKey, listeningTopsKey).all { a[it] == b[it] } }
+        .map(::yearStatsOf)
+        .distinctUntilChanged()
 
-    /** Listening time of one station, book ([subtitle]: its author) or podcast, in the year of [day]. */
-    suspend fun addYearTime(day: LocalDate, kind: YearStats.Kind, title: String, subtitle: String, ms: Long) {
-        context.radioDriveDataStore.edit { it[yearStatsKey] = YearStats.recordTime(yearStatsOf(it), day.year, kind, title, subtitle, ms) }
-    }
-
-    /** Listening time of one podcast (for the statistics and "Dla Ciebie"). */
-    suspend fun addPodcastTime(feedUrl: String, title: String, ms: Long, silenceSavedMs: Long = 0L) {
-        context.radioDriveDataStore.edit { prefs ->
-            prefs[yearStatsKey] = YearStats.recordTime(yearStatsOf(prefs), LocalDate.now().year, YearStats.Kind.PODCAST, title, "", ms)
-            val withTime = ListeningStats.recordPodcastTime(prefs[listeningTopsKey].orEmpty(), feedUrl, title, ms)
-            prefs[listeningTopsKey] = ListeningStats.recordSilenceSaved(withTime, feedUrl, silenceSavedMs)
-        }
-    }
-
-    /** Which episodes were listened to ([heardMs]: audio url -> feed url and time), for "finished" and "given up". */
-    suspend fun addEpisodeTimes(heardMs: Map<String, Pair<String, Long>>, day: LocalDate) {
-        if (heardMs.isEmpty()) return
+    /** Writes down what was listened to since the last time, all at once. */
+    suspend fun addListened(day: LocalDate, heard: Listened) {
+        if (heard.isEmpty) return
         context.radioDriveDataStore.edit { p ->
-            val progress = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty())
+            // first: what was counted before 3.8.9 must not include this time twice
+            var years = yearStatsOf(p)
             var tops = p[listeningTopsKey].orEmpty()
-            heardMs.forEach { (url, t) ->
-                // the last seconds of an episode already counted as finished
-                if (progress[url] != PodcastCodec.FINISHED) tops = ListeningStats.recordEpisodeTime(tops, url, t.first, t.second, day)
+            p[listeningStatsKey] = ListeningStats.merge(p[listeningStatsKey].orEmpty(), day, heard.bySourceMs, heard.byHourMs)
+            heard.titles.forEach { (what, ms) -> years = YearStats.recordTime(years, day.year, what.kind, what.title, what.author, ms) }
+            heard.podcasts.forEach { (feedUrl, t) ->
+                years = YearStats.recordTime(years, day.year, YearStats.Kind.PODCAST, t.title, "", t.ms)
+                tops = ListeningStats.recordPodcastTime(tops, feedUrl, t.title, t.ms)
+                tops = ListeningStats.recordSilenceSaved(tops, feedUrl, t.silenceSavedMs)
             }
-            p[listeningTopsKey] = ListeningStats.settleEpisodes(tops, day) { progress[it] == PodcastCodec.FINISHED }
+            if (heard.episodes.isNotEmpty()) {
+                val progress = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty())
+                heard.episodes.forEach { (url, t) ->
+                    // the last seconds of an episode already counted as finished
+                    if (progress[url] != PodcastCodec.FINISHED) tops = ListeningStats.recordEpisodeTime(tops, url, t.feedUrl, t.ms, day)
+                }
+                tops = ListeningStats.settleEpisodes(tops, day) { progress[it] == PodcastCodec.FINISHED }
+            }
+            p[yearStatsKey] = years
+            p[listeningTopsKey] = tops
         }
     }
 
     private val episodeBookmarksKey = stringPreferencesKey("episode_bookmarks_v1")
 
-    val episodeBookmarksFlow: Flow<List<EpisodeBookmark>> = context.radioDriveDataStore.data
-        .map { EpisodeBookmarks.decode(it[episodeBookmarksKey]) }
-        .distinctUntilChanged()
+    val episodeBookmarksFlow: Flow<List<EpisodeBookmark>> = stored(episodeBookmarksKey) { EpisodeBookmarks.decode(it) }
 
     suspend fun updateEpisodeBookmarks(transform: (List<EpisodeBookmark>) -> List<EpisodeBookmark>) {
         context.radioDriveDataStore.edit { p ->
@@ -1012,17 +987,12 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun addListeningTime(day: LocalDate, deltasMs: Map<String, Long>, hoursMs: Map<Int, Long> = emptyMap()) {
-        if (deltasMs.values.all { it <= 0L }) return
-        context.radioDriveDataStore.edit { prefs ->
-            prefs[listeningStatsKey] = ListeningStats.merge(prefs[listeningStatsKey].orEmpty(), day, deltasMs, hoursMs)
-        }
-    }
-
     // ==================== USER BACKUP (export / import JSON) ====================
 
-    /** Snapshot of every stored preference keyed by name (values keep their DataStore type). */
-    /** Everything except secrets and transient queues (the ListenBrainz token never leaves the device). */
+    /**
+     * Every stored preference keyed by name (values keep their DataStore type), except secrets and
+     * transient queues (the ListenBrainz token never leaves the device).
+     */
     suspend fun exportRawPreferences(): Map<String, Any> =
         context.radioDriveDataStore.data.first().asMap().mapKeys { it.key.name }
             .filterKeys { it !in BACKUP_EXCLUDED_KEYS }

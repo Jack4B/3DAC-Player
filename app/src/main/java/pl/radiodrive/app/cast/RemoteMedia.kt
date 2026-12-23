@@ -1,5 +1,6 @@
 package pl.radiodrive.app.cast
 
+import pl.radiodrive.app.audio.RadioSong
 import pl.radiodrive.app.audio.ServicePlaybackSnapshot
 import pl.radiodrive.app.model.PlaybackSource
 
@@ -23,7 +24,7 @@ data class RemoteMedia(
                 RemoteMedia(
                     uri = st.streamUrl,
                     title = st.name,
-                    subtitle = s.liveTitle.ifBlank { st.subtitle },
+                    subtitle = RadioSong.playing(st, s.liveTitle, s.liveSubtitle, s.adGuard.isSkippingAd) ?: st.subtitle,
                     mimeType = mimeFor(st.streamUrl, live = true),
                     isLive = true,
                     artworkUrl = st.faviconUrl.takeIf { it.startsWith("http") }.orEmpty()
