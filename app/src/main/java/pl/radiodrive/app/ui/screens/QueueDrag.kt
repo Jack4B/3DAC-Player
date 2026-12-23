@@ -1,7 +1,8 @@
 package pl.radiodrive.app.ui.screens
 
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -16,7 +17,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.dp
 
 /**
  * Moving the episodes of "Do posłuchania" with a finger, inside the one list of the Podcasts tab.
@@ -124,29 +131,57 @@ internal fun rememberQueueDrag(list: LazyListState): QueueDrag {
     return drag
 }
 
-/** Drags the row of [url]: from its handle at once, from the rest of the row after a long press. */
+/**
+ * Drags the row of [url] after it has been held still: briefly on the handle at its end, longer anywhere else.
+ * A finger that moves before that scrolls the list, also when it goes over the handle.
+ */
 internal fun Modifier.queueDrag(
     drag: QueueDrag,
     url: String,
     saved: List<String>,
-    afterLongPress: Boolean,
     haptics: HapticFeedback,
     onPlace: (String, String?) -> Unit
 ): Modifier = pointerInput(drag, url, saved) {
-    val start = {
+    awaitEachGesture {
+        // a touch that stops a moving list is taken already, and so is one on the row's own button
+        val down = awaitFirstDown()
+        val onHandle = down.position.x > size.width - HANDLE_WIDTH.toPx()
+        if (!staysHeld(down, if (onHandle) HANDLE_HOLD_MS else maxOf(ROW_HOLD_MS, viewConfiguration.longPressTimeoutMillis))) return@awaitEachGesture
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         drag.start(url, saved)
-    }
-    val end = { drag.drop()?.let { (moved, before) -> onPlace(moved, before) } ?: Unit }
-    if (afterLongPress) {
-        detectDragGesturesAfterLongPress(onDragStart = { start() }, onDragEnd = end, onDragCancel = drag::cancel) { change, by ->
-            change.consume()
-            drag.dragBy(by.y)
+        val lifted = drag(down.id) {
+            drag.dragBy(it.positionChange().y)
+            it.consume()
         }
-    } else {
-        detectDragGestures(onDragStart = { start() }, onDragEnd = end, onDragCancel = drag::cancel) { change, by ->
-            change.consume()
-            drag.dragBy(by.y)
+        if (lifted) {
+            // letting go is not a click on the row
+            currentEvent.changes.forEach { if (it.changedToUp()) it.consume() }
+            drag.drop()?.let { (moved, before) -> onPlace(moved, before) }
+        } else {
+            drag.cancel()
         }
     }
 }
+
+/** The one finger that went [down] is still there after [holdMs], has not moved and scrolls nothing. */
+private suspend fun AwaitPointerEventScope.staysHeld(down: PointerInputChange, holdMs: Long): Boolean {
+    val stillPx = STILL.toPx()
+    return withTimeoutOrNull(holdMs) {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            val finger = event.changes.singleOrNull() ?: break
+            // the touch itself is taken by the row, which can be clicked; a move is taken by the list
+            val scrolls = finger.isConsumed && finger.previousPressed
+            if (finger.id != down.id || !finger.pressed || scrolls || (finger.position - down.position).getDistance() > stillPx) break
+        }
+    } == null
+}
+
+/** The arrows at the end of a row. */
+internal val HANDLE_WIDTH = 44.dp
+/** A held finger trembles less than this; one that creeps further is about to scroll. */
+private val STILL = 4.dp
+/** Longer than a finger rests before it starts to scroll. */
+private const val HANDLE_HOLD_MS = 300L
+/** Anywhere else on the row: clearly on purpose. */
+private const val ROW_HOLD_MS = 500L

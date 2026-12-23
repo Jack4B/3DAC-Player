@@ -98,6 +98,7 @@ class Release3814Test {
         showQueue()
         compose.onAllNodesWithTag("queue_handle", useUnmergedTree = true).onFirst().performTouchInput {
             down(center)
+            advanceEventTime(350L)
             repeat(12) { moveBy(Offset(0f, height / 4f)) }
             up()
         }

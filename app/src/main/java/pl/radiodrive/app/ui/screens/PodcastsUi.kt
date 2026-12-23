@@ -819,7 +819,7 @@ internal fun QueueRow(
         Row(
             // inside the clickable card: a long press that drags is not a click
             modifier = Modifier
-                .queueDrag(drag, url, saved, afterLongPress = true, haptics, onPlace)
+                .queueDrag(drag, url, saved, haptics, onPlace)
                 .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -856,7 +856,7 @@ internal fun QueueRow(
             if (!first || !last) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(width = 40.dp, height = 60.dp).testTag("queue_handle").queueDrag(drag, url, saved, afterLongPress = false, haptics, onPlace)
+                    modifier = Modifier.size(width = HANDLE_WIDTH - 2.dp, height = 60.dp).testTag("queue_handle")
                 ) {
                     Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
