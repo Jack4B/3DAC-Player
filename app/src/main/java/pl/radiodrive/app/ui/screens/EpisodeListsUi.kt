@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -55,10 +58,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import pl.radiodrive.app.data.AutoLists
 import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.EpisodeLists
+import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.PodcastCodec
+import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.coverFor
@@ -82,15 +88,38 @@ class EpisodeListActions(
     val remove: (Long, String) -> Unit = { _, _ -> },
     val dropFinished: (Long) -> Unit = {},
     val queueAll: (Long) -> Unit = {},
-    val showOnStart: (Long, Boolean) -> Unit = { _, _ -> }
+    val showOnStart: (Long, Boolean) -> Unit = { _, _ -> },
+    /** A new list (null), or the rule of one that fills itself. */
+    val edit: (Long?) -> Unit = {},
+    /** Takes an episode off a list that fills itself. */
+    val hide: (Long, String) -> Unit = { _, _ -> }
 )
 
-private fun episodesLabel(n: Int) = plural(n, "odcinek", "odcinki", "odcinków")
+/** A list that fills itself looks a little different. */
+private fun listIcon(list: EpisodeList) = if (list.rule == null) Icons.AutoMirrored.Rounded.QueueMusic else Icons.Rounded.AutoAwesome
+
+internal fun episodesLabel(n: Int) = plural(n, "odcinek", "odcinki", "odcinków")
 
 /** "Twoje listy" in the Podcasts tab: one tile for each. */
 internal fun LazyListScope.episodeListsRow(model: PodcastTabModel) {
-    val lists = model.extras.podcastLists
-    item(key = "pod_lists_h") { SectionHeader("Twoje listy (${lists.size})") }
+    val lists = model.lists
+    item(key = "pod_lists_h") {
+        SectionHeader(
+            if (lists.isEmpty()) "Twoje listy" else "Twoje listy (${lists.size})",
+            actionLabel = "Nowa", onAction = { model.actions.lists.edit(null) }, actionIcon = Icons.Rounded.Add
+        )
+    }
+    if (lists.isEmpty()) {
+        item(key = "pod_lists_none") {
+            Text(
+                "Na przykład „Na podróż”. Odcinki dodajesz po kolei albo lista układa się sama.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+        return
+    }
     item(key = "pod_lists_row") {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 2.dp)) {
             items(lists.size, key = { "pl_" + lists[it].id }) { i ->
@@ -103,7 +132,7 @@ internal fun LazyListScope.episodeListsRow(model: PodcastTabModel) {
                     CoverArtworkBox(
                         artworkPathOrUrl = next?.let { it.episode.coverFor(it.subscription) }.orEmpty(),
                         fallbackLabel = list.name,
-                        fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        fallbackIcon = listIcon(list),
                         cornerRadius = Corners.medium,
                         modifier = Modifier.size(108.dp)
                     )
@@ -122,7 +151,8 @@ internal fun LazyListScope.episodeListItems(model: PodcastTabModel, list: Episod
     if (list.episodes.isEmpty()) {
         item(key = "list_empty") {
             Text(
-                "Lista jest pusta. Odcinek dodasz z menu ⋮ obok niego: „Dodaj do listy…”.",
+                if (list.rule == null) "Lista jest pusta. Odcinek dodasz z menu ⋮ obok niego: „Dodaj do listy…”."
+                else "Teraz nic tu nie pasuje. Nowe odcinki pojawią się same, a zasady zmienisz w menu ⋮ u góry.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 16.dp, horizontal = 4.dp)
@@ -135,6 +165,19 @@ internal fun LazyListScope.episodeListItems(model: PodcastTabModel, list: Episod
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("Graj", modifier = Modifier.padding(start = 6.dp))
         }
+    }
+    if (list.rule != null) {
+        // in the order of the rule: nothing to drag here
+        items(list.episodes.size, key = { "auto_" + list.episodes[it].audioUrl }) { i ->
+            val q = list.episodes[i]
+            NewEpisodeRow(
+                FeedEpisode(PodcastFeed(q.subscription, listOf(q.episode)), 0), model,
+                modifier = Modifier.animateItem(),
+                onPlay = { actions.lists.play(list.id, q.audioUrl) },
+                canDismiss = false
+            ) { close -> MenuLine("Ukryj na tej liście", Icons.Rounded.VisibilityOff, removes = true) { close(); actions.lists.hide(list.id, q.audioUrl) } }
+        }
+        return
     }
     val saved = list.episodes.map { it.audioUrl }
     val order = drag.shown(saved)
@@ -173,13 +216,17 @@ private fun EpisodeListHeader(model: PodcastTabModel, list: EpisodeList) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            list.rule?.let {
+                Text(AutoLists.describe(it, model.subscriptions), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje listy") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (left.isNotEmpty()) MenuLine("Dodaj wszystkie do „Do posłuchania”", Icons.AutoMirrored.Rounded.PlaylistAdd) { menu = false; actions.queueAll(list.id) }
                 MenuLine(if (list.onStart) "Nie pokazuj na Starcie" else "Pokaż na Starcie", Icons.Rounded.Home) { menu = false; actions.showOnStart(list.id, !list.onStart) }
-                MenuLine("Zmień nazwę", Icons.Rounded.Edit) { menu = false; actions.rename(list.id) }
+                if (list.rule != null) MenuLine("Zmień nazwę i zasady", Icons.Rounded.Tune) { menu = false; actions.edit(list.id) }
+                else MenuLine("Zmień nazwę", Icons.Rounded.Edit) { menu = false; actions.rename(list.id) }
                 val finished = list.episodes.size - left.size
                 if (finished > 0) MenuLine("Usuń wysłuchane ($finished)", Icons.Rounded.CheckCircle, removes = true) { menu = false; actions.dropFinished(list.id) }
                 MenuLine("Usuń listę", Icons.Rounded.DeleteOutline, removes = true) { menu = false; actions.delete(list.id) }
@@ -273,7 +320,7 @@ private fun PickerLine(name: String, count: Int, on: Boolean, onToggle: () -> Un
 
 /** The lists chosen for the Start screen: a tap opens one, the button plays it. */
 internal fun LazyListScope.startListItems(podcasts: PodcastTabModel, onOpenTab: () -> Unit) {
-    podcasts.extras.podcastLists.filter { it.onStart && it.episodes.isNotEmpty() }.forEach { list ->
+    podcasts.lists.filter { it.onStart && it.episodes.isNotEmpty() }.forEach { list ->
         item(key = "home_list_${list.id}") {
             StartListCard(
                 list, podcasts.progress,
@@ -294,7 +341,7 @@ internal fun StartListCard(list: EpisodeList, progress: Map<String, Long>, onOpe
             CoverArtworkBox(
                 artworkPathOrUrl = first.episode.coverFor(first.subscription),
                 fallbackLabel = list.name,
-                fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                fallbackIcon = listIcon(list),
                 cornerRadius = Corners.small,
                 modifier = Modifier.size(56.dp)
             )

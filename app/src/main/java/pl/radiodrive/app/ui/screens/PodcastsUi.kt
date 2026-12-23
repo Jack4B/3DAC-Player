@@ -67,6 +67,7 @@ import androidx.compose.ui.zIndex
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.radiodrive.app.data.AutoLists
 import pl.radiodrive.app.data.EpisodeFound
 import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.ExtrasSettings
@@ -271,8 +272,10 @@ class PodcastTabModel(
     /** "Słuchaj dalej": unfinished, favourites' new, "Do posłuchania", other new ones. */
     val listenNext: List<QueuedEpisode> by lazy { ListenNext.build(subscriptions, library.feeds, extras, progress, recentPlays, nowMs) }
     fun newCountOf(feedUrl: String): Int = inbox.count { it.subscription.feedUrl == feedUrl }
+    /** The user's own lists; those with a rule hold what fits it now. */
+    val lists: List<EpisodeList> by lazy { AutoLists.fill(extras.podcastLists, subscriptions, library.feeds, extras, progress, nowMs) }
     /** The user's own list whose page is open, as long as it exists. */
-    val openList: EpisodeList? get() = extras.podcastLists.firstOrNull { it.id == browse.listOpen }
+    val openList: EpisodeList? get() = lists.firstOrNull { it.id == browse.listOpen }
     /** The tab shows a sub-page (podcast, directory, a list) that system Back should close. */
     val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || openList != null
 }
@@ -462,7 +465,16 @@ internal fun episodeDate(ep: PodcastEpisode, format: SimpleDateFormat): String =
     if (ep.pubDateMs <= 0L || ep.isUpcoming(System.currentTimeMillis())) "" else format.format(Date(ep.pubDateMs))
 
 @Composable
-internal fun NewEpisodeRow(item: FeedEpisode, model: PodcastTabModel) {
+internal fun NewEpisodeRow(
+    item: FeedEpisode,
+    model: PodcastTabModel,
+    modifier: Modifier = Modifier,
+    onPlay: () -> Unit = { model.actions.play(item.feed, item.index) },
+    /** It is among the new ones and can leave them. */
+    canDismiss: Boolean = true,
+    /** The last line of its menu. */
+    lastLine: @Composable (close: () -> Unit) -> Unit = {}
+) {
     val ep = item.episode
     val actions = model.actions
     val stored = model.progress[ep.audioUrl]
@@ -473,7 +485,7 @@ internal fun NewEpisodeRow(item: FeedEpisode, model: PodcastTabModel) {
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    EpisodeCard(model, item.subscription, ep, onPlay = { actions.play(item.feed, item.index) }) {
+    EpisodeCard(model, item.subscription, ep, onPlay = onPlay, modifier = modifier) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = ep.coverFor(item.subscription),
@@ -500,7 +512,10 @@ internal fun NewEpisodeRow(item: FeedEpisode, model: PodcastTabModel) {
             }
             if (canRemind(ep)) PremiereBell(Premieres.contains(model.extras.premieres, ep.audioUrl)) { actions.toggleReminder(item.subscription, ep) }
             else QueueToggle(PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)) { actions.toggleQueue(item.subscription, ep) }
-            EpisodeMenuButton(item.subscription, ep, stored, actions, canDismiss = !ep.isUpcoming(System.currentTimeMillis()))
+            EpisodeMenuButton(
+                item.subscription, ep, stored, actions,
+                canDismiss = canDismiss && !ep.isUpcoming(System.currentTimeMillis()), lastLine = lastLine
+            )
         }
     }
 }

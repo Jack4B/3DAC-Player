@@ -12,7 +12,9 @@ data class EpisodeList(
     /** For the sync: the later version of a list wins. */
     val changedAtMs: Long = 0L,
     /** Shown on the Start screen, ready to play. */
-    val onStart: Boolean = false
+    val onStart: Boolean = false,
+    /** A list that fills itself: its [episodes] come from [AutoLists.fill] and are not saved. */
+    val rule: EpisodeRule? = null
 ) {
     /** What the player calls the queue made from it. */
     val queueTitle: String get() = "$TITLE_START$name”"
@@ -39,13 +41,30 @@ object EpisodeLists {
     fun create(lists: List<EpisodeList>, name: String, first: List<QueuedEpisode>, nowMs: Long): List<EpisodeList> {
         val wanted = clean(name)
         if (wanted.isEmpty()) return lists
-        val same = lists.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
+        val same = lists.firstOrNull { it.rule == null && it.name.equals(wanted, ignoreCase = true) }
         return when {
             same != null -> change(lists, same.id) { it.copy(episodes = first.fold(it.episodes, PodcastQueue::add)) }
             lists.size >= MAX_LISTS -> lists
-            else -> lists + EpisodeList(maxOf(nowMs, (lists.maxOfOrNull { it.id } ?: 0L) + 1), wanted, first)
+            else -> lists + EpisodeList(newId(lists, nowMs), wanted, first)
         }
     }
+
+    private fun newId(lists: List<EpisodeList>, nowMs: Long) = maxOf(nowMs, (lists.maxOfOrNull { it.id } ?: 0L) + 1)
+
+    /** A list that fills itself: a new one when there is no [id], else its new name and rule. */
+    fun setRule(lists: List<EpisodeList>, id: Long?, name: String, rule: EpisodeRule, nowMs: Long): List<EpisodeList> {
+        val wanted = clean(name)
+        return when {
+            wanted.isEmpty() -> lists
+            id != null -> change(lists, id) { it.copy(name = wanted, rule = rule) }
+            lists.size >= MAX_LISTS -> lists
+            else -> lists + EpisodeList(newId(lists, nowMs), wanted, rule = rule)
+        }
+    }
+
+    /** Takes an episode off a list that fills itself, for good. */
+    fun hide(lists: List<EpisodeList>, id: Long, audioUrl: String): List<EpisodeList> =
+        change(lists, id) { list -> list.copy(rule = list.rule?.let { AutoLists.hide(it, audioUrl) }) }
 
     fun rename(lists: List<EpisodeList>, id: Long, name: String): List<EpisodeList> =
         if (clean(name).isEmpty()) lists else change(lists, id) { it.copy(name = clean(name)) }
@@ -110,14 +129,16 @@ object EpisodeLists {
     // ---------- storage ----------
 
     fun encode(lists: List<EpisodeList>): JSONArray = JSONArray().apply {
-        lists.forEach { put(JSONObject().put("id", it.id).put("n", it.name).put("at", it.changedAtMs).put("st", it.onStart).put("e", PodcastQueue.encode(it.episodes))) }
+        lists.forEach { put(JSONObject().put("id", it.id).put("n", it.name).put("at", it.changedAtMs).put("st", it.onStart).put("r", it.rule?.let(AutoLists::encode))
+            .put("e", PodcastQueue.encode(if (it.rule == null) it.episodes else emptyList()))) }
     }
 
     fun decode(arr: JSONArray?): List<EpisodeList> = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
         val o = arr?.optJSONObject(i) ?: return@mapNotNull null
         val name = clean(o.optString("n"))
         val id = o.optLong("id")
-        if (id <= 0L || name.isEmpty()) null else EpisodeList(id, name, PodcastQueue.decode(o.optJSONArray("e")), o.optLong("at"), o.optBoolean("st"))
+        if (id <= 0L || name.isEmpty()) null
+        else EpisodeList(id, name, PodcastQueue.decode(o.optJSONArray("e")), o.optLong("at"), o.optBoolean("st"), AutoLists.decode(o.optJSONObject("r")))
     }.distinctBy { it.id }.take(MAX_LISTS)
 
     fun encodeRemoved(m: Map<Long, Long>): JSONObject = PodcastSync.encodeTimes(m.entries.associate { it.key.toString() to it.value })

@@ -52,7 +52,7 @@ internal fun LazyListScope.pageItems(model: PodcastTabModel, columns: Int, whole
         item(key = "pod_search") { SearchCard(model) }
         searchResultItems(model)
         queueItems(model, wholeQueueState, queueDrag)
-        if (model.extras.podcastLists.isNotEmpty()) episodeListsRow(model)
+        if (model.lists.isNotEmpty()) episodeListsRow(model)
         item(key = "pod_empty") { EmptyPodcastsCard(onBrowse = { actions.browseCategory(0) }, onImport = actions.openManage) }
         catalogItems(model)
         return
@@ -170,7 +170,7 @@ private fun LazyListScope.listenItems(model: PodcastTabModel, wholeQueueState: M
         item(key = "pod_queue_empty") { NothingChosen(model.newTotal, onNew = { actions.openPage(PodcastPage.NEW) }) }
     }
     queueItems(model, wholeQueueState, queueDrag)
-    if (model.extras.podcastLists.isNotEmpty()) episodeListsRow(model)
+    episodeListsRow(model)
     if (started.isNotEmpty()) {
         item(key = "pod_started_h") {
             SectionHeader(

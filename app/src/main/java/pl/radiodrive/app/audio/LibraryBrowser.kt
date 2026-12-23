@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import pl.radiodrive.app.data.AudiobookSeries
+import pl.radiodrive.app.data.AutoLists
 import pl.radiodrive.app.data.BookmarkExport
 import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.EpisodeList
@@ -73,10 +74,18 @@ internal class LibraryBrowser(
     fun listenQueue(): List<QueuedEpisode> =
         PodcastQueue.playable(host.extras.podcastQueue, host.progress, System.currentTimeMillis())
 
+    /** One of the user's own lists; a list that fills itself with what fits its rule now. */
+    private fun episodeList(id: String): EpisodeList? {
+        val list = host.extras.podcastLists.firstOrNull { it.id == id.toLongOrNull() } ?: return null
+        val rule = list.rule ?: return list
+        val feeds = AutoLists.sources(rule, host.podcasts, host.extras).mapNotNull { sub -> podcastFeedFor(sub.feedUrl)?.let { sub.feedUrl to it } }.toMap()
+        return AutoLists.fill(listOf(list), host.podcasts, feeds, host.extras, host.progress, System.currentTimeMillis()).single()
+    }
+
     /** "podlistplay:<id>:<episode>" -> (list, what plays, index); without an episode the whole list. */
     fun resolveEpisodeListMediaId(mediaId: String): Triple<EpisodeList, List<QueuedEpisode>, Int>? {
         val body = mediaId.removePrefix("podlistplay:")
-        val list = host.extras.podcastLists.firstOrNull { it.id == body.substringBefore(':').toLongOrNull() } ?: return null
+        val list = episodeList(body.substringBefore(':')) ?: return null
         val (items, start) = EpisodeLists.toPlay(list, host.progress, body.substringAfter(':'), System.currentTimeMillis())
         return Triple(list, items, start)
     }
@@ -203,8 +212,13 @@ internal class LibraryBrowser(
             }
             // The user's own lists of episodes first, then groups, each a folder with its new episodes and podcasts.
             parentId == NODE_PODCASTS -> host.extras.podcastLists.map { list ->
-                val cover = list.episodes.firstOrNull()?.let { it.episode.coverFor(it.subscription) }.orEmpty()
-                mediaItems.node("podlist:${list.id}", "${list.queueTitle} (${list.episodes.size})", artwork = cover)
+                val rule = list.rule
+                // counting what fits a rule would read every feed; that is done when the list is opened
+                if (rule != null) mediaItems.node("podlist:${list.id}", list.queueTitle, artwork = AutoLists.sources(rule, host.podcasts, host.extras).firstOrNull()?.imageUrl.orEmpty())
+                else {
+                    val cover = list.episodes.firstOrNull()?.let { it.episode.coverFor(it.subscription) }.orEmpty()
+                    mediaItems.node("podlist:${list.id}", "${list.queueTitle} (${list.episodes.size})", artwork = cover)
+                }
             } + PodcastGroups.names(host.podcasts, host.extras).map { g ->
                 val inGroup = PodcastGroups.inGroup(host.podcasts, g, host.extras)
                 mediaItems.node("podgroup:$g", "$g (${inGroup.size})", artwork = inGroup.firstOrNull()?.imageUrl.orEmpty())
@@ -212,7 +226,7 @@ internal class LibraryBrowser(
                 mediaItems.node("podcast:${sub.feedUrl}", sub.title, artwork = sub.imageUrl)
             }
             parentId.startsWith("podlist:") -> {
-                val list = host.extras.podcastLists.firstOrNull { it.id == parentId.removePrefix("podlist:").toLongOrNull() }
+                val list = episodeList(parentId.removePrefix("podlist:"))
                 list?.episodes.orEmpty().filterNot { it.episode.isUpcoming(System.currentTimeMillis()) }.map { q ->
                     mediaItems.podcastEpisode(PodcastFeed(q.subscription, listOf(q.episode)), 0, q.episode, host.progress[q.audioUrl])
                         .buildUpon().setMediaId("podlistplay:${list?.id}:${q.audioUrl}").build()

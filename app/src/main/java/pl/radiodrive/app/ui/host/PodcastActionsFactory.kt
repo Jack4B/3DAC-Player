@@ -72,7 +72,9 @@ internal fun podcastActions(center: PodcastController, windows: PodcastWindowsSt
             remove = center.lists::removeFromEpisodeList,
             dropFinished = center.lists::dropFinishedFromEpisodeList,
             queueAll = center.lists::queueEpisodeList,
-            showOnStart = center.lists::showListOnStart
+            showOnStart = center.lists::showListOnStart,
+            edit = center.lists::editEpisodeList,
+            hide = center.lists::hideOnEpisodeList
         ),
         select = center::select,
         selection = EpisodeSelectionActions(

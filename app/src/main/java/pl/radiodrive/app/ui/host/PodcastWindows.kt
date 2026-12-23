@@ -20,6 +20,7 @@ import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.ui.podcast.PodcastController
 import pl.radiodrive.app.ui.screens.EpisodeAboutSheet
 import pl.radiodrive.app.ui.screens.EpisodeBookmarksSheet
+import pl.radiodrive.app.ui.screens.EpisodeListEditor
 import pl.radiodrive.app.ui.screens.EpisodeListPicker
 import pl.radiodrive.app.ui.screens.PlaylistNameDialog
 import pl.radiodrive.app.ui.screens.PodcastActions
@@ -137,7 +138,8 @@ internal fun PodcastWindows(center: PodcastController, windows: PodcastWindowsSt
         EpisodeListPicker(
             items = listPick,
             queue = extras.podcastQueue,
-            lists = extras.podcastLists,
+            // the others choose their episodes themselves
+            lists = extras.podcastLists.filter { it.rule == null },
             onToggleQueue = { center.episodes.toggleQueue(listPick) },
             onToggle = { id -> center.lists.toggleOnEpisodeList(id, listPick) },
             onCreate = { name -> center.lists.createEpisodeList(name, listPick) },
@@ -156,6 +158,19 @@ internal fun PodcastWindows(center: PodcastController, windows: PodcastWindowsSt
             },
             onDismiss = { center.lists.askEpisodeListName(null) },
             label = "Nazwa listy"
+        )
+    }
+    val listEdited by center.lists.listEdited.collectAsStateWithLifecycle()
+    listEdited?.let { edit ->
+        val library by center.podcastLibrary.collectAsStateWithLifecycle()
+        EpisodeListEditor(
+            list = edit.list,
+            subscriptions = subscriptions,
+            feeds = library.feeds,
+            extras = extras,
+            progress = progress,
+            onSave = center.lists::saveEpisodeList,
+            onDismiss = center.lists::closeListEdit
         )
     }
     if (windows.manage) ManageWindow(center, windows, subscriptions, progress, extras, onShowTab)

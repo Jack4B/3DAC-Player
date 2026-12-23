@@ -41,14 +41,15 @@ internal fun EpisodeMenuButton(
     canOpen: Boolean = true,
     /** For a row without its own button for "Do posłuchania". */
     onQueue: (() -> Unit)? = null,
-    extra: @Composable (close: () -> Unit) -> Unit = {}
+    extra: @Composable (close: () -> Unit) -> Unit = {},
+    lastLine: @Composable (close: () -> Unit) -> Unit = {}
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(ROW_BUTTON)) {
             Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${ep.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        EpisodeMenu(open, { open = false }, sub, ep, stored, actions, canDismiss, canOpen, onQueue, extra)
+        EpisodeMenu(open, { open = false }, sub, ep, stored, actions, canDismiss, canOpen, onQueue, extra, lastLine)
     }
 }
 
@@ -65,7 +66,9 @@ internal fun EpisodeMenu(
     canOpen: Boolean = true,
     /** For a row without its own button for "Do posłuchania". */
     onQueue: (() -> Unit)? = null,
-    extra: @Composable (close: () -> Unit) -> Unit = {}
+    extra: @Composable (close: () -> Unit) -> Unit = {},
+    /** What takes it off the list it is on. */
+    lastLine: @Composable (close: () -> Unit) -> Unit = {}
 ) {
     val url = ep.audioUrl
     val finished = stored == PodcastCodec.FINISHED
@@ -82,6 +85,7 @@ internal fun EpisodeMenu(
         MenuLine("Zaznacz kilka odcinków", Icons.Rounded.Checklist) { onDismiss(); actions.select(sub, ep) }
         if (canOpen) MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { onDismiss(); actions.open(sub) }
         if (canDismiss) MenuLine("Pomiń", Icons.Rounded.VisibilityOff) { onDismiss(); actions.dismissMany(listOf(url)) }
+        lastLine(onDismiss)
     }
 }
 

@@ -26,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import pl.radiodrive.app.data.DefaultStations
 import pl.radiodrive.app.data.EpisodeList
+import pl.radiodrive.app.data.EpisodeRule
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
@@ -39,6 +40,7 @@ import pl.radiodrive.app.model.AppThemeMode
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.model.StartupTabChoice
 import pl.radiodrive.app.ui.RemoteSearchUiState
+import pl.radiodrive.app.ui.screens.EpisodeListEditorContent
 import pl.radiodrive.app.ui.screens.EpisodeSelectionActions
 import pl.radiodrive.app.ui.screens.EpisodeSelectionBar
 import pl.radiodrive.app.ui.screens.MainScreen
@@ -63,7 +65,7 @@ class TextFitTest {
         PodcastFeed(s, (1..4).map { PodcastEpisode("${s.feedUrl}$it", "Odcinek o sztucznej inteligencji $it", "${s.feedUrl}/$it.mp3", pubDateMs = System.currentTimeMillis() - it * 3_600_000L, durationMs = 5_000_000L) })
     }
     private fun q(i: Int, e: Int) = QueuedEpisode(subs[i], feeds[i].episodes[e])
-    private val lists = listOf(EpisodeList(1L, "Na podróż", listOf(q(0, 0), q(1, 0)), onStart = true))
+    private val lists = listOf(EpisodeList(1L, "Na podróż", listOf(q(0, 0), q(1, 0)), onStart = true), EpisodeList(2L, "Najkrótsze z całego tygodnia", rule = EpisodeRule("Publicystyka", days = 7)))
 
     private fun podcasts(browse: PodcastBrowseState) = PodcastTabModel(
         subscriptions = subs,
@@ -127,9 +129,15 @@ class TextFitTest {
             "Podcasty" to PodcastBrowseState(page = PodcastPage.SHOWS),
             "podcast" to PodcastBrowseState(feed = feeds[2]),
             "lista" to PodcastBrowseState(listOpen = 1L),
+            "lista, która układa się sama" to PodcastBrowseState(listOpen = 2L),
             "zaznaczanie" to PodcastBrowseState(page = PodcastPage.NEW, selected = listOf(q(0, 0)))
         ).map { (name, browse) -> name to @Composable { Main(state(StartupTabChoice.PODCASTS), podcasts(browse)) } } +
-            ("pasek" to @Composable { EpisodeSelectionBar(12, EpisodeSelectionActions()) })
+            ("pasek" to @Composable { EpisodeSelectionBar(12, EpisodeSelectionActions()) }) +
+            ("zasady listy" to @Composable {
+                val m = podcasts(PodcastBrowseState())
+                val rule = EpisodeRule(feeds = listOf(subs[0].feedUrl), maxMinutes = 40, hidden = listOf("x"))
+                EpisodeListEditorContent(EpisodeList(2L, "Lista", rule = rule), subs, m.library.feeds, m.extras, m.progress) { _, _ -> }
+            })
     )
 
     @Test

@@ -7,13 +7,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import pl.radiodrive.app.data.AutoLists
 import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.EpisodeLists
+import pl.radiodrive.app.data.EpisodeRule
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.QueuedEpisode
+
+/** The list whose rule is being changed, or a new one (null). */
+data class ListEdit(val list: EpisodeList?)
 
 /** The user's own lists of episodes. */
 class EpisodeListsController(center: PodcastController) : PodcastPart(center) {
@@ -39,6 +44,32 @@ class EpisodeListsController(center: PodcastController) : PodcastPart(center) {
 
     fun askEpisodeListName(id: Long?) { _listRenamed.value = id }
 
+    private val _listEdited = MutableStateFlow<ListEdit?>(null)
+
+    /** The window "Nowa lista" or "Zasady listy"; null when it is closed. */
+    val listEdited: StateFlow<ListEdit?> = _listEdited.asStateFlow()
+
+    fun editEpisodeList(id: Long?) { _listEdited.value = ListEdit(id?.let { episodeList(it) ?: return }) }
+
+    fun closeListEdit() { _listEdited.value = null }
+
+    /** Saves what the window holds; without a [rule] it is a list filled by hand. */
+    fun saveEpisodeList(name: String, rule: EpisodeRule?) {
+        val id = _listEdited.value?.list?.id
+        closeListEdit()
+        when {
+            rule == null -> createEpisodeList(name, emptyList())
+            id == null && noRoom() -> Unit
+            else -> editLists { EpisodeLists.setRule(it, id, name, rule, System.currentTimeMillis()) }
+        }
+    }
+
+    private fun noRoom(): Boolean {
+        val full = extras.value.podcastLists.size >= EpisodeLists.MAX_LISTS
+        if (full) showFeedback("Masz już ${EpisodeLists.MAX_LISTS} list – usuń którąś, aby dodać nową.")
+        return full
+    }
+
     fun openEpisodeList(id: Long) = browse.update { it.copy(listOpen = id, selected = emptyList()) }
 
     fun closeEpisodeList() = browse.update { it.copy(listOpen = null) }
@@ -54,16 +85,20 @@ class EpisodeListsController(center: PodcastController) : PodcastPart(center) {
         center.offerPodcastUndo(label(before)) { prefs.updateExtras { it.copy(podcastLists = EpisodeLists.restore(it.podcastLists, before)) } }
     }
 
+    /** As saved: a list that fills itself is empty here, see [filled]. */
     private fun episodeList(id: Long): EpisodeList? = extras.value.podcastLists.firstOrNull { it.id == id }
+
+    /** With the episodes that fit its rule now. */
+    private fun filled(id: Long): EpisodeList? = episodeList(id)?.let { list ->
+        AutoLists.fill(listOf(list), center.podcasts.value, center.library.value.feeds, extras.value, podcastProgress.value, System.currentTimeMillis()).single()
+    }
 
     fun toggleOnEpisodeList(id: Long, items: List<QueuedEpisode>) = editLists { EpisodeLists.toggle(it, id, items) }
 
     fun showListOnStart(id: Long, on: Boolean) = editLists { EpisodeLists.setOnStart(it, id, on) }
 
     fun createEpisodeList(name: String, first: List<QueuedEpisode>) {
-        val full = extras.value.podcastLists.size >= EpisodeLists.MAX_LISTS
-        if (full) showFeedback("Masz już ${EpisodeLists.MAX_LISTS} list – usuń którąś, aby dodać nową.")
-        else editLists { EpisodeLists.create(it, name, first, System.currentTimeMillis()) }
+        if (!noRoom()) editLists { EpisodeLists.create(it, name, first, System.currentTimeMillis()) }
     }
 
     fun renameEpisodeList(id: Long, name: String) = editLists { EpisodeLists.rename(it, id, name) }
@@ -72,6 +107,9 @@ class EpisodeListsController(center: PodcastController) : PodcastPart(center) {
 
     fun removeFromEpisodeList(id: Long, audioUrl: String) =
         editListWithUndo(id, { "Usunięto z listy „${it.name}”" }) { EpisodeLists.remove(it, id, audioUrl) }
+
+    fun hideOnEpisodeList(id: Long, audioUrl: String) =
+        editListWithUndo(id, { "Ukryto na liście „${it.name}”" }) { EpisodeLists.hide(it, id, audioUrl) }
 
     fun dropFinishedFromEpisodeList(id: Long) =
         editListWithUndo(id, { "Usunięto wysłuchane z listy „${it.name}”" }) { EpisodeLists.dropFinished(it, id, podcastProgress.value) }
@@ -83,13 +121,13 @@ class EpisodeListsController(center: PodcastController) : PodcastPart(center) {
 
     /** The whole list to "Do posłuchania". */
     fun queueEpisodeList(id: Long) {
-        val left = episodeList(id)?.let { PodcastQueue.withoutFinished(it.episodes, podcastProgress.value) }.orEmpty()
+        val left = filled(id)?.let { PodcastQueue.withoutFinished(it.episodes, podcastProgress.value) }.orEmpty()
         center.episodes.queueEpisodes(left)
     }
 
     /** Plays the list, or from one of its episodes on. */
     fun playEpisodeList(id: Long, fromUrl: String?) {
-        val list = episodeList(id) ?: return
+        val list = filled(id) ?: return
         list.episodes.firstOrNull { it.audioUrl == fromUrl }?.let { if (center.play.refuseUpcoming(it.episode)) return }
         val (items, start) = EpisodeLists.toPlay(list, podcastProgress.value, fromUrl, System.currentTimeMillis())
         val first = items.getOrNull(start) ?: return
