@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.audio.youtube.YouTubeAudioDataSource
 import pl.radiodrive.app.audio.youtube.YouTubeAudioEngine
+import pl.radiodrive.app.data.EpisodeBookmark
+import pl.radiodrive.app.data.EpisodeBookmarks
 import pl.radiodrive.app.data.EpisodeTrouble
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.PodcastAutomation
@@ -542,5 +544,25 @@ internal class EpisodePlayback(private val host: Host) {
     private companion object {
         const val SOFT_SEEK_STEP_MS = 15L
         const val STREAM_END_MARGIN_MS = 100L
+    }
+
+    /** Marks this moment of the episode. */
+    fun addBookmark(note: String) {
+        val track = host.queue.getOrNull(host.player.currentMediaItemIndex) ?: return
+        val feedUrl = PodcastCodec.feedUrlOf(track) ?: return
+        val bookmark = EpisodeBookmark(
+            audioUrl = track.uriString,
+            feedUrl = feedUrl,
+            podcast = track.artist,
+            title = track.title,
+            image = track.artworkPath,
+            positionMs = currentMediaPositionMs(track),
+            note = note.trim(),
+            createdAtMs = System.currentTimeMillis()
+        )
+        host.app.applicationScope.launch {
+            host.app.preferencesRepository.updateEpisodeBookmarks { EpisodeBookmarks.add(it, bookmark) }
+        }
+        PlaybackEngineBridge.postUserMessage("Zapisano zakładkę: ${TimeFormatters.formatTimestamp(bookmark.positionMs)}")
     }
 }

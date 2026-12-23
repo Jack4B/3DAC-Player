@@ -9,7 +9,9 @@ import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import java.util.Locale
 import pl.radiodrive.app.model.AudioFormatBadge
+import pl.radiodrive.app.model.OfflineTrack
 
 /** Reads what the selected audio track is: the format badge and its ReplayGain tags. */
 @OptIn(UnstableApi::class)
@@ -81,5 +83,12 @@ object TrackInspection {
             }
         }
         return ReplayGain.parse(tags)
+    }
+
+    /** By the name of the file, before its codec is known. */
+    fun isLosslessTrackFilename(track: OfflineTrack?): Boolean {
+        val name = (track?.fileName?.ifBlank { track.uriString } ?: "").lowercase(Locale.US)
+        return name.endsWith(".flac") || name.endsWith(".wav") || name.endsWith(".alac") ||
+            name.endsWith(".aiff") || name.endsWith(".aif") || name.endsWith(".wv") || name.endsWith(".ape")
     }
 }
