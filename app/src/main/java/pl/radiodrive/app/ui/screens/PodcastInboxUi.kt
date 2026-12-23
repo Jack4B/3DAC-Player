@@ -18,13 +18,16 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,19 +60,21 @@ import kotlinx.coroutines.launch
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastInbox
+import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.Premieres
 import pl.radiodrive.app.data.coverFor
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.util.stableKeys
 
 /** Episodes shown per podcast in the "Według podcastu" view before "Pokaż wszystkie". */
 private const val PER_PODCAST_IN_GROUPS = 5
 
 /**
- * "Nowe odcinki": the whole inbox (or the episodes in progress), by date or by podcast, with a
+ * "Nowe": the whole inbox (or the episodes in progress), by date or by podcast, with a
  * podcast filter, swipe actions (right: played, left: "Do posłuchania") and actions for all.
  */
 internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
@@ -80,9 +85,6 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     val shown = if (filter == null) source else source.filter { it.subscription.feedUrl == filter }
     val sinceVisit = if (browse.inboxDividerMs > 0) shown.count { it.episode.pubDateMs > browse.inboxDividerMs } else 0
 
-    item(key = "inbox_head") {
-        InboxHeader(model, shown, sinceVisit)
-    }
     item(key = "inbox_modes") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(
@@ -105,6 +107,14 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
         }
     }
     if (model.groups.isNotEmpty()) item(key = "inbox_groups") { GroupChips(model) }
+    model.group?.takeIf { shown.isNotEmpty() && !browse.inboxInProgress }?.let { g ->
+        item(key = "inbox_group_play") {
+            Button(onClick = { actions.playSet(shown, g) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Graj nowe: $g (${shown.size})", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    }
     // Podcasts with something here: tap one to see only its episodes.
     val podcasts = source.groupBy { it.subscription.feedUrl }.entries.sortedByDescending { it.value.size }
     if (podcasts.size > 1) {
@@ -124,6 +134,8 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
         }
     }
 
+    item(key = "inbox_head") { InboxHeader(model, shown, sinceVisit) }
+
     // "Wkrótce": announced premieres and live streams (not new until they start).
     val soon = if (browse.inboxInProgress) emptyList() else model.upcoming.filter { model.inGroup(it.subscription.feedUrl) }.filter { filter == null || it.subscription.feedUrl == filter }
     if (soon.isNotEmpty()) {
@@ -140,7 +152,8 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     if (shown.isEmpty()) {
         item(key = "inbox_empty") {
             Text(
-                if (browse.inboxInProgress) "Nic nie jest w trakcie. Zaczęte odcinki pojawią się tutaj."
+                if (model.library.refreshing) "Sprawdzam nowe odcinki…"
+                else if (browse.inboxInProgress) "Nic nie jest w trakcie. Zaczęte odcinki pojawią się tutaj."
                 else "Wszystko obsłużone – nowe odcinki pojawią się tutaj, gdy wyjdą.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,10 +216,8 @@ private fun LazyListScope.inboxEpisodeItem(model: PodcastTabModel, fe: FeedEpiso
         Box(Modifier.animateItem()) {
         InboxEpisodeRow(
             fe = fe,
-            stored = model.progress[fe.episode.audioUrl],
-            sinceLastVisit = dividerMs > 0 && fe.episode.pubDateMs > dividerMs,
-            reminded = Premieres.contains(model.extras.premieres, fe.episode.audioUrl),
-            actions = model.actions
+            model = model,
+            sinceLastVisit = dividerMs > 0 && fe.episode.pubDateMs > dividerMs
         )
         }
     }
@@ -217,43 +228,29 @@ private fun InboxHeader(model: PodcastTabModel, shown: List<FeedEpisode>, sinceV
     val actions = model.actions
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        IconButton(onClick = actions.closeInbox) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wróć") }
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (model.browse.inboxInProgress) "W trakcie" else "Nowe odcinki",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            val sub = buildList {
-                add("${shown.size} odc.")
+        Text(
+            buildList {
+                add(plural(shown.size, "odcinek", "odcinki", "odcinków"))
                 if (sinceVisit > 0) add("$sinceVisit od Twojej ostatniej wizyty")
-            }.joinToString(" · ")
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+            }.joinToString(" · "),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(start = 4.dp)
+        )
+        if (model.library.refreshing) CircularProgressIndicator(modifier = Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp)
+        else IconButton(onClick = actions.refreshLibrary) { Icon(Icons.Rounded.Refresh, contentDescription = "Odśwież podcasty") }
         if (shown.isNotEmpty()) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Akcje dla wszystkich") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Graj po kolei (${shown.size})") },
-                        onClick = { menu = false; actions.playSet(shown, model.group ?: "Nowe odcinki") }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Wszystkie do „Do posłuchania” (${shown.size})") },
-                        onClick = { menu = false; actions.queueMany(shown) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Oznacz wszystkie jako wysłuchane") },
-                        onClick = { menu = false; actions.markPlayedMany(shown.map { it.episode.audioUrl }) }
-                    )
+                    MenuLine("Graj po kolei (${shown.size})", Icons.Rounded.PlayArrow) { menu = false; actions.playSet(shown, model.group ?: "Nowe odcinki") }
+                    MenuLine("Wszystkie do „Do posłuchania” (${shown.size})", Icons.AutoMirrored.Rounded.PlaylistAdd) { menu = false; actions.queueMany(shown) }
+                    MenuLine("Oznacz wszystkie jako wysłuchane", Icons.Rounded.CheckCircle) { menu = false; actions.markPlayedMany(shown.map { it.episode.audioUrl }) }
                     if (!model.browse.inboxInProgress) {
                         val weekAgo = model.nowMs - 7L * 24 * 60 * 60 * 1000
                         val older = shown.filter { it.episode.pubDateMs < weekAgo }
                         if (older.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Pomiń starsze niż tydzień (${older.size})") },
-                                onClick = { menu = false; actions.dismissMany(older.map { it.episode.audioUrl }) }
-                            )
+                            MenuLine("Pomiń starsze niż tydzień (${older.size})", Icons.Rounded.VisibilityOff) { menu = false; actions.dismissMany(older.map { it.episode.audioUrl }) }
                         }
                     }
                 }
@@ -310,11 +307,12 @@ private fun PodcastFilterAvatar(cover: String, title: String, count: Int, select
 }
 
 @Composable
-private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Boolean, reminded: Boolean, actions: PodcastActions) {
+private fun InboxEpisodeRow(fe: FeedEpisode, model: PodcastTabModel, sinceLastVisit: Boolean) {
     val ep = fe.episode
+    val actions = model.actions
+    val stored = model.progress[ep.audioUrl]
     val url = ep.audioUrl
     val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState()
     val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("pl-PL")) }
     val status = when {
@@ -326,6 +324,8 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
     }
     SwipeToDismissBox(
         state = state,
+        // while ticking, a slip of the finger must not take an episode away
+        gesturesEnabled = model.browse.selected.isEmpty(),
         onDismiss = { value ->
             when (value) {
                 SwipeToDismissBoxValue.StartToEnd -> actions.markPlayedMany(listOf(url))
@@ -351,61 +351,49 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
             }
         }
     ) {
-        Box {
-            Surface(
-                shape = AppShapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(AppShapes.medium)
-                    .combinedClickable(onClick = { actions.play(fe.feed, fe.index) }, onLongClick = { menu = true })
-                    // the same actions without swiping (TalkBack)
-                    .semantics {
-                        customActions = listOf(
-                            CustomAccessibilityAction("Wysłuchany") { actions.markPlayedMany(listOf(url)); true },
-                            CustomAccessibilityAction("Do posłuchania") { actions.queueMany(listOf(fe)); true },
-                            CustomAccessibilityAction("Pomiń") { actions.dismissMany(listOf(url)); true }
-                        )
-                    }
-            ) {
-                Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CoverArtworkBox(
-                        artworkPathOrUrl = ep.coverFor(fe.subscription),
-                        fallbackLabel = fe.subscription.title,
-                        fallbackIcon = Icons.Rounded.Podcasts,
-                        cornerRadius = Corners.small,
-                        modifier = Modifier.size(56.dp)
-                    )
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (sinceLastVisit) {
-                                Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                            }
-                            Text(
-                                fe.subscription.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOf(episodeDate(ep, dateFmt), status).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (canRemind(ep)) PremiereBell(reminded) { actions.toggleReminder(fe.subscription, ep) }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${ep.title}") }
-                }
-            }
-            EpisodeMenu(menu, { menu = false }, fe.subscription, ep, stored, actions, canDismiss = !ep.isUpcoming(System.currentTimeMillis())) { close ->
-                DropdownMenuItem(
-                    text = { Text("Do posłuchania") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                    onClick = { close(); actions.queueMany(listOf(fe)) }
+        EpisodeCard(
+            model, fe.subscription, ep,
+            onPlay = { actions.play(fe.feed, fe.index) },
+            // the same actions without swiping (TalkBack)
+            modifier = Modifier.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Wysłuchany") { actions.markPlayedMany(listOf(url)); true },
+                    CustomAccessibilityAction("Do posłuchania") { actions.queueMany(listOf(fe)); true },
+                    CustomAccessibilityAction("Pomiń") { actions.dismissMany(listOf(url)); true }
                 )
+            }
+        ) {
+            Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CoverArtworkBox(
+                    artworkPathOrUrl = ep.coverFor(fe.subscription),
+                    fallbackLabel = fe.subscription.title,
+                    fallbackIcon = Icons.Rounded.Podcasts,
+                    cornerRadius = Corners.small,
+                    modifier = Modifier.size(56.dp)
+                )
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (sinceLastVisit) {
+                            Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                        }
+                        Text(
+                            fe.subscription.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOf(episodeDate(ep, dateFmt), status).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (canRemind(ep)) PremiereBell(Premieres.contains(model.extras.premieres, url)) { actions.toggleReminder(fe.subscription, ep) }
+                else QueueToggle(PodcastQueue.contains(model.extras.podcastQueue, url)) { actions.toggleQueue(fe.subscription, ep) }
+                EpisodeMenuButton(fe.subscription, ep, stored, actions, canDismiss = !ep.isUpcoming(System.currentTimeMillis()))
             }
         }
     }
@@ -416,7 +404,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
 private fun InboxHint(days: Int, onOpenSettings: () -> Unit) {
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            "Przesuń odcinek w prawo – wysłuchany, w lewo – do „Do posłuchania”. Opis, własne listy i pobieranie są w menu ⋮.",
+            "Przesuń odcinek w prawo – wysłuchany, w lewo – do „Do posłuchania”. Przytrzymaj, aby zaznaczyć kilka naraz.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

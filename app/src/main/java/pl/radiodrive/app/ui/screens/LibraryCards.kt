@@ -213,14 +213,7 @@ internal fun StationRowCard(
                         )
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Usuń stację") },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onDelete()
-                            }
-                        )
+                        MenuLine("Usuń stację", Icons.Rounded.DeleteOutline, removes = true) { showMenu = false; onDelete() }
                     }
                 }
             }

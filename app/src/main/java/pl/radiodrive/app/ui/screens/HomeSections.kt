@@ -109,6 +109,7 @@ internal fun LazyListScope.homeSectionItems(
                 onOpenBook = { id -> state.audiobooks.firstOrNull { it.id == id }?.let(onOpenAudiobookDetail) }
             )
             HomeSection.LISTEN_NEXT -> podcastTab?.let { listenNextItem(it, state) }
+            HomeSection.EPISODE_LISTS -> podcastTab?.let { pt -> startListItems(pt, onOpenTab = { onOpenTab(MainTab.PODCASTS) }) }
             HomeSection.MIX -> if (state.offlineFolders.any { it.tracks.isNotEmpty() }) {
                 item(key = "home_mix") { MixCard(onPlay = onPlayMix) }
             }

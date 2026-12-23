@@ -14,13 +14,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -382,19 +387,12 @@ private fun ManageRow(
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${sub.title}") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Otwórz") }, onClick = { menu = false; actions.open(sub) })
-                        DropdownMenuItem(text = { Text("Grupa…") }, onClick = { menu = false; onGroup() })
-                        DropdownMenuItem(text = { Text("Odśwież") }, onClick = { menu = false; actions.refresh(sub.feedUrl) })
-                        if (feed != null) {
-                            DropdownMenuItem(text = { Text("Oznacz wszystko jako wysłuchane") }, onClick = { menu = false; actions.markAllPlayed(sub.feedUrl) })
-                        }
-                        if (sizeBytes > 0) {
-                            DropdownMenuItem(text = { Text("Usuń pobrane (${formatCacheSize(sizeBytes)})") }, onClick = { menu = false; actions.deleteDownloads(sub.feedUrl) })
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Wypisz się", color = MaterialTheme.colorScheme.error) },
-                            onClick = { menu = false; onUnsubscribe() }
-                        )
+                        MenuLine("Odśwież", Icons.Rounded.Refresh) { menu = false; actions.refresh(sub.feedUrl) }
+                        if (feed != null) MenuLine("Oznacz wszystko jako wysłuchane", Icons.Rounded.CheckCircle) { menu = false; actions.markAllPlayed(sub.feedUrl) }
+                        MenuLine("Grupa…", Icons.Rounded.CreateNewFolder) { menu = false; onGroup() }
+                        MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { menu = false; actions.open(sub) }
+                        if (sizeBytes > 0) MenuLine("Usuń pobrane (${formatCacheSize(sizeBytes)})", Icons.Rounded.DeleteOutline, removes = true) { menu = false; actions.deleteDownloads(sub.feedUrl) }
+                        MenuLine("Wypisz się", Icons.Rounded.Close, removes = true) { menu = false; onUnsubscribe() }
                     }
                 }
             }

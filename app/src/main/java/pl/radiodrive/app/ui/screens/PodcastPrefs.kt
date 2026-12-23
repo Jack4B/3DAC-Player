@@ -33,6 +33,7 @@ import pl.radiodrive.app.data.PodcastAutoQueue
 import pl.radiodrive.app.data.PodcastPrefs
 import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.formatSpeed
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -221,9 +222,3 @@ internal fun youTubeKindsLabel(prefs: PodcastPrefs): String =
         "na żywo".takeIf { prefs.ytLive },
         "Shorts".takeIf { prefs.ytShorts }
     ).joinToString(" + ")
-
-internal fun formatSpeed(speed: Float): String {
-    val tenths = speed * 10f
-    val pattern = if (abs(tenths - round(tenths)) < 0.001f) "%.1f" else "%.2f"
-    return pattern.format(Locale.forLanguageTag("pl-PL"), speed) + "×"
-}

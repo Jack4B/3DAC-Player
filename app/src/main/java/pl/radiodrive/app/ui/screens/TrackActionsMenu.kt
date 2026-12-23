@@ -30,49 +30,17 @@ internal fun TrackActionsMenu(
     val playlistPicker = LocalPlaylistPicker.current
     val tagEditor = LocalTagEditor.current
     val mixFromTrack = LocalMixFromTrack.current
+    val single = tracksForPlaylist.singleOrNull()
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (onPlayNext != null) MenuLine("Zagraj następne", Icons.AutoMirrored.Rounded.PlaylistPlay) { onDismiss(); onPlayNext() }
+        if (onAddToQueue != null) MenuLine("Dodaj do kolejki", Icons.AutoMirrored.Rounded.PlaylistAdd) { onDismiss(); onAddToQueue() }
         if (playlistPicker != null && tracksForPlaylist.isNotEmpty()) {
-            DropdownMenuItem(
-                text = { Text("Dodaj do playlisty…") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                onClick = { onDismiss(); playlistPicker(tracksForPlaylist) }
-            )
+            MenuLine("Dodaj do playlisty…", Icons.AutoMirrored.Rounded.QueueMusic) { onDismiss(); playlistPicker(tracksForPlaylist) }
         }
-        if (onPlayNext != null) {
-            DropdownMenuItem(
-                text = { Text("Zagraj następne") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
-                onClick = { onDismiss(); onPlayNext() }
-            )
-        }
-        if (onAddToQueue != null) {
-            DropdownMenuItem(
-                text = { Text("Dodaj do kolejki") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
-                onClick = { onDismiss(); onAddToQueue() }
-            )
-        }
-        val single = tracksForPlaylist.singleOrNull()
-        if (mixFromTrack != null && single != null) {
-            DropdownMenuItem(
-                text = { Text("Miks z tego utworu") },
-                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-                onClick = { onDismiss(); mixFromTrack(single) }
-            )
-        }
+        if (mixFromTrack != null && single != null) MenuLine("Miks z tego utworu", Icons.Rounded.AutoAwesome) { onDismiss(); mixFromTrack(single) }
         if (tagEditor != null && single != null && TagEditor.isSupported(single.fileName)) {
-            DropdownMenuItem(
-                text = { Text("Edytuj tagi…") },
-                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                onClick = { onDismiss(); tagEditor(single) }
-            )
+            MenuLine("Edytuj tagi…", Icons.Rounded.Edit) { onDismiss(); tagEditor(single) }
         }
-        if (onDelete != null) {
-            DropdownMenuItem(
-                text = { Text("Usuń…") },
-                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                onClick = { onDismiss(); onDelete() }
-            )
-        }
+        if (onDelete != null) MenuLine("Usuń…", Icons.Rounded.DeleteOutline, removes = true) { onDismiss(); onDelete() }
     }
 }

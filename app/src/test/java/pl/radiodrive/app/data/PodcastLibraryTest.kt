@@ -27,19 +27,6 @@ class PodcastLibraryTest {
     }
 
     @Test
-    fun latestCapsPerPodcastAndSortsNewestFirst() {
-        val daily = feed("d", ep("d1", 1), ep("d2", 2), ep("d3", 3), ep("d4", 4), ep("d5", 5))
-        val weekly = feed("w", ep("w1", 7), ep("w2", 14))
-        val subs = listOf(daily.subscription.copy(imageUrl = ""), weekly.subscription)
-        val progress = mapOf("https://ex.pl/d1.mp3" to PodcastCodec.FINISHED)
-        val latest = PodcastLibrary.latestEpisodes(subs, mapOf("d" to daily, "w" to weekly), progress, now)
-        assertEquals(listOf("d2", "d3", "d4", "w1", "w2"), latest.map { it.episode.guid })
-        // the feed fills in the cover the stored subscription is missing
-        assertEquals("https://ex.pl/d.jpg", latest.first().subscription.imageUrl)
-        assertEquals(2, PodcastLibrary.latestEpisodes(subs, mapOf("d" to daily, "w" to weekly), progress, now, limit = 2).size)
-    }
-
-    @Test
     fun storedSubscriptionWins() {
         val merged = PodcastLibrary.mergeSubscription(
             PodcastSubscription("u", "Mój tytuł"),

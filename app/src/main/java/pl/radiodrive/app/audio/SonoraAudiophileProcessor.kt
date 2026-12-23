@@ -64,21 +64,6 @@ data class AudiophileDspConfig(
     /** Podcasts: quiet and loud voices closer together ([VoiceLevelStage]). */
     val voiceLevel: Boolean = false
 ) {
-    fun hasAnyActiveProcessing(): Boolean {
-        if (bitPerfectDirect) return false
-        if (abs(replayGainDb) >= 0.05) return true
-        if (parametricEq?.isEffective == true) return true
-        if (salonSpeech || salonFilterGainsDb?.any { abs(it) >= 0.05 } == true) return true
-        if (hearing != null || voiceLevel) return true
-        if (eqEnabled && tenBandGainsDb.any { abs(it) >= 0.05 }) return true
-        if (eqEnabled && abs(subBassShelfDb) >= 0.05) return true
-        if (psychoacousticContourEnabled && systemVolumeFraction < 0.78) return true
-        if (roadSubBassBoostDb >= 0.05 || roadVocalPresenceBoostDb >= 0.05 || roadAirDetailBoostDb >= 0.05) return true
-        if (abs(stereoWidth - 1.0) >= 0.02) return true
-        if (crossfeedEnabled) return true
-        if (tubeWarmth >= 0.01) return true
-        return false
-    }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

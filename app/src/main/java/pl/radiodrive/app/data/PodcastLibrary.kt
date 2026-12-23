@@ -64,28 +64,6 @@ object PodcastLibrary {
     fun newCount(feed: PodcastFeed?, progress: Map<String, Long>, nowMs: Long): Int =
         feed?.episodes?.count { isNew(it, progress, nowMs) } ?: 0
 
-    /**
-     * Newest episodes across [subscriptions] that are not finished yet, newest first,
-     * at most [MAX_PER_PODCAST] per podcast. Uses the subscription's own title and cover.
-     */
-    fun latestEpisodes(
-        subscriptions: List<PodcastSubscription>,
-        feeds: Map<String, PodcastFeed>,
-        progress: Map<String, Long>,
-        nowMs: Long,
-        limit: Int = 20
-    ): List<FeedEpisode> = subscriptions.flatMap { sub ->
-        val feed = feeds[sub.feedUrl] ?: return@flatMap emptyList()
-        val withSub = feed.copy(subscription = mergeSubscription(sub, feed.subscription))
-        withSub.episodes.indices
-            .filter { i ->
-                val ep = withSub.episodes[i]
-                progress[ep.audioUrl] != PodcastCodec.FINISHED && ep.pubDateMs in 1L..nowMs + DAY_MS
-            }
-            .take(MAX_PER_PODCAST)
-            .map { FeedEpisode(withSub, it) }
-    }.distinctBy { it.episode.audioUrl }.sortedByDescending { it.episode.pubDateMs }.take(limit)
-
     // ---------- "Zarządzaj": order and health ----------
 
     const val SORT_CUSTOM = "custom"

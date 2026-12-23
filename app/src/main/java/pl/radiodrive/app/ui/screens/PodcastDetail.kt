@@ -167,12 +167,7 @@ private fun EpisodeFoundRow(found: EpisodeFound, model: PodcastTabModel, showPod
     val ep = found.episode
     val sub = found.feed.subscription
     val queued = PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)
-    Surface(
-        onClick = { actions.play(found.feed, found.index) },
-        shape = AppShapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    EpisodeCard(model, sub, ep, onPlay = { actions.play(found.feed, found.index) }) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = ep.coverFor(sub),
@@ -234,8 +229,7 @@ private fun DetailEpisodeRow(model: PodcastTabModel, feed: PodcastFeed, sub: Pod
         queued = queued,
         chapters = model.browse.chapters[ep.audioUrl],
         chaptersLoading = ep.audioUrl in model.browse.loadingChapters,
-        onPlay = { actions.play(feed, idx) },
-        onTogglePlayed = { played -> actions.markPlayed(ep.audioUrl, played) },
+        card = { content -> EpisodeCard(model, sub, ep, onPlay = { actions.play(feed, idx) }, content = content) },
         onToggleQueue = { actions.toggleQueue(sub, ep) },
         onLoadChapters = { actions.loadChapters(ep) },
         onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) },

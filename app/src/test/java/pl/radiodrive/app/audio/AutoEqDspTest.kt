@@ -81,11 +81,4 @@ class AutoEqDspTest {
         assertEquals(-6.0, gainDbAt(16000.0, high), 0.5)
         assertEquals(0.0, gainDbAt(200.0, high), 0.3)
     }
-
-    @Test
-    fun parametricEqActivatesTheProcessorOnlyWhenEffective() {
-        assertFalse(AudiophileDspConfig().hasAnyActiveProcessing())
-        assertTrue(AudiophileDspConfig(parametricEq = ParametricEq("t", -3.0, emptyList())).hasAnyActiveProcessing())
-        assertFalse(AudiophileDspConfig(parametricEq = ParametricEq("t", 0.0, emptyList())).hasAnyActiveProcessing())
-    }
 }

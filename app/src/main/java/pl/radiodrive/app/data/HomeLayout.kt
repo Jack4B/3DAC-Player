@@ -6,6 +6,7 @@ import org.json.JSONArray
 enum class HomeSection(val titlePl: String, val aboutPl: String) {
     CONTINUE("Kontynuuj", "Ostatnie książki, podcasty, płyty i stacje"),
     LISTEN_NEXT("Słuchaj dalej", "Następny odcinek podcastu"),
+    EPISODE_LISTS("Listy odcinków", "Te, które mają włączone „Pokaż na Starcie”"),
     MIX("Miks", "Dobór utworów z Twojej biblioteki"),
     COMMUTE("Dojazd", "Coś na 15–90 minut jazdy"),
     STATIONS("Stacje radiowe", "Ulubione stacje na początku"),

@@ -109,3 +109,9 @@ class EmbeddedChaptersRemapTest {
         assertNull(EmbeddedChapters.remapWholeFilePosition(listOf(null, null), 0, 100_000L, 60_000L))
     }
 }
+
+private class ByteArraySource(private val bytes: ByteArray) : ByteSource {
+    override val size: Long get() = bytes.size.toLong()
+    override fun read(position: Long, length: Int): ByteArray =
+        if (position !in bytes.indices) ByteArray(0) else bytes.copyOfRange(position.toInt(), minOf(bytes.size.toLong(), position + length).toInt())
+}

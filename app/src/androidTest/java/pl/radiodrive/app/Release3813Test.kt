@@ -81,11 +81,11 @@ class Release3813Test {
 
     @Test
     fun theListIsShortAndPlaysAsAWhole() {
-        show(queued = 6)
+        show(queued = 8)
         compose.onNodeWithText("Graj").performClick()
-        compose.onNodeWithText("Odcinek 4").assertDoesNotExist()
+        compose.onNodeWithText("Odcinek 6").assertDoesNotExist()
         val menus = compose.onAllNodesWithContentDescription("Opcje odcinka na liście")
-        menus.assertCountEquals(3)
+        menus.assertCountEquals(5)
         // the first one cannot go higher
         menus.onFirst().performClick()
         compose.onNodeWithText("Wyżej").assertDoesNotExist()
@@ -94,8 +94,8 @@ class Release3813Test {
         compose.onNodeWithText("Na początek").performClick()
         menus.onLast().performClick()
         compose.onNodeWithText("Usuń z listy").performClick()
-        assertEquals(listOf("play 0", "place 1.mp3 3.mp3", "place 3.mp3 1.mp3", "remove 3.mp3"), done)
-        compose.onNodeWithText("Pokaż całą listę (6)").performClick()
-        compose.onNodeWithText("Odcinek 4").assertExists()
+        assertEquals(listOf("play 0", "place 1.mp3 3.mp3", "place 5.mp3 1.mp3", "remove 5.mp3"), done)
+        compose.onNodeWithText("Pokaż całą listę (8)").performClick()
+        compose.onNodeWithText("Odcinek 6").assertExists()
     }
 }

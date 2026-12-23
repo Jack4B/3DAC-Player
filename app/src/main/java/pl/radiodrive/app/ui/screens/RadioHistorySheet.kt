@@ -77,6 +77,10 @@ internal fun RadioHistorySheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberExpandedSheetState()
+    val copy = { title: String ->
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("3DAC Player", title))
+        onCopied(title)
+    }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Historia, 1 = Zapisane
     var historyQuery by remember { mutableStateOf("") }
@@ -212,11 +216,7 @@ internal fun RadioHistorySheet(
                                 }
                                 itemsIndexed(dayEntries, key = { idx, item -> "${day}_${item.timestampMs}_$idx" }) { _, entry ->
                                     Surface(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                            clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", entry.trackTitle))
-                                            onCopied(entry.trackTitle)
-                                        },
+                                        onClick = { copy(entry.trackTitle) },
                                         shape = AppShapes.medium,
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier.fillMaxWidth()
@@ -226,27 +226,20 @@ internal fun RadioHistorySheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = timeFormatter.format(Date(entry.timestampMs)),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(entry.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                Text(entry.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                                Text("${timeFormatter.format(Date(entry.timestampMs))} · ${entry.stationName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             IconButton(onClick = { onSaveEntryToRadar(entry) }, modifier = Modifier.size(48.dp)) {
                                                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Zapisz utwór", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                             }
-                                            IconButton(onClick = { onOpenLyrics(entry.trackTitle) }, modifier = Modifier.size(48.dp)) {
-                                                Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                            }
-                                            IconButton(onClick = {
-                                                val search = Intent(Intent.ACTION_WEB_SEARCH)
-                                                    .putExtra(SearchManager.QUERY, entry.trackTitle)
-                                                quietly { context.startActivity(search) }
-                                            }, modifier = Modifier.size(48.dp)) {
-                                                Icon(Icons.Rounded.Search, contentDescription = "Szukaj w sieci", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                            RowMenu("Więcej: ${entry.trackTitle}") { close ->
+                                                MenuLine("Tekst utworu", Icons.Rounded.Lyrics) { close(); onOpenLyrics(entry.trackTitle) }
+                                                MenuLine("Kopiuj tytuł", Icons.Rounded.ContentCopy) { close(); copy(entry.trackTitle) }
+                                                MenuLine("Szukaj w sieci", Icons.Rounded.Search) {
+                                                    close()
+                                                    quietly { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, entry.trackTitle)) }
+                                                }
                                             }
                                         }
                                     }
@@ -277,11 +270,7 @@ internal fun RadioHistorySheet(
                     ) {
                         items(savedTracks, key = { it.id }) { saved ->
                             Surface(
-                                onClick = {
-                                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", saved.trackTitle))
-                                    onCopied(saved.trackTitle)
-                                },
+                                onClick = { copy(saved.trackTitle) },
                                 shape = AppShapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth()
@@ -293,20 +282,12 @@ internal fun RadioHistorySheet(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(saved.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(saved.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                        Text(saved.stationName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    IconButton(onClick = { onOpenLyrics(saved.trackTitle) }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Rounded.Lyrics, contentDescription = "Tekst", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(onClick = {
-                                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                        clipboard?.setPrimaryClip(ClipData.newPlainText("3DAC Player", saved.trackTitle))
-                                        onCopied(saved.trackTitle)
-                                    }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Kopiuj", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(onClick = { onRemoveSavedTrack(saved.id) }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    RowMenu("Więcej: ${saved.trackTitle}") { close ->
+                                        MenuLine("Tekst utworu", Icons.Rounded.Lyrics) { close(); onOpenLyrics(saved.trackTitle) }
+                                        MenuLine("Kopiuj tytuł", Icons.Rounded.ContentCopy) { close(); copy(saved.trackTitle) }
+                                        MenuLine("Usuń z zapisanych", Icons.Rounded.DeleteOutline, removes = true) { close(); onRemoveSavedTrack(saved.id) }
                                     }
                                 }
                             }

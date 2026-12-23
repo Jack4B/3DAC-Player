@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,11 +14,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Explore
@@ -28,10 +24,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationAdd
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -41,7 +34,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -86,8 +78,8 @@ import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastGroups
 import pl.radiodrive.app.data.PodcastInbox
-import pl.radiodrive.app.data.PodcastLibrary
 import pl.radiodrive.app.data.PodcastLibraryState
+import pl.radiodrive.app.data.PodcastPage
 import pl.radiodrive.app.data.PodcastPrefs
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastRecommendations
@@ -98,7 +90,6 @@ import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.YouTubeCatalog
 import pl.radiodrive.app.data.YouTubeChannelRow
-import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.data.YouTubeLinkMeta
 import pl.radiodrive.app.data.YouTubeSearchResults
 import pl.radiodrive.app.data.coverFor
@@ -107,7 +98,6 @@ import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.plural
-import pl.radiodrive.app.util.stableKeys
 
 data class PodcastBrowseState(
     val loadingFeed: Boolean = false,
@@ -126,8 +116,8 @@ data class PodcastBrowseState(
     val youtubeMeta: YouTubeLinkMeta? = null,
     /** Best matching episode index inside [feed] for the resolved YouTube video, if any. */
     val youtubeMatchedEpisodeIndex: Int? = null,
-    /** The "Nowe odcinki" page is open. */
-    val inboxOpen: Boolean = false,
+    /** The part of the tab being shown; null: the one used last ([ExtrasSettings.podcastPage]). */
+    val page: PodcastPage? = null,
     /** Episodes newer than this came after the previous visit of that page. */
     val inboxDividerMs: Long = 0L,
     /** "W trakcie" instead of "Nowe". */
@@ -147,7 +137,9 @@ data class PodcastBrowseState(
     /** Only this group's podcasts in the tab and in "Nowe", or all. */
     val group: String? = null,
     /** The page of one of the user's own lists is open. */
-    val listOpen: Long? = null
+    val listOpen: Long? = null,
+    /** Episodes held down and ticked, to do something with all of them. */
+    val selected: List<QueuedEpisode> = emptyList()
 )
 
 class PodcastActions(
@@ -192,9 +184,8 @@ class PodcastActions(
     /** New YouTube subscriptions found by the weekly check: review / hide the banner. */
     val reviewNewYouTube: () -> Unit = {},
     val dismissNewYouTube: () -> Unit = {},
-    // "Nowe odcinki" inbox
-    val openInbox: () -> Unit = {},
-    val closeInbox: () -> Unit = {},
+    val openPage: (PodcastPage) -> Unit = {},
+    // the "Nowe" page
     val setInboxView: (inProgress: Boolean, byPodcast: Boolean) -> Unit = { _, _ -> },
     val setInboxFilter: (String?) -> Unit = {},
     val markPlayedMany: (List<String>) -> Unit = {},
@@ -225,7 +216,10 @@ class PodcastActions(
     /** "Opis odcinka" and "Dodaj do listy…" of an episode's menu. */
     val showInfo: (PodcastSubscription, PodcastEpisode) -> Unit = { _, _ -> },
     val pickLists: (PodcastSubscription, PodcastEpisode) -> Unit = { _, _ -> },
-    val lists: EpisodeListActions = EpisodeListActions()
+    val lists: EpisodeListActions = EpisodeListActions(),
+    /** Ticks an episode, or unticks it. */
+    val select: (PodcastSubscription, PodcastEpisode) -> Unit = { _, _ -> },
+    val selection: EpisodeSelectionActions = EpisodeSelectionActions()
 )
 
 /** Everything the Podcasts tab shows, gathered in one place for [MainScreen]. */
@@ -255,12 +249,15 @@ class PodcastTabModel(
     val groups: List<String> by lazy { PodcastGroups.names(subscriptions, extras) }
     /** The chosen group, as long as it still has podcasts. */
     val group: String? get() = browse.group?.takeIf { it in groups }
+    /** The part of the tab being shown. */
+    val page: PodcastPage get() = browse.page ?: extras.podcastPage
+    val selectedUrls: Set<String> by lazy { browse.selected.map { it.audioUrl }.toSet() }
     fun inGroup(feedUrl: String): Boolean = group.let { it == null || PodcastGroups.groupOf(feedUrl, extras) == it }
-    /** New episodes of the podcasts one listens to most, from the shown group. */
+    /** New episodes of the podcasts one listens to most. */
     val forYou: List<FeedEpisode> by lazy {
         if (!extras.podcastForYou) emptyList()
         else PodcastRecommendations.pick(
-            inbox.filter { inGroup(it.subscription.feedUrl) },
+            inbox,
             PodcastRecommendations.affinity(subscriptions, library.feeds, progress, listenedMs, nowMs),
             nowMs
         )
@@ -276,8 +273,8 @@ class PodcastTabModel(
     fun newCountOf(feedUrl: String): Int = inbox.count { it.subscription.feedUrl == feedUrl }
     /** The user's own list whose page is open, as long as it exists. */
     val openList: EpisodeList? get() = extras.podcastLists.firstOrNull { it.id == browse.listOpen }
-    /** The tab shows a sub-page (podcast, directory, a list, new episodes) that system Back should close. */
-    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || openList != null || browse.inboxOpen
+    /** The tab shows a sub-page (podcast, directory, a list) that system Back should close. */
+    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || openList != null
 }
 
 /** The Podcasts tab, as items of the main screen's list (one scroll for the whole tab). */
@@ -299,224 +296,9 @@ internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns:
         }
         browse.directoryIndex >= 0 -> directoryItems(model)
         list != null -> episodeListItems(model, list, queueDrag)
-        browse.inboxOpen -> inboxItems(model)
-        else -> overviewItems(model, gridColumns.coerceIn(2, 4), wholeQueueState, queueDrag)
+        else -> pageItems(model, gridColumns.coerceIn(2, 4), wholeQueueState, queueDrag)
     }
 }
-
-// ---------------------------------------------------------------- overview
-
-private fun LazyListScope.overviewItems(model: PodcastTabModel, columns: Int, wholeQueueState: MutableState<Boolean>, queueDrag: QueueDrag) {
-    var wholeQueue by wholeQueueState
-    val browse = model.browse
-    val actions = model.actions
-    // The custom order is the stored one; other modes are chosen in "Zarządzaj".
-    val subs = PodcastLibrary.sorted(model.subscriptions, model.extras.podcastSort, model.library.feeds, model.progress, model.nowMs, model::newCountOf)
-    model.removal?.let { removal -> item(key = "pod_undo") { UndoBar(removal, actions.undoRemoval) } }
-    if (model.ytNewChannels.isNotEmpty()) {
-        item(key = "pod_yt_new") { NewYouTubeChannelsBanner(model.ytNewChannels, actions.reviewNewYouTube, actions.dismissNewYouTube) }
-    }
-    item(key = "pod_search") { SearchCard(model) }
-    browse.youtubeMeta?.let { yt ->
-        item(key = "pod_yt") {
-            YouTubeCard(
-                yt,
-                hasResults = browse.searchResults.isNotEmpty(),
-                onFollow = { actions.followYouTubeChannel(yt.canonicalUrl) },
-                onPlayVideo = yt.videoId?.let { id -> { actions.play(YouTubeChannels.singleVideoFeed(yt, id), 0) } }
-            )
-        }
-    }
-    if (browse.searchResults.isNotEmpty()) {
-        item(key = "pod_results_h") {
-            SectionHeader("Wyniki wyszukiwania", actionLabel = "Wyczyść", onAction = actions.clearSearch)
-        }
-        items(browse.searchResults.size, key = { "res_${it}_" + browse.searchResults[it].feedUrl }) { i ->
-            val sub = browse.searchResults[i]
-            val subscribed = subs.any { it.feedUrl == sub.feedUrl }
-            PodcastRow(sub, subscribed, onOpen = { actions.open(sub) }, onToggle = { toggleSubscription(actions, sub, subscribed) })
-        }
-    }
-
-    browse.ytResults?.let { yt -> youTubeResultItems(model, yt) }
-    browse.episodesFound?.let { found -> episodesFoundItems(model, found) }
-
-    val queue = PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress)
-    if (queue.isNotEmpty()) {
-        item(key = "pod_queue_h") {
-            SectionHeader("Do posłuchania (${queue.size})", actionLabel = "Graj", actionIcon = Icons.Rounded.PlayArrow, onAction = { actions.playQueue(0) })
-        }
-        val saved = queue.map { it.audioUrl }
-        val order = queueDrag.shown(saved)
-        val byUrl = queue.associateBy { it.audioUrl }
-        // a long list would push everything else off the screen
-        val shown = if (wholeQueue || queue.size <= QUEUE_PREVIEW + 1) queue.size else QUEUE_PREVIEW
-        items(shown, key = { QueueDrag.KEY + order[it] }) { idx ->
-            val q = byUrl.getValue(order[idx])
-            QueueRow(
-                item = q,
-                stored = model.progress[q.audioUrl],
-                first = idx == 0,
-                last = idx == order.lastIndex,
-                drag = queueDrag,
-                saved = saved,
-                actions = actions,
-                onPlay = { actions.playQueue(saved.indexOf(q.audioUrl)) },
-                onPlace = actions.placeInQueue,
-                onRemove = { actions.removeFromQueue(q.audioUrl) },
-                modifier = if (queueDrag.held == q.audioUrl) Modifier else Modifier.animateItem()
-            )
-        }
-        if (queue.size > QUEUE_PREVIEW + 1) {
-            item(key = "pod_queue_all") {
-                TextButton(onClick = { wholeQueue = !wholeQueue }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (wholeQueue) "Pokaż mniej" else "Pokaż całą listę (${queue.size})")
-                }
-            }
-        }
-    }
-
-    if (model.extras.podcastLists.isNotEmpty()) episodeListsRow(model)
-
-    if (subs.isEmpty()) {
-        item(key = "pod_empty") { EmptyPodcastsCard(onBrowse = { actions.browseCategory(0) }, onImport = actions.openManage) }
-        catalogItems(model)
-        return
-    }
-
-    if (model.groups.isNotEmpty()) {
-        item(key = "pod_groups") { GroupChips(model) }
-    }
-    val inbox = model.inbox.filter { model.inGroup(it.subscription.feedUrl) }
-    model.group?.let { g ->
-        if (inbox.isNotEmpty()) item(key = "pod_group_play") {
-            Button(onClick = { actions.playSet(inbox, g) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Graj nowe: $g (${inbox.size})", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-            }
-        }
-    }
-
-    // Announced premieres and live streams: when they start, not playable yet.
-    val upcoming = model.upcoming.filter { model.inGroup(it.subscription.feedUrl) }
-    if (upcoming.isNotEmpty()) {
-        item(key = "pod_soon_h") { SectionHeader("Wkrótce (${upcoming.size})") }
-        val soon = upcoming.take(3)
-        items(soon.size, key = { "soon_${it}_" + soon[it].episode.audioUrl }) { i ->
-            val fe = soon[i]
-            NewEpisodeRow(
-                item = fe,
-                stored = null,
-                queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
-                reminded = Premieres.contains(model.extras.premieres, fe.episode.audioUrl),
-                actions = actions
-            )
-        }
-    }
-    val forYou = model.forYou
-    if (forYou.isNotEmpty()) {
-        item(key = "pod_foryou_h") { SectionHeader("Dla Ciebie") }
-        items(forYou.size, key = { "fy_${it}_" + forYou[it].episode.audioUrl }) { i ->
-            val fe = forYou[i]
-            NewEpisodeRow(
-                item = fe,
-                stored = model.progress[fe.episode.audioUrl],
-                queued = false,
-                actions = actions
-            )
-        }
-    }
-    // A short preview (a few per podcast); everything is on the "Nowe odcinki" page.
-    val latest = PodcastInbox.preview(inbox.filterNot { fe -> forYou.any { it.episode.audioUrl == fe.episode.audioUrl } }, size = NEW_PREVIEW)
-    item(key = "pod_new_h") {
-        SectionHeader(
-            if (inbox.isEmpty()) "Nowe odcinki" else "Nowe odcinki (${inbox.size})",
-            actionLabel = if (model.library.refreshing) null else "Odśwież",
-            actionIcon = Icons.Rounded.Refresh,
-            onAction = actions.refreshLibrary,
-            busy = model.library.refreshing
-        )
-    }
-    if (inbox.isEmpty()) {
-        item(key = "pod_new_empty") {
-            Text(
-                if (model.library.refreshing) "Sprawdzam nowe odcinki…" else "Brak nowych odcinków. Wszystko wysłuchane!",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-    }
-    val latestKeys = latest.stableKeys("new_") { it.episode.audioUrl }
-    items(latest.size, key = { latestKeys[it] }) { i ->
-        val fe = latest[i]
-        Box(Modifier.animateItem()) {
-        NewEpisodeRow(
-            item = fe,
-            stored = model.progress[fe.episode.audioUrl],
-            queued = PodcastQueue.contains(model.extras.podcastQueue, fe.episode.audioUrl),
-            actions = actions
-        )
-        }
-    }
-
-    if (inbox.isNotEmpty() || model.inProgress.isNotEmpty()) {
-        item(key = "pod_new_all") {
-            FilledTonalButton(onClick = actions.openInbox, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    when {
-                        inbox.size > latest.size -> "Wszystkie nowe (${inbox.size})"
-                        model.inProgress.isNotEmpty() -> "Nowe i w trakcie"
-                        else -> "Wszystkie nowe"
-                    }
-                )
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(18.dp))
-            }
-        }
-    }
-    val shownSubs = subs.filter { model.inGroup(it.feedUrl) }
-    item(key = "pod_subs_h") { SectionHeader("${model.group ?: "Twoje podcasty"} (${shownSubs.size})", actionLabel = "Zarządzaj", onAction = actions.openManage) }
-    if (model.groups.isEmpty() && subs.size >= GROUPS_HINT_FROM) item(key = "pod_groups_hint") { GroupChips(model) }
-    val rows = shownSubs.chunked(columns)
-    items(rows.size, key = { "subs_row_${it}_" + rows[it].first().feedUrl }) { r ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            rows[r].forEach { sub ->
-                PodcastCoverTile(
-                    sub = sub,
-                    newCount = model.newCountOf(sub.feedUrl),
-                    episodeCount = model.library.feeds[sub.feedUrl]?.episodes?.size ?: 0,
-                    onOpen = { actions.open(sub) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            repeat(columns - rows[r].size) { Spacer(modifier = Modifier.weight(1f)) }
-        }
-    }
-    catalogItems(model)
-    if (model.bookmarkCount > 0) {
-        item(key = "pod_bookmarks") {
-            TextButton(onClick = actions.openBookmarks, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Icon(Icons.Rounded.Bookmarks, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Zakładki w odcinkach (${model.bookmarkCount})")
-            }
-        }
-    }
-    // Notifications, downloads, SponsorBlock and the inbox live in Settings → Podcasty i YouTube.
-    item(key = "pod_settings") {
-        TextButton(onClick = actions.openSettings, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Ustawienia podcastów")
-        }
-    }
-}
-
-/** From this many podcasts on, the tab offers to make groups. */
-private const val GROUPS_HINT_FROM = 8
-/** Episodes of "Do posłuchania" and "Nowe odcinki" shown before asking for all of them. */
-private const val QUEUE_PREVIEW = 3
-private const val NEW_PREVIEW = 5
 
 /** "Wszystkie", then the user's groups; without groups yet, a way to make them. */
 @Composable
@@ -580,7 +362,7 @@ internal fun toggleSubscription(actions: PodcastActions, sub: PodcastSubscriptio
 }
 
 @Composable
-private fun EmptyPodcastsCard(onBrowse: () -> Unit, onImport: () -> Unit) {
+internal fun EmptyPodcastsCard(onBrowse: () -> Unit, onImport: () -> Unit) {
     Surface(shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(24.dp),
@@ -618,7 +400,7 @@ internal fun SectionHeader(title: String, actionLabel: String? = null, onAction:
 }
 
 @Composable
-private fun PodcastCoverTile(
+internal fun PodcastCoverTile(
     sub: PodcastSubscription,
     newCount: Int,
     episodeCount: Int,
@@ -680,14 +462,10 @@ internal fun episodeDate(ep: PodcastEpisode, format: SimpleDateFormat): String =
     if (ep.pubDateMs <= 0L || ep.isUpcoming(System.currentTimeMillis())) "" else format.format(Date(ep.pubDateMs))
 
 @Composable
-private fun NewEpisodeRow(
-    item: FeedEpisode,
-    stored: Long?,
-    queued: Boolean,
-    actions: PodcastActions,
-    reminded: Boolean = false
-) {
+internal fun NewEpisodeRow(item: FeedEpisode, model: PodcastTabModel) {
     val ep = item.episode
+    val actions = model.actions
+    val stored = model.progress[ep.audioUrl]
     val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("pl-PL")) }
     val status = when {
         ep.isUpcoming(System.currentTimeMillis()) -> PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())
@@ -695,12 +473,7 @@ private fun NewEpisodeRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    Surface(
-        onClick = { actions.play(item.feed, item.index) },
-        shape = AppShapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    EpisodeCard(model, item.subscription, ep, onPlay = { actions.play(item.feed, item.index) }) {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = ep.coverFor(item.subscription),
@@ -725,8 +498,8 @@ private fun NewEpisodeRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (canRemind(ep)) PremiereBell(reminded) { actions.toggleReminder(item.subscription, ep) }
-            else QueueToggle(queued) { actions.toggleQueue(item.subscription, ep) }
+            if (canRemind(ep)) PremiereBell(Premieres.contains(model.extras.premieres, ep.audioUrl)) { actions.toggleReminder(item.subscription, ep) }
+            else QueueToggle(PodcastQueue.contains(model.extras.podcastQueue, ep.audioUrl)) { actions.toggleQueue(item.subscription, ep) }
             EpisodeMenuButton(item.subscription, ep, stored, actions, canDismiss = !ep.isUpcoming(System.currentTimeMillis()))
         }
     }
@@ -768,14 +541,8 @@ internal fun PodcastRow(sub: PodcastSubscription, subscribed: Boolean, onOpen: (
     }
 }
 
-// ---------------------------------------------------------------- directory
-
-// ---------------------------------------------------------------- one podcast
-
 /** From this many episodes on, a podcast's page has its own search field. */
 internal const val FILTER_FROM = 15
-
-// ---------------------------------------------------------------- shared rows
 
 @Composable
 internal fun QueueRow(
@@ -850,16 +617,15 @@ internal fun QueueRow(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje odcinka na liście") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    EpisodeMenuItems(item.subscription, ep, actions) { menu = false }
+                    val close = { menu = false }
+                    EpisodeMenuItems(item.subscription, ep, actions, close)
                     if (!first) {
-                        DropdownMenuItem(text = { Text("Na początek") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, contentDescription = null) }, onClick = { menu = false; onPlace(url, saved.firstOrNull()) })
-                        DropdownMenuItem(text = { Text("Wyżej") }, leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null) }, onClick = { menu = false; up() })
+                        MenuLine("Na początek", Icons.Rounded.VerticalAlignTop) { close(); onPlace(url, saved.firstOrNull()) }
+                        MenuLine("Wyżej", Icons.Rounded.KeyboardArrowUp) { close(); up() }
                     }
-                    if (!last) {
-                        DropdownMenuItem(text = { Text("Niżej") }, leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null) }, onClick = { menu = false; down() })
-                    }
-                    DropdownMenuItem(text = { Text("Otwórz podcast") }, leadingIcon = { Icon(Icons.Rounded.Podcasts, contentDescription = null) }, onClick = { menu = false; actions.open(item.subscription) })
-                    DropdownMenuItem(text = { Text("Usuń z listy") }, leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) }, onClick = { menu = false; onRemove() })
+                    if (!last) MenuLine("Niżej", Icons.Rounded.KeyboardArrowDown) { close(); down() }
+                    MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { close(); actions.open(item.subscription) }
+                    MenuLine("Usuń z listy", Icons.Rounded.Close, removes = true) { close(); onRemove() }
                 }
             }
             if (!first || !last) {
@@ -885,8 +651,8 @@ internal fun EpisodeRow(
     queued: Boolean,
     chapters: List<PodcastChapter>?,
     chaptersLoading: Boolean,
-    onPlay: () -> Unit,
-    onTogglePlayed: (Boolean) -> Unit,
+    /** The card of the row: a tap plays, holding ticks. */
+    card: @Composable (@Composable () -> Unit) -> Unit,
     onToggleQueue: () -> Unit,
     onLoadChapters: () -> Unit,
     onPlayChapter: (Long) -> Unit,
@@ -905,7 +671,7 @@ internal fun EpisodeRow(
         ep.durationMs > 0 -> TimeFormatters.formatCompactRemaining(ep.durationMs)
         else -> ""
     }
-    Surface(onClick = onPlay, shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    card {
         Row(modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArtworkBox(
                 artworkPathOrUrl = cover,
@@ -929,19 +695,12 @@ internal fun EpisodeRow(
                 )
             }
             if (canRemind(ep)) PremiereBell(reminded, onRemind) else QueueToggle(queued, onToggleQueue)
-            IconButton(onClick = { onTogglePlayed(!finished) }, modifier = Modifier.size(ROW_BUTTON)) {
-                Icon(
-                    if (finished) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = if (finished) "Oznacz jako niewysłuchany" else "Oznacz jako wysłuchany",
-                    tint = if (finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             menu { close ->
-                if (ep.hasChapters) DropdownMenuItem(
-                    text = { Text(if (chaptersOpen) "Zwiń rozdziały" else "Rozdziały") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = null) },
-                    onClick = { close(); chaptersOpen = !chaptersOpen; if (chaptersOpen) onLoadChapters() }
-                )
+                if (ep.hasChapters) MenuLine(if (chaptersOpen) "Zwiń rozdziały" else "Rozdziały", Icons.AutoMirrored.Rounded.FormatListBulleted) {
+                    close()
+                    chaptersOpen = !chaptersOpen
+                    if (chaptersOpen) onLoadChapters()
+                }
             }
         }
     }

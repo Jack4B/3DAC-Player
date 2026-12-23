@@ -88,16 +88,8 @@ internal fun LazyListScope.audiobooksTabItems(
             syncing = if (state.audiobookSync.isSyncing) state.audiobookSync.lastMessage.ifBlank { "Szukam nowych książek…" } else null,
             menu = { close ->
                 LibraryMenuNote(state.audiobookSync.lastMessage)
-                DropdownMenuItem(
-                    text = { Text("Dodaj folder z książkami") },
-                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
-                    onClick = { close(); onAddAudiobookFolderClick() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Szukaj nowych plików") },
-                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                    onClick = { close(); onRefreshAudiobooksLibrary() }
-                )
+                MenuLine("Dodaj folder z książkami", Icons.Rounded.CreateNewFolder) { close(); onAddAudiobookFolderClick() }
+                MenuLine("Szukaj nowych plików", Icons.Rounded.Refresh) { close(); onRefreshAudiobooksLibrary() }
             }
         ) {
             items(AudiobookFilter.entries, key = { it.name }) { f ->

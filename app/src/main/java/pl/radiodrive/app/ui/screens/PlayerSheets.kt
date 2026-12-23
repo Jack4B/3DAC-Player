@@ -64,6 +64,7 @@ import pl.radiodrive.app.ui.components.ValueSlider
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.formatSpeed
 import pl.radiodrive.app.util.stableKeys
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -325,7 +326,7 @@ internal fun UnifiedSpeedAudioSheet(
             ) {
                 Text("Prędkość odtwarzania", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = String.format(Locale.US, "%.2fx", speed),
+                    text = formatSpeed(speed),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -346,7 +347,7 @@ internal fun UnifiedSpeedAudioSheet(
                     FilterChip(
                         selected = abs(speed - preset) < 0.03f,
                         onClick = { onSpeedChange(preset) },
-                        label = { Text(String.format(Locale.US, "%.2gx", preset), maxLines = 1, softWrap = false) }
+                        label = { Text(formatSpeed(preset), maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -366,7 +367,7 @@ internal fun UnifiedSpeedAudioSheet(
                     Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Wzmocnienie głosu lektora", style = MaterialTheme.typography.labelLarge)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     UnifiedGainOptions.forEach { (db, label) ->
                         FilterChip(
                             selected = gainDb == db,

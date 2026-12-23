@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
@@ -40,6 +42,8 @@ internal fun EpisodeMenuButton(
     actions: PodcastActions,
     canDismiss: Boolean = false,
     canOpen: Boolean = true,
+    /** For a row without its own button for "Do posłuchania". */
+    onQueue: (() -> Unit)? = null,
     extra: @Composable (close: () -> Unit) -> Unit = {}
 ) {
     var open by remember { mutableStateOf(false) }
@@ -47,7 +51,7 @@ internal fun EpisodeMenuButton(
         IconButton(onClick = { open = true }, modifier = Modifier.size(ROW_BUTTON)) {
             Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${ep.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        EpisodeMenu(open, { open = false }, sub, ep, stored, actions, canDismiss, canOpen, extra)
+        EpisodeMenu(open, { open = false }, sub, ep, stored, actions, canDismiss, canOpen, onQueue, extra)
     }
 }
 
@@ -62,34 +66,33 @@ internal fun EpisodeMenu(
     /** It is among the new ones and can leave them. */
     canDismiss: Boolean = false,
     canOpen: Boolean = true,
+    /** For a row without its own button for "Do posłuchania". */
+    onQueue: (() -> Unit)? = null,
     extra: @Composable (close: () -> Unit) -> Unit = {}
 ) {
     val url = ep.audioUrl
     val finished = stored == PodcastCodec.FINISHED
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        if (onQueue != null) MenuLine("Do posłuchania", Icons.AutoMirrored.Rounded.PlaylistAdd) { onDismiss(); onQueue() }
         EpisodeMenuItems(sub, ep, actions, onDismiss)
         extra(onDismiss)
+        if (PodcastCodec.isHttpUrl(url)) MenuLine("Pobierz", Icons.Rounded.Download) { onDismiss(); actions.download(url) }
         MenuLine(if (finished) "Oznacz jako niewysłuchany" else "Oznacz jako wysłuchany", if (finished) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle) {
             onDismiss()
             // from the new ones it disappears, so that can be undone
             if (finished) actions.markPlayed(url, false) else actions.markPlayedMany(listOf(url))
         }
-        if (canDismiss) MenuLine("Pomiń", Icons.Rounded.VisibilityOff) { onDismiss(); actions.dismissMany(listOf(url)) }
-        if (PodcastCodec.isHttpUrl(url)) MenuLine("Pobierz", Icons.Rounded.Download) { onDismiss(); actions.download(url) }
+        MenuLine("Zaznacz kilka odcinków", Icons.Rounded.Checklist) { onDismiss(); actions.select(sub, ep) }
         if (canOpen) MenuLine("Otwórz podcast", Icons.Rounded.Podcasts) { onDismiss(); actions.open(sub) }
+        if (canDismiss) MenuLine("Pomiń", Icons.Rounded.VisibilityOff) { onDismiss(); actions.dismissMany(listOf(url)) }
     }
 }
 
-/** What every menu of an episode starts with. */
+/** What every menu of an episode has first. */
 @Composable
 internal fun EpisodeMenuItems(sub: PodcastSubscription, ep: PodcastEpisode, actions: PodcastActions, close: () -> Unit) {
+    MenuLine("Dodaj do listy…", Icons.AutoMirrored.Rounded.QueueMusic) { close(); actions.pickLists(sub, ep) }
     MenuLine("Opis odcinka", Icons.Rounded.Info) { close(); actions.showInfo(sub, ep) }
-    MenuLine("Dodaj do listy…", Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); actions.pickLists(sub, ep) }
-}
-
-@Composable
-internal fun MenuLine(title: String, icon: ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(title) }, leadingIcon = { Icon(icon, contentDescription = null) }, onClick = onClick)
 }
 
 /** One tap puts the episode on "Do posłuchania", another takes it off. */

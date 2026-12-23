@@ -43,7 +43,7 @@ import java.util.Locale
 import pl.radiodrive.app.data.DescriptionText
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.coverFor
-import pl.radiodrive.app.ui.PodcastController
+import pl.radiodrive.app.ui.podcast.EpisodeDetailsLoader
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
@@ -53,7 +53,7 @@ import pl.radiodrive.app.util.TimeFormatters
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EpisodeAboutSheet(
-    info: PodcastController.EpisodeInfo,
+    info: EpisodeDetailsLoader.EpisodeInfo,
     stored: Long?,
     onPlay: (atMs: Long?) -> Unit,
     onPickLists: () -> Unit,
@@ -67,7 +67,7 @@ internal fun EpisodeAboutSheet(
 
 @Composable
 internal fun EpisodeAbout(
-    info: PodcastController.EpisodeInfo,
+    info: EpisodeDetailsLoader.EpisodeInfo,
     stored: Long?,
     onPlay: (atMs: Long?) -> Unit,
     onPickLists: () -> Unit,

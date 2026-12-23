@@ -99,27 +99,9 @@ internal fun LazyListScope.musicTabItems(
             syncing = if (state.musicSync.isSyncing) state.musicSync.lastMessage.ifBlank { "Szukam nowych plików…" } else null,
             menu = { close ->
                 LibraryMenuNote(state.musicSync.lastMessage)
-                DropdownMenuItem(
-                    text = { Text("Dodaj folder z muzyką") },
-                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
-                    onClick = { close(); onAddFolderClick() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Szukaj nowych plików") },
-                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                    onClick = { close(); onRefreshMusicLibrary() }
-                )
-                DropdownMenuItem(
-                    text = { Text(if (state.settings.shuffleOffline) "Losowo: włączone" else "Losowo: wyłączone") },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Rounded.Shuffle,
-                            contentDescription = null,
-                            tint = if (state.settings.shuffleOffline) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                        )
-                    },
-                    onClick = { close(); onToggleShuffle() }
-                )
+                MenuLine("Dodaj folder z muzyką", Icons.Rounded.CreateNewFolder) { close(); onAddFolderClick() }
+                MenuLine("Szukaj nowych plików", Icons.Rounded.Refresh) { close(); onRefreshMusicLibrary() }
+                MenuLine(if (state.settings.shuffleOffline) "Losowo: włączone" else "Losowo: wyłączone", Icons.Rounded.Shuffle) { close(); onToggleShuffle() }
             }
         ) {
             if (allOfflineTracks.isNotEmpty() && searchQuery.isBlank()) {

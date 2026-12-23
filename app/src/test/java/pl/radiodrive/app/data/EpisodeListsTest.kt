@@ -13,18 +13,18 @@ class EpisodeListsTest {
 
     @Test
     fun aListIsMadeFilledAndPutInOrder() {
-        var lists = EpisodeLists.create(emptyList(), "  Na podróż ", q("1"), 100L)
+        var lists = EpisodeLists.create(emptyList(), "  Na podróż ", listOf(q("1")), 100L)
         val id = lists.single().id
         assertEquals("Na podróż", lists.single().name)
-        lists = EpisodeLists.toggle(EpisodeLists.toggle(lists, id, q("2")), id, q("3"))
+        lists = EpisodeLists.toggle(EpisodeLists.toggle(lists, id, listOf(q("2"))), id, listOf(q("3")))
         assertEquals(listOf("1", "2", "3"), ids(lists.single()))
         assertEquals(listOf("3", "1", "2"), ids(EpisodeLists.place(lists, id, url("3"), url("1")).single()))
-        assertEquals(listOf("1", "3"), ids(EpisodeLists.toggle(lists, id, q("2")).single()))
+        assertEquals(listOf("1", "3"), ids(EpisodeLists.toggle(lists, id, listOf(q("2"))).single()))
         // the same name adds to that list, a blank one makes nothing
-        assertEquals(listOf("1", "2", "3", "4"), ids(EpisodeLists.create(lists, "na PODRÓŻ", q("4"), 200L).single()))
-        assertEquals(lists, EpisodeLists.create(lists, "  ", q("4"), 200L))
+        assertEquals(listOf("1", "2", "3", "4"), ids(EpisodeLists.create(lists, "na PODRÓŻ", listOf(q("4")), 200L).single()))
+        assertEquals(lists, EpisodeLists.create(lists, "  ", listOf(q("4")), 200L))
         // two made in the same moment are still two
-        assertEquals(2, EpisodeLists.create(lists, "Druga", null, 100L).map { it.id }.distinct().size)
+        assertEquals(2, EpisodeLists.create(lists, "Druga", emptyList(), 100L).map { it.id }.distinct().size)
         assertEquals(lists, EpisodeLists.rename(lists, id, " "))
     }
 
@@ -41,6 +41,28 @@ class EpisodeListsTest {
         val all = listOf("1", "2", "3").associate { url(it) to PodcastCodec.FINISHED }
         assertEquals(listOf("1", "2", "3") to 0, played(null, all))
         assertEquals(listOf("2", "3", "4"), ids(EpisodeLists.dropFinished(listOf(list), 1L, progress).single()))
+    }
+
+    @Test
+    fun severalEpisodesGoOnAListTogether() {
+        val lists = listOf(EpisodeList(1L, "X", listOf(q("1"))))
+        val some = listOf(q("1"), q("2"), q("3"))
+        // the ones already there stay, the rest joins them
+        val filled = EpisodeLists.toggle(lists, 1L, some)
+        assertEquals(listOf("1", "2", "3"), ids(filled.single()))
+        // all there: all are taken off
+        assertEquals(emptyList<String>(), ids(EpisodeLists.toggle(filled, 1L, some).single()))
+        assertEquals(listOf("1", "2", "3"), ids(EpisodeLists.create(emptyList(), "Nowa", some, 2L).single()))
+    }
+
+    @Test
+    fun aListIsChosenForStart() {
+        val lists = EpisodeLists.setOnStart(listOf(EpisodeList(1L, "A"), EpisodeList(2L, "B")), 2L, true)
+        assertEquals(listOf(false, true), lists.map { it.onStart })
+        val e = ExtrasSettings(podcastLists = lists, podcastPage = PodcastPage.SHOWS)
+        assertEquals(e, ExtrasSettings.decode(e.encode()))
+        // from a version without these
+        assertEquals(PodcastPage.LISTEN, ExtrasSettings.decode("{}").podcastPage)
     }
 
     @Test
@@ -71,8 +93,8 @@ class EpisodeListsTest {
     @Test
     fun twoPhonesShareTheLists() {
         val a = Phone(); val b = Phone()
-        a.edit(100) { EpisodeLists.create(it, "Podróż", q("1"), 100L) }
-        b.edit(110) { EpisodeLists.create(it, "Sen", q("2"), 110L) }
+        a.edit(100) { EpisodeLists.create(it, "Podróż", listOf(q("1")), 100L) }
+        b.edit(110) { EpisodeLists.create(it, "Sen", listOf(q("2")), 110L) }
         var file = b.sync(a.sync(PodcastSyncState(), 120), 121)
         a.sync(file, 122)
         assertEquals(listOf("Podróż", "Sen"), a.lists.map { it.name })
@@ -96,7 +118,7 @@ class EpisodeListsTest {
     @Test
     fun undoPutsAnEpisodeBack() {
         val a = Phone()
-        a.edit(100) { EpisodeLists.create(it, "X", q("1"), 100L) }
+        a.edit(100) { EpisodeLists.create(it, "X", listOf(q("1")), 100L) }
         val before = a.lists.single()
         a.edit(200) { EpisodeLists.remove(it, 100L, url("1")) }
         a.edit(300) { EpisodeLists.restore(it, before) }

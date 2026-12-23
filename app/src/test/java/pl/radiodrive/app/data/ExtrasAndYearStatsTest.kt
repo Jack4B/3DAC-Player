@@ -34,7 +34,6 @@ class ExtrasAndYearStatsTest {
         val today = LocalDate.of(2026, 12, 20)
         var json = ListeningStats.merge("", today, mapOf("b" to 30 * 60_000L))
         json = ListeningStats.merge(json, today.minusDays(1), mapOf("m" to 50 * 60_000L))
-        assertEquals(1.0f, ListeningStats.goalProgress(json, today, 30)!!, 0.001f)
         assertEquals(2, ListeningStats.goalDaysThisWeek(json, today, 30))
         val tops = ListeningStats.recordPlay("", "Kult", "Kaseta", "Arahja")
         val text = ListeningStats.weeklySummaryPl(json, tops, today, 30)

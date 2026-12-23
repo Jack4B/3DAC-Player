@@ -100,6 +100,7 @@ import pl.radiodrive.app.ui.components.heroTarget
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.formatSpeed
 
 /**
  * Full-screen Audioteka / Audible-inspired Audiobook Detail View.
@@ -333,7 +334,7 @@ fun AudiobookDetailScreen(
                             BookMetaPill("Postęp $pct%", highlight = true)
                         }
                         if (abs(book.playbackSpeed - 1.0f) > 0.03f) {
-                            BookMetaPill("Tempo ${String.format(Locale.US, "%.2gx", book.playbackSpeed)}")
+                            BookMetaPill("Tempo ${formatSpeed(book.playbackSpeed)}")
                         }
                         bookInfo?.publishYear?.takeIf { it.isNotBlank() }?.let { BookMetaPill(it) }
                         bookInfo?.genre?.takeIf { it.isNotBlank() }?.let { BookMetaPill(it) }

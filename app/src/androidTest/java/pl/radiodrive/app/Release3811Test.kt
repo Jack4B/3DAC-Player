@@ -125,7 +125,7 @@ class Release3811Test {
         compose.onNodeWithContentDescription("Powtarzanie").performClick()
 
         compose.runOnUiThread { state = reading }
-        assertEquals(places, listOf("1.0x", "EQ", "Zakładki", "Auto", "Więcej").map(::left))
+        assertEquals(places, listOf("1,0×", "EQ", "Zakładki", "Auto", "Więcej").map(::left))
         compose.onNodeWithContentDescription("Losowo").assertDoesNotExist()
         compose.onNodeWithText("Auto").performClick()
         assertEquals(listOf("shuffle", "repeat", "car"), pressed)

@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.PodcastSubscription
@@ -157,15 +158,15 @@ fun YouTubeSubscriptionsSheet(
                     shadowElevation = 6.dp,
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).fillMaxWidth()
                 ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Zaznaczono ${selected.size}", modifier = Modifier.weight(1f))
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Button(
+                            modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val preferRss = selected.filter { state.rss.containsKey(it) && it !in youTubeInstead }.toSet()
                                 onAdd(selected, preferRss)
                             },
                             enabled = selected.isNotEmpty()
-                        ) { Text("Dodaj do podcastów") }
+                        ) { Text(if (selected.isEmpty()) "Dodaj do podcastów" else "Dodaj do podcastów (${selected.size})", textAlign = TextAlign.Center) }
                     }
                 }
             }

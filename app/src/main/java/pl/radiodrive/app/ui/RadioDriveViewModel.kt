@@ -104,6 +104,7 @@ import pl.radiodrive.app.system.BatteryGuardHelper
 import pl.radiodrive.app.system.GitHubReleaseInfo
 import pl.radiodrive.app.system.ShizukuBridgeManager
 import pl.radiodrive.app.system.ShizukuStatusSnapshot
+import pl.radiodrive.app.ui.podcast.PodcastController
 import pl.radiodrive.app.ui.screens.ListeningStatsDetails
 import pl.radiodrive.app.ui.screens.alarmSummary
 import pl.radiodrive.app.util.TimeFormatters
@@ -447,7 +448,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                 } else showFeedback("Tego audiobooka nie ma już w bibliotece.")
             }
             RecentKind.MUSIC -> resumeRecentMusic(entry)
-            RecentKind.PODCAST -> podcastCenter.resumeRecentPodcast(entry)
+            RecentKind.PODCAST -> podcastCenter.play.resumeRecentPodcast(entry)
         }
     }
 
@@ -947,7 +948,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
                     playAudiobook(book, chapter, positionMs, applyAutoRewind = false)
                 }
             }
-            else -> podcastCenter.playEpisodeBookmark(place.toBookmark())
+            else -> podcastCenter.play.playEpisodeBookmark(place.toBookmark())
         }
     }
 
@@ -1298,11 +1299,13 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         if (radioRecording.value.active) _userFeedback.value = "Nagrywam ${station?.name.orEmpty()} do folderu Muzyka/3DAC Player."
     }
 
-    private val radioRecordingMessages = viewModelScope.launch {
-        app.radioRecorder.state.collect { st ->
-            st.message?.let {
-                _userFeedback.value = it
-                app.radioRecorder.clearMessage()
+    init {
+        viewModelScope.launch {
+            app.radioRecorder.state.collect { st ->
+                st.message?.let {
+                    _userFeedback.value = it
+                    app.radioRecorder.clearMessage()
+                }
             }
         }
     }

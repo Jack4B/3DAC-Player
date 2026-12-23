@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
@@ -33,10 +34,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.EpisodeLists
+import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.QueuedEpisode
@@ -77,7 +81,8 @@ class EpisodeListActions(
     val place: (Long, String, String?) -> Unit = { _, _, _ -> },
     val remove: (Long, String) -> Unit = { _, _ -> },
     val dropFinished: (Long) -> Unit = {},
-    val queueAll: (Long) -> Unit = {}
+    val queueAll: (Long) -> Unit = {},
+    val showOnStart: (Long, Boolean) -> Unit = { _, _ -> }
 )
 
 private fun episodesLabel(n: Int) = plural(n, "odcinek", "odcinki", "odcinków")
@@ -172,20 +177,21 @@ private fun EpisodeListHeader(model: PodcastTabModel, list: EpisodeList) {
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje listy") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                MenuLine("Zmień nazwę", Icons.Rounded.Edit) { menu = false; actions.rename(list.id) }
                 if (left.isNotEmpty()) MenuLine("Dodaj wszystkie do „Do posłuchania”", Icons.AutoMirrored.Rounded.PlaylistAdd) { menu = false; actions.queueAll(list.id) }
+                MenuLine(if (list.onStart) "Nie pokazuj na Starcie" else "Pokaż na Starcie", Icons.Rounded.Home) { menu = false; actions.showOnStart(list.id, !list.onStart) }
+                MenuLine("Zmień nazwę", Icons.Rounded.Edit) { menu = false; actions.rename(list.id) }
                 val finished = list.episodes.size - left.size
-                if (finished > 0) MenuLine("Usuń wysłuchane ($finished)", Icons.Rounded.CheckCircle) { menu = false; actions.dropFinished(list.id) }
-                MenuLine("Usuń listę", Icons.Rounded.DeleteOutline) { menu = false; actions.delete(list.id) }
+                if (finished > 0) MenuLine("Usuń wysłuchane ($finished)", Icons.Rounded.CheckCircle, removes = true) { menu = false; actions.dropFinished(list.id) }
+                MenuLine("Usuń listę", Icons.Rounded.DeleteOutline, removes = true) { menu = false; actions.delete(list.id) }
             }
         }
     }
 }
 
-/** "Dodaj do listy…": ticks on the lists the episode is on; a new list can be made here too. */
+/** "Dodaj do listy…": ticks on the lists the episode is on (all of them, when there are several); a new list can be made here too. */
 @Composable
 internal fun EpisodeListPicker(
-    item: QueuedEpisode,
+    items: List<QueuedEpisode>,
     queue: List<QueuedEpisode>,
     lists: List<EpisodeList>,
     onToggleQueue: () -> Unit,
@@ -199,7 +205,7 @@ internal fun EpisodeListPicker(
         onDismissRequest = onDismiss,
         title = { Text("Dodaj do listy") },
         text = {
-            EpisodeListChoices(item, queue, lists, onToggleQueue, onToggle, name, { name = it }) {
+            EpisodeListChoices(items, queue, lists, onToggleQueue, onToggle, name, { name = it }) {
                 onCreate(name.orEmpty())
                 name = null
             }
@@ -213,7 +219,7 @@ internal fun EpisodeListPicker(
 
 @Composable
 internal fun EpisodeListChoices(
-    item: QueuedEpisode,
+    items: List<QueuedEpisode>,
     queue: List<QueuedEpisode>,
     lists: List<EpisodeList>,
     onToggleQueue: () -> Unit,
@@ -225,15 +231,15 @@ internal fun EpisodeListChoices(
 ) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Text(
-            item.episode.title,
+            items.singleOrNull()?.episode?.title ?: "Zaznaczone: ${episodesLabel(items.size)}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(bottom = 8.dp)
         )
-        PickerLine("Do posłuchania", queue.size, PodcastQueue.contains(queue, item.audioUrl), onToggleQueue)
-        lists.forEach { list -> PickerLine(list.name, list.episodes.size, list.has(item.audioUrl)) { onToggle(list.id) } }
+        PickerLine("Do posłuchania", queue.size, items.all { PodcastQueue.contains(queue, it.audioUrl) }, onToggleQueue)
+        lists.forEach { list -> PickerLine(list.name, list.episodes.size, items.all { list.has(it.audioUrl) }) { onToggle(list.id) } }
         if (name == null) {
             TextButton(onClick = { onName("") }) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -262,5 +268,48 @@ private fun PickerLine(name: String, count: Int, on: Boolean, onToggle: () -> Un
         Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.padding(horizontal = 12.dp))
         Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("$count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+    }
+}
+
+/** The lists chosen for the Start screen: a tap opens one, the button plays it. */
+internal fun LazyListScope.startListItems(podcasts: PodcastTabModel, onOpenTab: () -> Unit) {
+    podcasts.extras.podcastLists.filter { it.onStart && it.episodes.isNotEmpty() }.forEach { list ->
+        item(key = "home_list_${list.id}") {
+            StartListCard(
+                list, podcasts.progress,
+                onOpen = { podcasts.actions.lists.open(list.id); onOpenTab() },
+                onPlay = { podcasts.actions.lists.play(list.id, null) }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun StartListCard(list: EpisodeList, progress: Map<String, Long>, onOpen: () -> Unit, onPlay: () -> Unit) {
+    val left = PodcastQueue.withoutFinished(list.episodes, progress)
+    val leftMs = ListenNext.remainingMs(left, progress)
+    val first = left.firstOrNull() ?: list.episodes.first()
+    Surface(onClick = onOpen, shape = AppShapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CoverArtworkBox(
+                artworkPathOrUrl = first.episode.coverFor(first.subscription),
+                fallbackLabel = list.name,
+                fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                cornerRadius = Corners.small,
+                modifier = Modifier.size(56.dp)
+            )
+            Column(Modifier.weight(1f)) {
+                Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (left.isEmpty()) "wszystko wysłuchane"
+                    else listOf(episodesLabel(left.size), if (leftMs > 0L) TimeFormatters.formatCompactRemaining(leftMs) else "").filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledTonalIconButton(onClick = onPlay) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Graj listę: ${list.name}") }
+        }
     }
 }

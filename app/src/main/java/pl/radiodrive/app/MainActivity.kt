@@ -118,6 +118,7 @@ import pl.radiodrive.app.ui.screens.EpisodeAboutSheet
 import pl.radiodrive.app.ui.screens.EpisodeBookmarksSheet
 import pl.radiodrive.app.ui.screens.EpisodeListActions
 import pl.radiodrive.app.ui.screens.EpisodeListPicker
+import pl.radiodrive.app.ui.screens.EpisodeSelectionActions
 import pl.radiodrive.app.ui.screens.EqualizerSheet
 import pl.radiodrive.app.ui.screens.GlobalSearchActions
 import pl.radiodrive.app.ui.screens.GlobalSearchSheet
@@ -216,7 +217,7 @@ class MainActivity : ComponentActivity() {
                 }
                 intent.getIntExtra(LaunchActions.EXTRA_NOTIFICATION_ID, 0).takeIf { it != 0 }?.let { NotificationManagerCompat.from(this).cancel(it) }
                 if (feedUrl.isNotBlank() && audioUrl.isNotBlank()) {
-                    viewModel.podcastCenter.playNewEpisode(feedUrl, audioUrl, known) { pageRequest.value = PageRequest(LaunchActions.OPEN_PLAYER) }
+                    viewModel.podcastCenter.play.playNewEpisode(feedUrl, audioUrl, known) { pageRequest.value = PageRequest(LaunchActions.OPEN_PLAYER) }
                 }
             }
             Intent.ACTION_SEND -> {
@@ -331,20 +332,20 @@ class MainActivity : ComponentActivity() {
                 PodcastActions(
                     search = {}, addByUrl = {}, open = {}, closeFeed = {}, subscribe = {}, unsubscribe = {},
                     play = { _, _ -> }, markPlayed = { _, _ -> },
-                    setNotify = viewModel.podcastCenter::setPodcastNotify,
-                    setAutoDownload = viewModel.podcastCenter::setPodcastAutoDownload,
-                    setDownloadLimit = viewModel.podcastCenter::setPodcastDownloadLimit,
-                    setPrefetchNext = viewModel.podcastCenter::setPodcastPrefetchNext,
-                    downloadsUsed = viewModel.podcastCenter::podcastDownloadsUsed,
-                    clearDownloads = viewModel.podcastCenter::clearPodcastDownloads,
-                    setAutoHideDays = viewModel.podcastCenter::setPodcastAutoHideDays,
-                    setDigest = viewModel.podcastCenter::setPodcastDigest,
-                    setPremiereToQueue = viewModel.podcastCenter::setPremiereToQueue,
-                    setSponsorBlock = viewModel.podcastCenter::setSponsorBlock,
-                    setContinueQueue = viewModel.podcastCenter::setPodcastContinueQueue,
-                    setYouTubeApiKey = viewModel.podcastCenter::setYouTubeApiKey,
-                    setLeveling = viewModel.podcastCenter::setPodcastLeveling,
-                    setForYou = viewModel.podcastCenter::setPodcastForYou
+                    setNotify = viewModel.podcastCenter.settings::setPodcastNotify,
+                    setAutoDownload = viewModel.podcastCenter.settings::setPodcastAutoDownload,
+                    setDownloadLimit = viewModel.podcastCenter.settings::setPodcastDownloadLimit,
+                    setPrefetchNext = viewModel.podcastCenter.settings::setPodcastPrefetchNext,
+                    downloadsUsed = viewModel.podcastCenter.manage::podcastDownloadsUsed,
+                    clearDownloads = viewModel.podcastCenter.manage::clearPodcastDownloads,
+                    setAutoHideDays = viewModel.podcastCenter.settings::setPodcastAutoHideDays,
+                    setDigest = viewModel.podcastCenter.settings::setPodcastDigest,
+                    setPremiereToQueue = viewModel.podcastCenter.settings::setPremiereToQueue,
+                    setSponsorBlock = viewModel.podcastCenter.settings::setSponsorBlock,
+                    setContinueQueue = viewModel.podcastCenter.settings::setPodcastContinueQueue,
+                    setYouTubeApiKey = viewModel.podcastCenter.settings::setYouTubeApiKey,
+                    setLeveling = viewModel.podcastCenter.settings::setPodcastLeveling,
+                    setForYou = viewModel.podcastCenter.settings::setPodcastForYou
                 )
             }
             val openAlbumDetail: (OfflineGroup) -> Unit = { group ->
@@ -564,24 +565,24 @@ class MainActivity : ComponentActivity() {
             if (showEpisodeBookmarks) {
                 EpisodeBookmarksSheet(
                     bookmarks = episodeBookmarks,
-                    onPlay = { showEpisodeBookmarks = false; viewModel.podcastCenter.playEpisodeBookmark(it) },
+                    onPlay = { showEpisodeBookmarks = false; viewModel.podcastCenter.play.playEpisodeBookmark(it) },
                     onDelete = viewModel.podcastCenter::deleteEpisodeBookmark,
                     onDismiss = { showEpisodeBookmarks = false }
                 )
             }
             val podcastLibraryForPlayer by viewModel.podcastCenter.podcastLibrary.collectAsStateWithLifecycle()
-            val youTubeCatalog by viewModel.podcastCenter.youTubeCatalog.collectAsStateWithLifecycle()
+            val youTubeCatalog by viewModel.podcastCenter.youTube.youTubeCatalog.collectAsStateWithLifecycle()
             val recentPlays by viewModel.recentPlays.collectAsStateWithLifecycle()
             val podcastUndo by viewModel.podcastCenter.podcastUndo.collectAsStateWithLifecycle()
             var showYouTubeSubs by rememberSaveable { mutableStateOf(false) }
-            val podcastRemoval by viewModel.podcastCenter.podcastRemoval.collectAsStateWithLifecycle()
-            val youTubeSubsState by viewModel.podcastCenter.youTubeSubs.collectAsStateWithLifecycle()
+            val podcastRemoval by viewModel.podcastCenter.manage.podcastRemoval.collectAsStateWithLifecycle()
+            val youTubeSubsState by viewModel.podcastCenter.youTube.youTubeSubs.collectAsStateWithLifecycle()
             val opmlExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("text/x-opml")
-            ) { uri -> if (uri != null) viewModel.podcastCenter.exportOpml(uri) }
+            ) { uri -> if (uri != null) viewModel.podcastCenter.manage.exportOpml(uri) }
             val opmlImportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) viewModel.podcastCenter.importOpml(uri) }
+            ) { uri -> if (uri != null) viewModel.podcastCenter.manage.importOpml(uri) }
             // ---- Google sign-in for the YouTube subscriptions list (read-only) ----
             val youTubeAuthLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -590,12 +591,12 @@ class MainActivity : ComponentActivity() {
                     Identity.getAuthorizationClient(this@MainActivity)
                         .getAuthorizationResultFromIntent(result.data).accessToken
                 }.getOrNull()
-                if (token != null) viewModel.podcastCenter.onYouTubeAccessToken(token, interactive = true)
-                else viewModel.podcastCenter.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
+                if (token != null) viewModel.podcastCenter.youTube.onYouTubeAccessToken(token, interactive = true)
+                else viewModel.podcastCenter.youTube.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
             }
             /** [interactive]: may show Google's account and consent screens; otherwise only a silent refresh. */
             fun requestYouTubeAccess(interactive: Boolean) {
-                if (interactive) viewModel.podcastCenter.onYouTubeLoginStarted()
+                if (interactive) viewModel.podcastCenter.youTube.onYouTubeLoginStarted()
                 val request = AuthorizationRequest.builder()
                     .setRequestedScopes(listOf(Scope(YouTubeApi.SCOPE)))
                     .build()
@@ -608,17 +609,17 @@ class MainActivity : ComponentActivity() {
                                 auth.hasResolution() && pending != null -> if (interactive) {
                                     youTubeAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
                                 }
-                                auth.accessToken != null -> viewModel.podcastCenter.onYouTubeAccessToken(auth.accessToken!!, interactive)
-                                interactive -> viewModel.podcastCenter.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
+                                auth.accessToken != null -> viewModel.podcastCenter.youTube.onYouTubeAccessToken(auth.accessToken!!, interactive)
+                                interactive -> viewModel.podcastCenter.youTube.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE)
                             }
                         }
-                        .addOnFailureListener { if (interactive) viewModel.podcastCenter.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE) }
-                }.onFailure { if (interactive) viewModel.podcastCenter.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE) }
+                        .addOnFailureListener { if (interactive) viewModel.podcastCenter.youTube.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE) }
+                }.onFailure { if (interactive) viewModel.podcastCenter.youTube.onYouTubeLoginFailed(YOUTUBE_LOGIN_UNAVAILABLE) }
             }
-            val ytNewChannels by viewModel.podcastCenter.ytNewChannels.collectAsStateWithLifecycle()
+            val ytNewChannels by viewModel.podcastCenter.youTube.ytNewChannels.collectAsStateWithLifecycle()
             val youTubeSubsLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) viewModel.podcastCenter.loadYouTubeSubscriptions(uri) }
+            ) { uri -> if (uri != null) viewModel.podcastCenter.youTube.loadYouTubeSubscriptions(uri) }
             var showYouTubeImport by rememberSaveable { mutableStateOf(false) }
             var youTubeImportText by rememberSaveable { mutableStateOf("") }
             val youTubeImportState by viewModel.youTubeImport.youTubeImport.collectAsStateWithLifecycle()
@@ -644,7 +645,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.youTubeImport.importYouTubeText(url)
                     } else if (YouTubeLinkResolver.isYouTubeUrl(url)) {
                         // A channel or video from the YouTube app: one-tap "Dodać kanał?".
-                        viewModel.podcastCenter.prepareSharedYouTube(url)
+                        viewModel.podcastCenter.youTube.prepareSharedYouTube(url)
                     } else {
                         podcastTabRequest++
                         viewModel.podcastCenter.addPodcastByUrl(url)
@@ -687,29 +688,29 @@ class MainActivity : ComponentActivity() {
                 else {
                     viewModel.podcastCenter.closePodcastFeed()
                     viewModel.podcastCenter.closePodcastDirectory()
-                    viewModel.podcastCenter.openPodcastInbox()
+                    viewModel.podcastCenter.openNewEpisodes()
                 }
             }
             val podcastSubs by viewModel.podcastCenter.podcasts.collectAsStateWithLifecycle()
-            val sharedYouTube by viewModel.podcastCenter.sharedYouTube.collectAsStateWithLifecycle()
+            val sharedYouTube by viewModel.podcastCenter.youTube.sharedYouTube.collectAsStateWithLifecycle()
             sharedYouTube?.let { shared ->
                 SharedYouTubeDialog(
                     state = shared,
                     onFollow = { channel ->
-                        viewModel.podcastCenter.dismissSharedYouTube()
+                        viewModel.podcastCenter.youTube.dismissSharedYouTube()
                         podcastTabRequest++
                         viewModel.podcastCenter.openPodcast(channel, subscribeOnSuccess = true)
                     },
                     onOpenChannel = { channel ->
-                        viewModel.podcastCenter.dismissSharedYouTube()
+                        viewModel.podcastCenter.youTube.dismissSharedYouTube()
                         podcastTabRequest++
                         viewModel.podcastCenter.openPodcast(channel)
                     },
                     onPlayVideo = { meta, id ->
-                        viewModel.podcastCenter.dismissSharedYouTube()
-                        viewModel.podcastCenter.playPodcastEpisode(YouTubeChannels.singleVideoFeed(meta, id), 0)
+                        viewModel.podcastCenter.youTube.dismissSharedYouTube()
+                        viewModel.podcastCenter.play.playPodcastEpisode(YouTubeChannels.singleVideoFeed(meta, id), 0)
                     },
-                    onDismiss = viewModel.podcastCenter::dismissSharedYouTube
+                    onDismiss = viewModel.podcastCenter.youTube::dismissSharedYouTube
                 )
             }
             val radioRecording by viewModel.radioRecording.collectAsStateWithLifecycle()
@@ -841,7 +842,7 @@ class MainActivity : ComponentActivity() {
                     playBookmark = viewModel::playBookmark,
                     playPlaylist = { viewModel.playlists.playPlaylist(it) },
                     openPodcast = { sub -> viewModel.podcastCenter.openPodcast(sub); showGlobalSearch = false; podcastTabRequest++ },
-                    playEpisode = viewModel.podcastCenter::playPodcastEpisode,
+                    playEpisode = viewModel.podcastCenter.play::playPodcastEpisode,
                     showInTab = { libraryFilter = it }
                 )
                 GlobalSearchSheet(
@@ -964,9 +965,9 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { showListeningStats = false },
                     onSetGoal = viewModel.settings::setDailyGoal,
                     onSetWeeklySummary = viewModel.settings::setWeeklySummary,
-                    onUnsubscribePodcast = viewModel.podcastCenter::unsubscribePodcast,
+                    onUnsubscribePodcast = viewModel.podcastCenter.manage::unsubscribePodcast,
                     removal = podcastRemoval,
-                    onUndoRemoval = viewModel.podcastCenter::undoPodcastRemoval,
+                    onUndoRemoval = viewModel.podcastCenter.manage::undoPodcastRemoval,
                     onOpenYearSummary = { showListeningStats = false; showYearSummary = true }.takeIf { yearSummaries.isNotEmpty() }
                 )
             }
@@ -999,70 +1000,77 @@ class MainActivity : ComponentActivity() {
                     val silenceSaved by viewModel.podcastCenter.silenceSaved.collectAsStateWithLifecycle()
                     val podcastActions = remember(viewModel) {
                         PodcastActions(
-                            search = viewModel.podcastCenter::searchPodcasts,
+                            search = viewModel.podcastCenter.search::searchPodcasts,
                             addByUrl = viewModel.podcastCenter::addPodcastByUrl,
                             open = { viewModel.podcastCenter.openPodcast(it) },
                             closeFeed = viewModel.podcastCenter::closePodcastFeed,
                             subscribe = viewModel.podcastCenter::subscribePodcast,
-                            unsubscribe = viewModel.podcastCenter::unsubscribePodcast,
-                            play = viewModel.podcastCenter::playPodcastEpisode,
-                            markPlayed = viewModel.podcastCenter::markPodcastEpisodePlayed,
+                            unsubscribe = viewModel.podcastCenter.manage::unsubscribePodcast,
+                            play = viewModel.podcastCenter.play::playPodcastEpisode,
+                            markPlayed = viewModel.podcastCenter.episodes::markPodcastEpisodePlayed,
                             setPrefs = viewModel.podcastCenter::setPodcastPrefs,
-                            setNotify = viewModel.podcastCenter::setPodcastNotify,
-                            setAutoDownload = viewModel.podcastCenter::setPodcastAutoDownload,
-                            loadChapters = viewModel.podcastCenter::loadPodcastChapters,
-                            playAt = viewModel.podcastCenter::playPodcastEpisodeAt,
+                            setNotify = viewModel.podcastCenter.settings::setPodcastNotify,
+                            setAutoDownload = viewModel.podcastCenter.settings::setPodcastAutoDownload,
+                            loadChapters = viewModel.podcastCenter.details::loadPodcastChapters,
+                            playAt = viewModel.podcastCenter.play::playPodcastEpisodeAt,
                             browseCategory = viewModel.podcastCenter::browsePodcastCategory,
                             closeDirectory = viewModel.podcastCenter::closePodcastDirectory,
-                            toggleQueue = viewModel.podcastCenter::togglePodcastQueue,
-                            placeInQueue = viewModel.podcastCenter::placeInPodcastQueue,
-                            toggleReminder = viewModel.podcastCenter::togglePremiereReminder,
-                            removeFromQueue = viewModel.podcastCenter::removeFromPodcastQueue,
-                            playQueue = viewModel.podcastCenter::playPodcastQueue,
-                            clearSearch = viewModel.podcastCenter::clearPodcastSearch,
+                            toggleQueue = viewModel.podcastCenter.episodes::togglePodcastQueue,
+                            placeInQueue = viewModel.podcastCenter.episodes::placeInPodcastQueue,
+                            toggleReminder = viewModel.podcastCenter.episodes::togglePremiereReminder,
+                            removeFromQueue = viewModel.podcastCenter.episodes::removeFromPodcastQueue,
+                            playQueue = viewModel.podcastCenter.play::playPodcastQueue,
+                            clearSearch = viewModel.podcastCenter.search::clearPodcastSearch,
                             loadLibrary = viewModel.podcastCenter::loadPodcastLibrary,
                             refreshLibrary = viewModel.podcastCenter::refreshPodcastLibrary,
                             followYouTubeChannel = viewModel.podcastCenter::followYouTubeChannel,
                             openManage = { showPodcastManage = true },
-                            undoRemoval = viewModel.podcastCenter::undoPodcastRemoval,
+                            undoRemoval = viewModel.podcastCenter.manage::undoPodcastRemoval,
                             reviewNewYouTube = {
-                                viewModel.podcastCenter.reviewNewYouTubeChannels()
+                                viewModel.podcastCenter.youTube.reviewNewYouTubeChannels()
                                 showYouTubeSubs = true
                             },
-                            dismissNewYouTube = viewModel.podcastCenter::dismissNewYouTubeChannels,
-                            openInbox = viewModel.podcastCenter::openPodcastInbox,
-                            closeInbox = viewModel.podcastCenter::closePodcastInbox,
+                            dismissNewYouTube = viewModel.podcastCenter.youTube::dismissNewYouTubeChannels,
+                            openPage = viewModel.podcastCenter::openPage,
                             setInboxView = viewModel.podcastCenter::setPodcastInboxView,
                             setInboxFilter = viewModel.podcastCenter::setPodcastInboxFilter,
-                            markPlayedMany = viewModel.podcastCenter::markPodcastEpisodesPlayed,
-                            dismissMany = viewModel.podcastCenter::dismissPodcastEpisodes,
-                            queueMany = viewModel.podcastCenter::queuePodcastEpisodes,
-                            download = viewModel.podcastCenter::downloadPodcastEpisode,
-                            setAutoHideDays = viewModel.podcastCenter::setPodcastAutoHideDays,
-                            setDigest = viewModel.podcastCenter::setPodcastDigest,
-                            setSponsorBlock = viewModel.podcastCenter::setSponsorBlock,
-                            playSet = viewModel.podcastCenter::playPodcastSet,
+                            markPlayedMany = viewModel.podcastCenter.episodes::markPodcastEpisodesPlayed,
+                            dismissMany = viewModel.podcastCenter.episodes::dismissPodcastEpisodes,
+                            queueMany = viewModel.podcastCenter.episodes::queuePodcastEpisodes,
+                            download = viewModel.podcastCenter.episodes::downloadPodcastEpisode,
+                            setAutoHideDays = viewModel.podcastCenter.settings::setPodcastAutoHideDays,
+                            setDigest = viewModel.podcastCenter.settings::setPodcastDigest,
+                            setSponsorBlock = viewModel.podcastCenter.settings::setSponsorBlock,
+                            playSet = viewModel.podcastCenter.play::playPodcastSet,
                             openSettings = openPodcastSettings,
-                            searchYouTube = viewModel.podcastCenter::searchYouTube,
-                            searchEpisodes = viewModel.podcastCenter::searchMyEpisodes,
-                            filterFeed = viewModel.podcastCenter::filterOpenPodcast,
-                            playListenNext = viewModel.podcastCenter::playListenNext,
+                            searchYouTube = viewModel.podcastCenter.search::searchYouTube,
+                            searchEpisodes = viewModel.podcastCenter.search::searchMyEpisodes,
+                            filterFeed = viewModel.podcastCenter.search::filterOpenPodcast,
+                            playListenNext = viewModel.podcastCenter.play::playListenNext,
                             setGroup = viewModel.podcastCenter::setPodcastGroupFilter,
-                            assignGroup = viewModel.podcastCenter::setPodcastGroup,
-                            clearSearches = viewModel.podcastCenter::clearPodcastSearches,
+                            assignGroup = viewModel.podcastCenter.manage::setPodcastGroup,
+                            clearSearches = viewModel.podcastCenter.search::clearPodcastSearches,
                             openBookmarks = { showEpisodeBookmarks = true },
-                            showInfo = viewModel.podcastCenter::openEpisodeInfo,
-                            pickLists = viewModel.podcastCenter::pickEpisodeLists,
+                            showInfo = viewModel.podcastCenter.details::openEpisodeInfo,
+                            pickLists = viewModel.podcastCenter.lists::pickEpisodeLists,
                             lists = EpisodeListActions(
-                                open = viewModel.podcastCenter::openEpisodeList,
-                                close = viewModel.podcastCenter::closeEpisodeList,
-                                play = viewModel.podcastCenter::playEpisodeList,
-                                rename = viewModel.podcastCenter::askEpisodeListName,
-                                delete = viewModel.podcastCenter::deleteEpisodeList,
-                                place = viewModel.podcastCenter::placeOnEpisodeList,
-                                remove = viewModel.podcastCenter::removeFromEpisodeList,
-                                dropFinished = viewModel.podcastCenter::dropFinishedFromEpisodeList,
-                                queueAll = viewModel.podcastCenter::queueEpisodeList
+                                open = viewModel.podcastCenter.lists::openEpisodeList,
+                                close = viewModel.podcastCenter.lists::closeEpisodeList,
+                                play = viewModel.podcastCenter.lists::playEpisodeList,
+                                rename = viewModel.podcastCenter.lists::askEpisodeListName,
+                                delete = viewModel.podcastCenter.lists::deleteEpisodeList,
+                                place = viewModel.podcastCenter.lists::placeOnEpisodeList,
+                                remove = viewModel.podcastCenter.lists::removeFromEpisodeList,
+                                dropFinished = viewModel.podcastCenter.lists::dropFinishedFromEpisodeList,
+                                queueAll = viewModel.podcastCenter.lists::queueEpisodeList,
+                                showOnStart = viewModel.podcastCenter.lists::showListOnStart
+                            ),
+                            select = viewModel.podcastCenter::select,
+                            selection = EpisodeSelectionActions(
+                                clear = viewModel.podcastCenter::clearSelection,
+                                queue = viewModel.podcastCenter.episodes::queueSelected,
+                                pickLists = viewModel.podcastCenter.lists::pickListsForSelected,
+                                markPlayed = viewModel.podcastCenter.episodes::markSelectedPlayed
                             )
                         )
                     }
@@ -1081,43 +1089,43 @@ class MainActivity : ComponentActivity() {
                         bookmarkCount = episodeBookmarks.size,
                         recentPlays = recentPlays
                     )
-                    val episodeInfo by viewModel.podcastCenter.episodeInfo.collectAsStateWithLifecycle()
+                    val episodeInfo by viewModel.podcastCenter.details.episodeInfo.collectAsStateWithLifecycle()
                     episodeInfo?.let { info ->
                         EpisodeAboutSheet(
                             info = info,
                             stored = podcastProgress[info.episode.audioUrl],
-                            onPlay = { at -> viewModel.podcastCenter.closeEpisodeInfo(); viewModel.podcastCenter.playEpisodeOf(info.subscription, info.episode, at) },
-                            onPickLists = { viewModel.podcastCenter.pickEpisodeLists(info.subscription, info.episode) },
+                            onPlay = { at -> viewModel.podcastCenter.details.closeEpisodeInfo(); viewModel.podcastCenter.play.playEpisodeOf(info.subscription, info.episode, at) },
+                            onPickLists = { viewModel.podcastCenter.lists.pickEpisodeLists(info.subscription, info.episode) },
                             onOpenPodcast = {
-                                viewModel.podcastCenter.closeEpisodeInfo()
+                                viewModel.podcastCenter.details.closeEpisodeInfo()
                                 viewModel.podcastCenter.openPodcast(info.subscription)
                             },
-                            onDismiss = viewModel.podcastCenter::closeEpisodeInfo
+                            onDismiss = viewModel.podcastCenter.details::closeEpisodeInfo
                         )
                     }
-                    val listPick by viewModel.podcastCenter.listPick.collectAsStateWithLifecycle()
-                    listPick?.let { item ->
+                    val listPick by viewModel.podcastCenter.lists.listPick.collectAsStateWithLifecycle()
+                    if (listPick.isNotEmpty()) {
                         EpisodeListPicker(
-                            item = item,
+                            items = listPick,
                             queue = extrasState.podcastQueue,
                             lists = extrasState.podcastLists,
-                            onToggleQueue = { viewModel.podcastCenter.togglePodcastQueue(item.subscription, item.episode) },
-                            onToggle = { id -> viewModel.podcastCenter.toggleOnEpisodeList(id, item) },
-                            onCreate = { name -> viewModel.podcastCenter.createEpisodeList(name, item) },
-                            onDismiss = viewModel.podcastCenter::closeListPick
+                            onToggleQueue = { viewModel.podcastCenter.episodes.toggleQueue(listPick) },
+                            onToggle = { id -> viewModel.podcastCenter.lists.toggleOnEpisodeList(id, listPick) },
+                            onCreate = { name -> viewModel.podcastCenter.lists.createEpisodeList(name, listPick) },
+                            onDismiss = viewModel.podcastCenter.lists::closeListPick
                         )
                     }
-                    val listRenamed by viewModel.podcastCenter.listRenamed.collectAsStateWithLifecycle()
+                    val listRenamed by viewModel.podcastCenter.lists.listRenamed.collectAsStateWithLifecycle()
                     extrasState.podcastLists.firstOrNull { it.id == listRenamed }?.let { list ->
                         PlaylistNameDialog(
                             title = "Zmień nazwę",
                             initial = list.name,
                             confirmLabel = "Zapisz",
                             onConfirm = { name ->
-                                viewModel.podcastCenter.renameEpisodeList(list.id, name)
-                                viewModel.podcastCenter.askEpisodeListName(null)
+                                viewModel.podcastCenter.lists.renameEpisodeList(list.id, name)
+                                viewModel.podcastCenter.lists.askEpisodeListName(null)
                             },
-                            onDismiss = { viewModel.podcastCenter.askEpisodeListName(null) },
+                            onDismiss = { viewModel.podcastCenter.lists.askEpisodeListName(null) },
                             label = "Nazwa listy"
                         )
                     }
@@ -1129,13 +1137,13 @@ class MainActivity : ComponentActivity() {
                                     podcastTabRequest++
                                     viewModel.podcastCenter.openPodcast(sub)
                                 },
-                                setSort = viewModel.podcastCenter::setPodcastSort,
-                                assignGroup = viewModel.podcastCenter::setPodcastGroup,
-                                move = viewModel.podcastCenter::movePodcast,
-                                unsubscribe = viewModel.podcastCenter::unsubscribePodcasts,
-                                undo = viewModel.podcastCenter::undoPodcastRemoval,
-                                markAllPlayed = viewModel.podcastCenter::markPodcastPlayed,
-                                deleteDownloads = viewModel.podcastCenter::deletePodcastDownloads,
+                                setSort = viewModel.podcastCenter.manage::setPodcastSort,
+                                assignGroup = viewModel.podcastCenter.manage::setPodcastGroup,
+                                move = viewModel.podcastCenter.manage::movePodcast,
+                                unsubscribe = viewModel.podcastCenter.manage::unsubscribePodcasts,
+                                undo = viewModel.podcastCenter.manage::undoPodcastRemoval,
+                                markAllPlayed = viewModel.podcastCenter.episodes::markPodcastPlayed,
+                                deleteDownloads = viewModel.podcastCenter.manage::deletePodcastDownloads,
                                 refresh = viewModel.podcastCenter::refreshPodcast,
                                 exportOpml = { opmlExportLauncher.launch("3DAC-podcasty.opml") },
                                 importOpml = { opmlImportLauncher.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "application/octet-stream", "*/*")) },
@@ -1143,7 +1151,7 @@ class MainActivity : ComponentActivity() {
                                     showPodcastManage = false
                                     showYouTubeSubs = true
                                 },
-                                downloadSizes = viewModel.podcastCenter::podcastDownloadSizes
+                                downloadSizes = viewModel.podcastCenter.manage::podcastDownloadSizes
                             )
                         }
                         PodcastManageSheet(
@@ -1159,7 +1167,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // Weekly, while the Podcasts tab is in use: new YouTube subscriptions (signed-in users only).
                     LaunchedEffect(podcastTabRequest, podcastSubs.size, extrasState.ytConnected) {
-                        if (viewModel.podcastCenter.youTubeCheckDue()) requestYouTubeAccess(interactive = false)
+                        if (viewModel.podcastCenter.youTube.youTubeCheckDue()) requestYouTubeAccess(interactive = false)
                     }
                     if (showYouTubeSubs) {
                         YouTubeSubscriptionsSheet(
@@ -1168,14 +1176,14 @@ class MainActivity : ComponentActivity() {
                             loginOpen = youTubeCatalog.youtubeLogin,
                             connected = extrasState.ytConnected,
                             onSignIn = { requestYouTubeAccess(interactive = true) },
-                            onDisconnect = viewModel.podcastCenter::disconnectYouTube,
+                            onDisconnect = viewModel.podcastCenter.youTube::disconnectYouTube,
                             onPickCsv = { youTubeSubsLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream")) },
-                            onCheckRss = viewModel.podcastCenter::checkYouTubeSubscriptionsRss,
+                            onCheckRss = viewModel.podcastCenter.youTube::checkYouTubeSubscriptionsRss,
                             onAdd = { selected, preferRss ->
-                                viewModel.podcastCenter.addYouTubeChannels(selected, preferRss)
+                                viewModel.podcastCenter.youTube.addYouTubeChannels(selected, preferRss)
                                 showYouTubeSubs = false
                             },
-                            onReset = viewModel.podcastCenter::clearYouTubeSubscriptions,
+                            onReset = viewModel.podcastCenter.youTube::clearYouTubeSubscriptions,
                             onDismiss = { showYouTubeSubs = false }
                         )
                     }
@@ -1401,12 +1409,12 @@ class MainActivity : ComponentActivity() {
                         val playingEpisode = remember(playingTrack?.uriString, podcastLibraryForPlayer.feeds) {
                             viewModel.podcastCenter.podcastEpisodeFor(playingTrack)
                         }
-                        val episodeDetails by viewModel.podcastCenter.episodeDetails.collectAsStateWithLifecycle()
-                        val episodeTranscript by viewModel.podcastCenter.transcript.collectAsStateWithLifecycle()
+                        val episodeDetails by viewModel.podcastCenter.details.episodeDetails.collectAsStateWithLifecycle()
+                        val episodeTranscript by viewModel.podcastCenter.details.transcript.collectAsStateWithLifecycle()
                         val playingDetails = playingTrack?.let { episodeDetails[it.uriString] }
                         LaunchedEffect(playingTrack?.uriString, playingEpisode != null) {
                             if (playingTrack != null && playingEpisode != null) {
-                                viewModel.podcastCenter.loadEpisodeDetails(playingTrack.uriString, playingEpisode.second, playingTrack.durationMs)
+                                viewModel.podcastCenter.details.loadEpisodeDetails(playingTrack.uriString, playingEpisode.second, playingTrack.durationMs)
                             }
                         }
                         CoverTheme(state) {
@@ -1429,10 +1437,10 @@ class MainActivity : ComponentActivity() {
                                 state.currentAudiobook?.takeIf { it.isCompleted }?.let { AudiobookSeries.next(it.id, bookSeries) }
                             },
                             transcript = episodeTranscript?.takeIf { it.audioUrl == playingTrack?.uriString && !it.loading }?.lines,
-                            onReadDescription = { playingTrack?.let { viewModel.podcastCenter.loadWholeDescription(it.uriString) } },
+                            onReadDescription = { playingTrack?.let { viewModel.podcastCenter.details.loadWholeDescription(it.uriString) } },
                             onLoadTranscript = {
                                 val url = playingEpisode?.second?.transcriptUrl.orEmpty()
-                                if (playingTrack != null && url.isNotBlank()) viewModel.podcastCenter.loadTranscript(playingTrack.uriString, url)
+                                if (playingTrack != null && url.isNotBlank()) viewModel.podcastCenter.details.loadTranscript(playingTrack.uriString, url)
                             },
                             episodeBookmarks = playingTrack?.let { EpisodeBookmarks.ofEpisode(episodeBookmarks, it.uriString) }.orEmpty(),
                             onAddEpisodeBookmark = viewModel.podcastCenter::addEpisodeBookmark,
@@ -1442,7 +1450,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onGoToPlace = { haptics.step(); viewModel.goToPlace(it) },
                             voiceLeveling = extrasState.podcastLeveling,
-                            onSetVoiceLeveling = viewModel.podcastCenter::setPodcastLeveling,
+                            onSetVoiceLeveling = viewModel.podcastCenter.settings::setPodcastLeveling,
                             onSetPodcastSpeed = { sp ->
                                 playingEpisode?.first?.feedUrl?.let { url -> viewModel.podcastCenter.setPodcastPrefs(url, extrasState.prefsFor(url).copy(speed = sp)) }
                             },

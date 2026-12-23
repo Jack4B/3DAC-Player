@@ -305,34 +305,10 @@ fun PlaylistDetailSheet(
                         Icon(Icons.Rounded.MoreVert, contentDescription = "Opcje playlisty")
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        if (readOnly) {
-                            DropdownMenuItem(
-                                text = { Text("Zapisz jako zwykłą playlistę") },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    actions.create(playlist.name, resolved.filterNotNull())
-                                }
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("Zmień nazwę") },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                onClick = { showMenu = false; renaming = true }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Eksportuj do M3U") },
-                            leadingIcon = { Icon(Icons.Rounded.FileDownload, contentDescription = null) },
-                            onClick = { showMenu = false; actions.exportM3u(playlist.id) }
-                        )
-                        if (!readOnly) {
-                            DropdownMenuItem(
-                                text = { Text("Usuń playlistę") },
-                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                                onClick = { showMenu = false; confirmDelete = true }
-                            )
-                        }
+                        if (readOnly) MenuLine("Zapisz jako zwykłą playlistę", Icons.Rounded.Edit) { showMenu = false; actions.create(playlist.name, resolved.filterNotNull()) }
+                        else MenuLine("Zmień nazwę", Icons.Rounded.Edit) { showMenu = false; renaming = true }
+                        MenuLine("Eksportuj do M3U", Icons.Rounded.FileDownload) { showMenu = false; actions.exportM3u(playlist.id) }
+                        if (!readOnly) MenuLine("Usuń playlistę", Icons.Rounded.DeleteOutline, removes = true) { showMenu = false; confirmDelete = true }
                     }
                 }
             }

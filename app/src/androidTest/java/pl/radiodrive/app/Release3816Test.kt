@@ -30,10 +30,11 @@ import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastLibraryState
+import pl.radiodrive.app.data.PodcastPage
 import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.model.AppThemeMode
-import pl.radiodrive.app.ui.PodcastController
+import pl.radiodrive.app.ui.podcast.EpisodeDetailsLoader
 import pl.radiodrive.app.ui.screens.EpisodeAbout
 import pl.radiodrive.app.ui.screens.EpisodeListActions
 import pl.radiodrive.app.ui.screens.EpisodeListChoices
@@ -87,7 +88,7 @@ class Release3816Test {
 
     @Test
     fun aNewEpisodeHasItsMenu() {
-        showTab(ExtrasSettings(podcastInboxSinceMs = 1L, podcastSubscribedAt = mapOf(sub.feedUrl to 1L)), episodes = 1)
+        showTab(ExtrasSettings(podcastPage = PodcastPage.NEW, podcastInboxSinceMs = 1L, podcastSubscribedAt = mapOf(sub.feedUrl to 1L)), episodes = 1)
         choose("Więcej: Odcinek 1", "Opis odcinka")
         choose("Więcej: Odcinek 1", "Dodaj do listy…")
         choose("Więcej: Odcinek 1", "Oznacz jako wysłuchany")
@@ -138,8 +139,8 @@ class Release3816Test {
         show {
             var name by remember { mutableStateOf<String?>(null) }
             EpisodeListChoices(
-                item = q(1), queue = listOf(q(1)), lists = lists, onToggleQueue = { done += "queue" }, onToggle = { lists = EpisodeLists.toggle(lists, it, q(1)) },
-                name = name, onName = { name = it }, onCreate = { lists = EpisodeLists.create(lists, name.orEmpty(), q(1), 9L); name = null }
+                items = listOf(q(1)), queue = listOf(q(1)), lists = lists, onToggleQueue = { done += "queue" }, onToggle = { lists = EpisodeLists.toggle(lists, it, listOf(q(1))) },
+                name = name, onName = { name = it }, onCreate = { lists = EpisodeLists.create(lists, name.orEmpty(), listOf(q(1)), 9L); name = null }
             )
         }
         compose.onNodeWithText("Do posłuchania").assertIsOn().performClick()
@@ -155,7 +156,7 @@ class Release3816Test {
 
     @Test
     fun thePickerCloses() {
-        show { EpisodeListPicker(q(1), emptyList(), emptyList(), {}, {}, { done += "new" }, { done += "closed" }) }
+        show { EpisodeListPicker(listOf(q(1)), emptyList(), emptyList(), {}, {}, { done += "new" }, { done += "closed" }) }
         compose.onNodeWithText("Do posłuchania").assertIsOff()
         compose.onNodeWithText("Gotowe").performClick()
         assertEquals(listOf("closed"), done)
@@ -165,7 +166,7 @@ class Release3816Test {
     fun theDescriptionTellsWhatTheEpisodeIsAbout() {
         show {
             EpisodeAbout(
-                PodcastController.EpisodeInfo(sub, ep(1).copy(description = "Rozmowa o książkach.", chapters = listOf(PodcastChapter(0L, "Wstęp"), PodcastChapter(60_000L, "Gość")))),
+                EpisodeDetailsLoader.EpisodeInfo(sub, ep(1).copy(description = "Rozmowa o książkach.", chapters = listOf(PodcastChapter(0L, "Wstęp"), PodcastChapter(60_000L, "Gość")))),
                 stored = null, onPlay = { done += "play $it" }, onPickLists = { done += "lists" }, onOpenPodcast = { done += "podcast" }
             )
         }

@@ -78,6 +78,7 @@ import pl.radiodrive.app.data.HomeSection
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.PodcastCommute
 import pl.radiodrive.app.data.PodcastFeed
+import pl.radiodrive.app.data.PodcastPage
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.RecentPlays
 import pl.radiodrive.app.data.SmartLibraryEngine
@@ -275,18 +276,25 @@ fun MainScreen(
         if (selectedTab == MainTab.PODCASTS || podcastTab?.subscriptions?.isNotEmpty() == true) podcastTab?.actions?.loadLibrary?.invoke()
     }
     // Opening a podcast or the directory starts at the top of the page.
-    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex, podcastTab?.browse?.inboxOpen, podcastTab?.browse?.listOpen) {
+    LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex, podcastTab?.page, podcastTab?.browse?.listOpen) {
         if (selectedTab == MainTab.PODCASTS) tabListStates.getValue(MainTab.PODCASTS).scrollToItem(0)
     }
-    androidx.activity.compose.BackHandler(enabled = selectedTab == MainTab.PODCASTS && podcastTab?.hasSubPage == true) {
+    // Coming to the tab on its "Nowe" page is a visit too: what came since the last one gets its dot.
+    LaunchedEffect(selectedTab == MainTab.PODCASTS) {
+        if (selectedTab == MainTab.PODCASTS && podcastTab?.page == PodcastPage.NEW) podcastTab.actions.openPage(PodcastPage.NEW)
+        else if (selectedTab != MainTab.PODCASTS && podcastTab?.browse?.selected?.isNotEmpty() == true) podcastTab.actions.selection.clear()
+    }
+    val selecting = podcastTab?.takeIf { selectedTab == MainTab.PODCASTS && it.browse.selected.isNotEmpty() }
+    androidx.activity.compose.BackHandler(
+        enabled = selectedTab == MainTab.PODCASTS && podcastTab != null && (selecting != null || podcastTab.hasSubPage || podcastTab.browse.inboxFilter != null)
+    ) {
         val pt = podcastTab ?: return@BackHandler
         when {
+            selecting != null -> pt.actions.selection.clear()
             pt.browse.feed != null || pt.browse.loadingFeed -> pt.actions.closeFeed()
             pt.browse.directoryIndex >= 0 -> pt.actions.closeDirectory()
             pt.openList != null -> pt.actions.lists.close()
-            // a podcast's filter on the "Nowe odcinki" page first, then the page itself
-            pt.browse.inboxFilter != null -> pt.actions.setInboxFilter(null)
-            else -> pt.actions.closeInbox()
+            else -> pt.actions.setInboxFilter(null)
         }
     }
     LaunchedEffect(state.settings.defaultMusicCategory) {
@@ -323,7 +331,6 @@ fun MainScreen(
             podcastTab.actions.closeFeed()
             podcastTab.actions.closeDirectory()
             podcastTab.actions.lists.close()
-            podcastTab.actions.closeInbox()
         } else if (tab == selectedTab) {
             // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)
             scope.launch { tabListStates.getValue(tab).animateScrollToItem(0) }
@@ -788,7 +795,7 @@ fun MainScreen(
                 // In Landscape: compact floating Mini-Player docked neatly at bottom-center of content area
                 // (never overlapping the Right Side Nav Rail, and hidden on HOME where Hero Card is always visible!)
                 AnimatedVisibility(
-                    visible = showFloatingMiniPlayer && selectedTab != MainTab.HOME,
+                    visible = (showFloatingMiniPlayer && selectedTab != MainTab.HOME) || selecting != null,
                     enter = slideInVertically { it / 2 } + fadeIn(),
                     exit = slideOutVertically { it / 2 } + fadeOut(),
                     modifier = Modifier
@@ -796,7 +803,9 @@ fun MainScreen(
                         .navigationBarsPadding()
                         .widthIn(max = 560.dp)
                 ) {
-                    Box(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).appGlass(hazeState, AppShapes.large)) { miniPlayer() }
+                    Box(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).appGlass(hazeState, AppShapes.large)) {
+                        if (selecting != null) EpisodeSelectionBar(selecting.browse.selected.size, selecting.actions.selection) else miniPlayer()
+                    }
                 }
             } else {
                 // Live GPU Haze-blurred Top Header Bar (Portrait)
@@ -813,7 +822,10 @@ fun MainScreen(
                         .onSizeChanged { topBarHeightPx = it.height }
                 )
 
-                FloatingBottomBar(
+                if (selecting != null) Box(
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp).appGlass(hazeState, AppShapes.large)
+                ) { EpisodeSelectionBar(selecting.browse.selected.size, selecting.actions.selection) }
+                else FloatingBottomBar(
                     tabOrder = tabOrder,
                     selectedTab = selectedTab,
                     hazeState = hazeState,

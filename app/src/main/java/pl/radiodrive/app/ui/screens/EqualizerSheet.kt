@@ -401,7 +401,7 @@ fun EqualizerSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ReplayGainMode.entries.forEach { mode ->
                                     FilterChip(
                                         selected = settings.replayGainMode == mode,
@@ -413,7 +413,7 @@ fun EqualizerSheet(
                             }
                             if (settings.replayGainMode != ReplayGainMode.OFF) {
                                 Text("Przedwzmacniacz", style = MaterialTheme.typography.labelLarge)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(-3, 0, 3, 6).forEach { db ->
                                         FilterChip(
                                             selected = settings.replayGainPreampDb == db,

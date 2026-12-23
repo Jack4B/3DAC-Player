@@ -93,12 +93,6 @@ object ListeningStats {
         }
     }
 
-    /** Fraction (0..1+) of today's listening against a daily goal in minutes; null when no goal. */
-    fun goalProgress(json: String, today: LocalDate, goalMin: Int): Float? {
-        if (goalMin <= 0) return null
-        return totals(json, today, 1).values.sum() / (goalMin * 60_000f)
-    }
-
     /** Days in the last 7 (including today) that met the goal. */
     fun goalDaysThisWeek(json: String, today: LocalDate, goalMin: Int): Int {
         if (goalMin <= 0) return 0

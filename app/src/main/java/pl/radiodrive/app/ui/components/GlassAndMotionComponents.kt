@@ -87,6 +87,7 @@ import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.formatSpeed
 
 /**
  * Smooth 4-bar animated audio visualizer that dances organically during playback
@@ -394,7 +395,7 @@ fun UniversalHeroPlayerCard(
                                     isYouTube -> "YOUTUBE"
                                     isEpisode -> "PODCAST"
                                     isMusic -> "MUZYKA"
-                                    else -> "KSIĄŻKA · ${String.format(Locale.US, "%.2gx", state.playbackSpeed)}"
+                                    else -> "KSIĄŻKA · ${formatSpeed(state.playbackSpeed)}"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (isAdBusy) MaterialTheme.colorScheme.onTertiaryContainer

@@ -97,6 +97,7 @@ import pl.radiodrive.app.ui.components.PrecisionSeekBar
 import pl.radiodrive.app.ui.components.appGlass
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.formatSpeed
 
 /**
  * Five buttons in the same places whatever plays: what belongs to it (words, description, speed),
@@ -129,7 +130,7 @@ internal fun PlayerActionBar(
         when {
             book != null -> PlayerBottomChip(
                 icon = Icons.Rounded.Speed,
-                label = String.format(Locale.US, "%.2gx", state.playbackSpeed),
+                label = formatSpeed(state.playbackSpeed),
                 active = abs(state.playbackSpeed - 1.0f) > 0.03f || state.skipSilence || state.loudnessGainDb > 0,
                 onClick = { openSheet(PlayerSheet.SPEED) },
                 modifier = slot,

@@ -1,14 +1,12 @@
 package pl.radiodrive.app.ui.screens
 
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,7 +15,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.DropdownMenu
@@ -35,11 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pl.radiodrive.app.data.RecentKind
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.ui.components.CoverArtworkBox
@@ -136,11 +139,9 @@ private fun RecentTile(entry: RecentPlay, onResume: () -> Unit, onRemove: () -> 
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Wznów") }, onClick = { menu = false; onResume() })
-            if (entry.kind == RecentKind.AUDIOBOOK) {
-                DropdownMenuItem(text = { Text("Opis i rozdziały") }, onClick = { menu = false; onOpenBook() })
-            }
-            DropdownMenuItem(text = { Text("Usuń z historii") }, onClick = { menu = false; onRemove() })
+            MenuLine("Wznów", Icons.Rounded.PlayArrow) { menu = false; onResume() }
+            if (entry.kind == RecentKind.AUDIOBOOK) MenuLine("Opis i rozdziały", Icons.Rounded.Info) { menu = false; onOpenBook() }
+            MenuLine("Usuń z historii", Icons.Rounded.Close, removes = true) { menu = false; onRemove() }
         }
     }
 }

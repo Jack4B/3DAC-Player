@@ -12,15 +12,6 @@ interface ByteSource {
     fun read(position: Long, length: Int): ByteArray
 }
 
-class ByteArraySource(private val bytes: ByteArray) : ByteSource {
-    override val size: Long get() = bytes.size.toLong()
-    override fun read(position: Long, length: Int): ByteArray {
-        if (position >= bytes.size || position < 0) return ByteArray(0)
-        val end = minOf(bytes.size.toLong(), position + length).toInt()
-        return bytes.copyOfRange(position.toInt(), end)
-    }
-}
-
 /**
  * Embedded chapter readers:
  *  - MP4: Nero `moov/udta/chpl` and the QuickTime chapter text track (`tref/chap`)

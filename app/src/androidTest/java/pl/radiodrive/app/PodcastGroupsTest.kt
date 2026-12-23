@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -62,6 +65,7 @@ class PodcastGroupsTest {
                 actions = PodcastActions(
                     search = { searched += it }, addByUrl = {}, open = {}, closeFeed = {}, subscribe = {}, unsubscribe = {}, play = { _, _ -> }, markPlayed = { _, _ -> },
                     setGroup = { browse = browse.copy(group = it) },
+                    openPage = { browse = browse.copy(page = it) },
                     playSet = { l, _ -> played += l.map { it.episode.title } }
                 ),
                 listenedMs = mapOf(subs[0].feedUrl to 5 * hour, subs[1].feedUrl to 2 * hour),
@@ -80,12 +84,18 @@ class PodcastGroupsTest {
         list.performScrollToNode(hasText("Dla Ciebie"))
         list.performScrollToNode(hasText("Zakładki w odcinkach (2)"))
 
+        // the podcasts, by group
+        list.performScrollToNode(hasText("Do słuchania"))
+        compose.onNode(hasText("Podcasty") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).performClick()
         list.performScrollToNode(hasText("Historia (2)"))
         compose.onNodeWithText("Historia (2)").performClick()
-        compose.waitForIdle()
+        list.performScrollToNode(hasText("Historia (1)"))
+        compose.onAllNodes(hasText("Beta", substring = true)).assertCountEquals(0)
+        // and what is new in that group
+        list.performScrollToNode(hasText("Nowe (6)"))
+        compose.onAllNodes(hasText("Nowe (6)")).onFirst().performClick()
+        list.performScrollToNode(hasText("Graj nowe: Historia (2)"))
         compose.onNodeWithText("Graj nowe: Historia (2)").performClick()
         assertEquals(listOf(listOf("Alfa odc 1", "Alfa odc 2")), played)
-        list.performScrollToNode(hasText("Historia (1)")) // the podcasts of the group
-        compose.onAllNodes(hasText("Beta", substring = true)).assertCountEquals(0)
     }
 }
