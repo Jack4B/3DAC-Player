@@ -2,6 +2,7 @@ package pl.radiodrive.app
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import pl.radiodrive.app.ui.screens.PodcastActions
 import pl.radiodrive.app.ui.screens.PodcastBrowseState
 import pl.radiodrive.app.ui.screens.PodcastTabModel
 import pl.radiodrive.app.ui.screens.podcastsTabItems
+import pl.radiodrive.app.ui.screens.rememberQueueDrag
 import pl.radiodrive.app.ui.theme.RadioDriveTheme
 
 /** The Podcasts tab with groups: "Dla Ciebie", choosing a group, playing its new episodes, last searches. */
@@ -65,7 +67,9 @@ class PodcastGroupsTest {
                 listenedMs = mapOf(subs[0].feedUrl to 5 * hour, subs[1].feedUrl to 2 * hour),
                 bookmarkCount = 2
             )
-            RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2, mutableStateOf(false)) } }
+            val list = rememberLazyListState()
+            val drag = rememberQueueDrag(list)
+            RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn(state = list) { podcastsTabItems(model, 2, mutableStateOf(false), drag) } }
         }
         val list = compose.onAllNodes(hasScrollToNodeAction()).onFirst()
         // the last searches come with the search field in use

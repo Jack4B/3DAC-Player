@@ -25,6 +25,8 @@ internal class SleepTimerControl(
         val episodes: EpisodePlayback
         val settings: AppSettings
         fun saveBookProgress()
+        /** The sound is about to stop although nobody pressed pause. */
+        fun beforeStop()
     }
 
     private var sleepTimerJob: Job? = null
@@ -86,6 +88,7 @@ internal class SleepTimerControl(
             sleepShakeListener.unregister()
             if (isActive) {
                 PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
+                host.beforeStop()
                 val src = PlaybackEngineBridge.snapshot.value.activeSource
                 if (src == PlaybackSource.AUDIOBOOK) {
                     // Gently rewind 15s so the listener resumes right before drifting off

@@ -1,6 +1,7 @@
 package pl.radiodrive.app.ui
 
 import android.net.Uri
+import androidx.core.app.NotificationManagerCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -26,6 +27,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import pl.radiodrive.app.BuildConfig
 import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.alarm.PremiereScheduler
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.audio.ServiceCommandReceiver
 import pl.radiodrive.app.data.AppPreferencesRepository
@@ -61,6 +63,7 @@ import pl.radiodrive.app.data.PodcastSearchHistory
 import pl.radiodrive.app.data.PodcastSearchMode
 import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastSubscription
+import pl.radiodrive.app.data.Premieres
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.SharedYouTubeState
@@ -363,6 +366,33 @@ class PodcastController(
         }
     }
 
+    /** From a notification: the saved page at once (it already has the new episode), also without the network. */
+    fun openSavedPodcast(feedUrl: String) {
+        podcastJob?.cancel()
+        _podcastBrowse.update {
+            it.copy(
+                loadingFeed = true, feed = null, feedFound = null, youtubeMatchedEpisodeIndex = null, message = null,
+                inboxOpen = false, inboxFilter = null, directoryIndex = -1
+            )
+        }
+        podcastJob = scope.launch {
+            val sub = prefs.podcastsFlow.first().firstOrNull { it.feedUrl == feedUrl }
+            val saved = withContext(Dispatchers.IO) { PodcastStore.loadFeed(app, feedUrl) }
+            when {
+                saved != null -> {
+                    val feed = if (sub == null) saved else saved.copy(subscription = PodcastLibrary.mergeSubscription(sub, saved.subscription))
+                    if (sub != null) _podcastLibrary.update { it.copy(feeds = it.feeds + (feedUrl to feed)) }
+                    _podcastBrowse.update { it.copy(loadingFeed = false, feed = feed) }
+                }
+                sub != null -> openPodcast(sub)
+                else -> {
+                    _podcastBrowse.update { it.copy(loadingFeed = false) }
+                    showFeedback("Tego podcastu nie ma już na Twojej liście.")
+                }
+            }
+        }
+    }
+
     fun closePodcastFeed() = _podcastBrowse.update { it.copy(feed = null, feedFound = null, loadingFeed = false, youtubeMatchedEpisodeIndex = null) }
 
     // ---------- Podcasts tab: episodes of all subscriptions ----------
@@ -442,6 +472,7 @@ class PodcastController(
                 }
             }
             autoQueueFavourites()
+            quietly { PremiereScheduler.follow(app, fresh.values.toList()) }
             NewEpisodesWidgetProvider.refresh(app)
             val failedTitles = subs.filterNot { fresh.containsKey(it.feedUrl) }.map { it.title }
             if (failedTitles.isNotEmpty()) {
@@ -976,6 +1007,28 @@ class PodcastController(
         }
     }
 
+    // ---------- reminders of premieres ----------
+
+    fun togglePremiereReminder(sub: PodcastSubscription, ep: PodcastEpisode) {
+        scope.launch {
+            prefs.updateExtras { it.copy(premieres = Premieres.toggle(it.premieres, sub, ep)) }
+            val on = Premieres.contains(prefs.extrasFlow.first().premieres, ep.audioUrl)
+            PremiereScheduler.reschedule(app)
+            showFeedback(
+                when {
+                    !on -> "Bez przypomnienia o „${ep.title}”."
+                    !NotificationManagerCompat.from(app).areNotificationsEnabled() ->
+                        "Przypomnienie jest ustawione, ale powiadomienia 3DAC Player są wyłączone w ustawieniach telefonu."
+                    else -> "Dam znać, gdy się zacznie: ${PodcastCodec.upcomingLabel(ep.scheduledMs, System.currentTimeMillis())}."
+                }
+            )
+        }
+    }
+
+    fun setPremiereToQueue(enabled: Boolean) {
+        scope.launch { prefs.updateExtras { it.copy(premiereToQueue = enabled) } }
+    }
+
     // ---------- "Nowe" inbox ----------
 
     /** Every subscription, however it was added (search, OPML, YouTube), gets the date its "new" starts from. */
@@ -1208,8 +1261,8 @@ class PodcastController(
         scope.launch { prefs.updateExtras { it.copy(podcastDigest = enabled) } }
     }
 
-    fun movePodcastQueue(audioUrl: String, delta: Int) {
-        scope.launch { prefs.updateExtras { it.copy(podcastQueue = PodcastQueue.move(it.podcastQueue, audioUrl, delta)) } }
+    fun placeInPodcastQueue(audioUrl: String, beforeUrl: String?) {
+        scope.launch { prefs.updateExtras { it.copy(podcastQueue = PodcastQueue.place(it.podcastQueue, audioUrl, beforeUrl)) } }
     }
 
     fun removeFromPodcastQueue(audioUrl: String) {
@@ -1266,19 +1319,26 @@ class PodcastController(
         return podcastQueueWindow(feed, index)
     }
 
-    /** A tap on the "Nowe odcinki" widget: plays that episode from the saved feed. */
-    fun playNewEpisode(feedUrl: String, audioUrl: String) {
+    /**
+     * A tap on the "Nowe odcinki" widget or a notification: plays that episode from the saved feed.
+     * [known] is used when it is not there (a podcast that is not followed); [onStarted] once it plays.
+     */
+    fun playNewEpisode(feedUrl: String, audioUrl: String, known: EpisodeBookmark? = null, onStarted: () -> Unit = {}) {
         scope.launch {
             val feed = _podcastLibrary.value.feeds[feedUrl]
                 ?: withContext(Dispatchers.IO) { PodcastStore.loadFeed(app, feedUrl) }
             val sub = prefs.podcastsFlow.first().firstOrNull { it.feedUrl == feedUrl }
-            if (feed == null) {
-                showFeedback("Nie znaleziono odcinka – odśwież podcasty.")
-                return@launch
+            val merged = if (sub != null && feed != null) feed.copy(subscription = PodcastLibrary.mergeSubscription(sub, feed.subscription)) else feed
+            val index = merged?.episodes?.indexOfFirst { it.audioUrl == audioUrl } ?: -1
+            when {
+                merged != null && index >= 0 -> playPodcastEpisode(merged, index)
+                known != null -> playPodcastEpisode(known.toFeed(), 0)
+                else -> {
+                    showFeedback("Nie znaleziono odcinka – odśwież podcasty.")
+                    return@launch
+                }
             }
-            val merged = if (sub != null) feed.copy(subscription = PodcastLibrary.mergeSubscription(sub, feed.subscription)) else feed
-            val index = merged.episodes.indexOfFirst { it.audioUrl == audioUrl }
-            if (index < 0) showFeedback("Nie znaleziono odcinka – odśwież podcasty.") else playPodcastEpisode(merged, index)
+            if (merged?.episodes?.getOrNull(index)?.isUpcoming(System.currentTimeMillis()) != true) onStarted()
         }
     }
 

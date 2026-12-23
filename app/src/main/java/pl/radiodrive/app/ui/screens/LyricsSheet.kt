@@ -1,6 +1,5 @@
 package pl.radiodrive.app.ui.screens
 
-import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
@@ -40,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,17 +49,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlin.math.abs
 import pl.radiodrive.app.data.LrcParser
 import pl.radiodrive.app.data.LyricsResult
-import pl.radiodrive.app.util.TimeFormatters
-import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.ui.components.LocalPlaybackPositionMs
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
+import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.quietly
 
 data class LyricsUiState(
     val isOpen: Boolean = false,
@@ -67,9 +72,33 @@ data class LyricsUiState(
     val queryTitle: String = "",
     val queryArtist: String = "",
     val canSeekToLine: Boolean = false,
+    /** The song playing now, when these are its words. */
+    val trackUri: String? = null,
+    /** How much later they are shown (ms). */
+    val offsetMs: Int = 0,
     val result: LyricsResult? = null,
     val error: String? = null
 )
+
+/** Words that run ahead of the song or lag behind it: moved by half a second, remembered for this song. */
+@Composable
+internal fun LyricsOffsetRow(offsetMs: Int, onMove: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        TextButton(onClick = { onMove(-LrcParser.OFFSET_STEP_MS) }, modifier = Modifier.semantics { contentDescription = "Tekst o pół sekundy wcześniej" }) { Text("−0,5 s") }
+        TextButton(onClick = { onMove(0) }, enabled = offsetMs != 0) {
+            Text(
+                if (offsetMs == 0) "Tekst nie w porę? Przesuń" else lyricsOffsetLabel(offsetMs),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = { onMove(LrcParser.OFFSET_STEP_MS) }, modifier = Modifier.semantics { contentDescription = "Tekst o pół sekundy później" }) { Text("+0,5 s") }
+    }
+}
+
+internal fun lyricsOffsetLabel(offsetMs: Int): String {
+    val seconds = "%.1f".format(Locale.forLanguageTag("pl-PL"), abs(offsetMs) / 1000f)
+    return "$seconds s ${if (offsetMs < 0) "wcześniej" else "później"} · Cofnij"
+}
 
 /**
  * Karaoke-style Synced LRC & Plain Lyrics bottom sheet.
@@ -86,7 +115,9 @@ fun LyricsSheet(
     onSeekToMs: (Long) -> Unit,
     onCopiedNotice: (String) -> Unit,
     /** Null when these are not the words of the song playing now. */
-    onFullScreen: (() -> Unit)? = null
+    onFullScreen: (() -> Unit)? = null,
+    /** Shows the words this much (ms) later; 0 takes the correction back. */
+    onMove: (Int) -> Unit = {}
 ) {
     val currentPositionMs = LocalPlaybackPositionMs.current.value
     val context = LocalContext.current
@@ -285,6 +316,7 @@ fun LyricsSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (lyricsState.trackUri != null) LyricsOffsetRow(lyricsState.offsetMs, onMove)
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -293,7 +325,7 @@ fun LyricsSheet(
                         contentPadding = PaddingValues(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        itemsIndexed(syncedLines, key = { idx, l -> "${idx}_${l.timeMs}" }) { idx, line ->
+                        itemsIndexed(syncedLines, key = { idx, _ -> idx }) { idx, line ->
                             val isActive = idx == activeIdx
                             val textColor by animateColorAsState(
                                 targetValue = when {

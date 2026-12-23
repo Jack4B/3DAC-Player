@@ -70,15 +70,12 @@ internal fun LibrarySettings(
     onAutoBackupEnabledChange: (Boolean) -> Unit,
     onAutoBackupNow: () -> Unit,
     syncActions: ProgressSyncActions,
-    listeningStatsLabel: String,
     listenBrainz: ListenBrainzState,
     onConnectListenBrainz: (String) -> Unit,
     onDisconnectListenBrainz: () -> Unit,
     onListenBrainzEnabledChange: (Boolean) -> Unit,
     onFlushListenBrainz: () -> Unit,
     onOpenLibraryAudit: () -> Unit,
-    onOpenListeningStats: () -> Unit,
-    onOpenYearSummary: (() -> Unit)?,
     totalTracks: Int,
     totalMusicMs: Long,
     totalBooksMs: Long,
@@ -248,14 +245,6 @@ internal fun LibrarySettings(
 
     SettingsGroupCard("Synchronizacja postępów") {
         ProgressSyncSettings(extras, syncActions)
-    }
-
-    if (listeningStatsLabel.isNotBlank()) {
-        SettingsGroupCard("Statystyki słuchania") {
-            Text(listeningStatsLabel, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onOpenListeningStats) { Text("Wykres, seria i najczęściej słuchane") }
-            if (onOpenYearSummary != null) TextButton(onClick = onOpenYearSummary) { Text("Podsumowanie roku") }
-        }
     }
 
     SettingsGroupCard("Audyt biblioteki") {

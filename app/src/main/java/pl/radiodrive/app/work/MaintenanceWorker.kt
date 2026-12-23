@@ -22,7 +22,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
-import pl.radiodrive.app.MainActivity
+import pl.radiodrive.app.LaunchActions
 import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.data.BackupManager
@@ -74,7 +74,7 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
         )
         prefs.updateExtras { it.copy(lastWeeklySummaryKey = key) }
         if (text.isBlank()) return
-        notify(app, SUMMARY_NOTIFICATION_ID, "Twój tydzień w 3DAC Player", text)
+        notify(app, SUMMARY_NOTIFICATION_ID, "Twój tydzień w 3DAC Player", text, open = LaunchActions.openStats(app))
     }
 
     companion object {
@@ -104,8 +104,20 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
                 .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
-        /** Posts an informational notification (no-op without the notification permission). */
-        fun notify(context: Context, id: Int, title: String, text: String, channelId: String = SUMMARY_CHANNEL_ID, channelName: String = "Podsumowania") {
+        /**
+         * Posts an informational notification (no-op without the notification permission).
+         * [open]: where a tap leads; [play]: what its "Odtwórz" button starts.
+         */
+        fun notify(
+            context: Context,
+            id: Int,
+            title: String,
+            text: String,
+            open: Intent,
+            channelId: String = SUMMARY_CHANNEL_ID,
+            channelName: String = "Podsumowania",
+            play: Intent? = null
+        ) {
             val nm = NotificationManagerCompat.from(context)
             if (!nm.areNotificationsEnabled()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -115,18 +127,16 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_DEFAULT)
             )
-            val open = PendingIntent.getActivity(
-                context, id,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            fun pending(intent: Intent) =
+                PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_widget_play)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(open)
+                .setContentIntent(pending(open))
                 .setAutoCancel(true)
+                .apply { if (play != null) addAction(R.drawable.ic_widget_play, "Odtwórz", pending(play)) }
                 .build()
             try {
                 nm.notify(id, n)

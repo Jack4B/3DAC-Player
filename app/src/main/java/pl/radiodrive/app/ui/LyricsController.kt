@@ -3,11 +3,17 @@ package pl.radiodrive.app.ui
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.LrcParser
 import pl.radiodrive.app.data.LyricLine
 import pl.radiodrive.app.data.LyricsRepository
@@ -23,17 +29,38 @@ class LyricsController(
     context: Context,
     private val scope: CoroutineScope,
     private val feedback: MutableStateFlow<String?>,
-    private val playerState: () -> PlayerUiState
+    private val playerState: () -> PlayerUiState,
+    extras: Flow<ExtrasSettings>,
+    /** Remembers how much later (ms) the words of a song are shown. */
+    private val saveOffset: (String, Int) -> Unit
 ) {
     private val lyricsRepository = LyricsRepository(context)
 
     private val _lyricsState = MutableStateFlow(LyricsUiState())
-    val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+    private val offsets = extras.map { it.lyricOffsets }.distinctUntilChanged()
+
+    /** With the lines moved by the song's own correction. */
+    val lyricsState: StateFlow<LyricsUiState> = combine(_lyricsState, offsets) { st, saved ->
+        val offset = saved[st.trackUri] ?: 0
+        if (offset == 0) st else st.copy(offsetMs = offset, result = st.result?.let { it.copy(syncedLines = LrcParser.shift(it.syncedLines, offset)) })
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), LyricsUiState())
 
     private val _inlineSyncedLyrics = MutableStateFlow<List<LyricLine>>(emptyList())
-    val inlineSyncedLyrics: StateFlow<List<LyricLine>> = _inlineSyncedLyrics.asStateFlow()
+    /** The song playing now, when it can have words. */
+    private val lyricsTrackUri = MutableStateFlow<String?>(null)
+    private var lastAutoLyricsTrackUri: String? by lyricsTrackUri::value
 
-    private var lastAutoLyricsTrackUri: String? = null
+    /** How much later the words of the song playing now are shown. */
+    val inlineOffsetMs: StateFlow<Int> = combine(lyricsTrackUri, offsets) { uri, saved -> saved[uri] ?: 0 }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
+    val inlineSyncedLyrics: StateFlow<List<LyricLine>> = combine(_inlineSyncedLyrics, inlineOffsetMs, LrcParser::shift)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** "−0,5 s" and "+0,5 s" for the song playing now; 0 takes the correction back. */
+    fun moveLyrics(byMs: Int) {
+        val uri = lastAutoLyricsTrackUri ?: return
+        saveOffset(uri, byMs)
+    }
 
     // Only the latest request may publish its result: a slow response for a previously opened
     // song/album/book must never overwrite the one the user is looking at now.
@@ -112,16 +139,17 @@ class LyricsController(
         canSeek: Boolean,
         localTrackUri: String? = null
     ) {
+        val playing = playerState().currentTrack?.uriString?.takeIf { canSeek && playerState().activeSource == PlaybackSource.OFFLINE }
         _lyricsState.value = LyricsUiState(
             isOpen = true,
             isLoading = true,
+            trackUri = playing,
             queryTitle = title,
             queryArtist = artist,
             canSeekToLine = canSeek,
             result = null,
             error = null
         )
-        val playing = playerState().currentTrack?.uriString?.takeIf { canSeek && playerState().activeSource == PlaybackSource.OFFLINE }
         lyricsJob?.cancel()
         lyricsJob = scope.launch {
             val res = lyricsRepository.fetchLyrics(

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Tune
@@ -93,7 +95,8 @@ internal fun LazyListScope.homeSectionItems(
     onAddAudiobookFolderClick: () -> Unit,
     onOpenRadioHistory: () -> Unit,
     onOpenTab: (MainTab) -> Unit,
-    onEditSections: () -> Unit
+    onEditSections: () -> Unit,
+    onOpenStats: (() -> Unit)? = null
 ) {
     val gap = if (compact) 6.dp else 8.dp
     layout.visible.forEach { section ->
@@ -267,7 +270,12 @@ internal fun LazyListScope.homeSectionItems(
         }
     }
     item(key = "home_edit") {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            if (onOpenStats != null) TextButton(onClick = onOpenStats) {
+                Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Statystyki słuchania")
+            }
             TextButton(onClick = onEditSections) {
                 Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

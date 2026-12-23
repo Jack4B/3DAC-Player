@@ -94,9 +94,10 @@ class PodcastsPart3Test {
         queue = PodcastQueue.add(queue, q(1)) // already there
         queue = PodcastQueue.add(queue, q(3))
         assertEquals(listOf(1, 2, 3).map { "https://ex.pl/$it.mp3" }, queue.map { it.audioUrl })
-        queue = PodcastQueue.move(queue, "https://ex.pl/3.mp3", -1)
+        queue = PodcastQueue.place(queue, "https://ex.pl/3.mp3", "https://ex.pl/2.mp3")
         assertEquals("https://ex.pl/3.mp3", queue[1].audioUrl)
-        assertEquals(queue, PodcastQueue.move(queue, "https://ex.pl/1.mp3", -1))
+        assertEquals(queue, PodcastQueue.place(queue, "https://ex.pl/1.mp3", "https://ex.pl/3.mp3")) // already there
+        assertEquals(listOf(3, 2, 1).map { "https://ex.pl/$it.mp3" }, PodcastQueue.place(queue, "https://ex.pl/1.mp3", null).map { it.audioUrl })
         queue = PodcastQueue.toggle(queue, q(2))
         assertFalse(PodcastQueue.contains(queue, "https://ex.pl/2.mp3"))
         val left = PodcastQueue.withoutFinished(queue, mapOf("https://ex.pl/1.mp3" to PodcastCodec.FINISHED, "https://ex.pl/3.mp3" to 5_000L))

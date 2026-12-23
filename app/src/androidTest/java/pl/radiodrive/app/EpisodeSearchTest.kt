@@ -2,6 +2,7 @@ package pl.radiodrive.app
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import pl.radiodrive.app.ui.screens.PodcastActions
 import pl.radiodrive.app.ui.screens.PodcastBrowseState
 import pl.radiodrive.app.ui.screens.PodcastTabModel
 import pl.radiodrive.app.ui.screens.podcastsTabItems
+import pl.radiodrive.app.ui.screens.rememberQueueDrag
 import pl.radiodrive.app.ui.theme.RadioDriveTheme
 
 /** Searching in own episodes, also inside one podcast, and "Słuchaj dalej". */
@@ -70,7 +72,9 @@ class EpisodeSearchTest {
                 filterFeed = { browse = browse.copy(feedFound = if (it.isBlank()) null else EpisodeSearch.search(it, listOf(feed))) }
             )
         )
-        RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2, wholeQueue) } }
+        val list = rememberLazyListState()
+        val drag = rememberQueueDrag(list)
+        RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn(state = list) { podcastsTabItems(model, 2, wholeQueue, drag) } }
     }
 
     @Test

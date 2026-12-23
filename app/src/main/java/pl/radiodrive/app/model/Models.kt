@@ -3,6 +3,7 @@ package pl.radiodrive.app.model
 import java.util.Locale
 import pl.radiodrive.app.audio.ReplayGainMode
 import pl.radiodrive.app.data.EmbeddedChapters
+import pl.radiodrive.app.data.Place
 
 enum class PlaybackSource {
     RADIO,
@@ -537,6 +538,8 @@ data class PlayerUiState(
     val roadSubBassBoostDb: Float = 0f,
     val roadVocalBoostDb: Float = 0f,
     val sleepTimerRemainingSec: Int = 0,
+    /** After a long jump, for a while: the place it started from. */
+    val jumpBack: Place? = null,
     val errorMessage: String? = null,
     val adGuard: AdGuardStatus = AdGuardStatus(),
     val settings: AppSettings = AppSettings(),

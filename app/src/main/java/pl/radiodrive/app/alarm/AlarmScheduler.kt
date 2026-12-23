@@ -124,6 +124,7 @@ class AlarmBootReceiver : BroadcastReceiver() {
             try {
                 AlarmScheduler.reschedule(context)
                 RecordingScheduler.reschedule(context)
+                PremiereScheduler.reschedule(context)
             } finally {
                 pending.finish()
             }

@@ -23,6 +23,17 @@ object LrcParser {
         RegexOption.IGNORE_CASE
     )
 
+    /** The words can be moved this far either way. */
+    const val MAX_OFFSET_MS = 15_000
+    const val OFFSET_STEP_MS = 500
+
+    /** Every line and word [offsetMs] later (earlier when negative). */
+    fun shift(lines: List<LyricLine>, offsetMs: Int): List<LyricLine> =
+        if (offsetMs == 0) lines
+        else lines.map { l ->
+            l.copy(timeMs = (l.timeMs + offsetMs).coerceAtLeast(0L), words = l.words.map { it.copy(timeMs = (it.timeMs + offsetMs).coerceAtLeast(0L)) })
+        }
+
     fun parseLrc(rawLrc: String): List<LyricLine> {
         if (rawLrc.isBlank()) return emptyList()
         val result = mutableListOf<LyricLine>()

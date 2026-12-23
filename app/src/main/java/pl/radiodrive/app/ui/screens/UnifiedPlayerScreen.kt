@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -80,6 +81,7 @@ import pl.radiodrive.app.audio.SleepTimer
 import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.LrcParser
 import pl.radiodrive.app.data.LyricLine
+import pl.radiodrive.app.data.Place
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.RadioLibraryMatch
@@ -151,6 +153,9 @@ fun UnifiedPlayerScreen(
     episodeBookmarks: List<EpisodeBookmark> = emptyList(),
     onAddEpisodeBookmark: (String) -> Unit = {},
     onDeleteEpisodeBookmark: (Long) -> Unit = {},
+    /** Places of this book or episode that jumps left behind. */
+    places: List<Place> = emptyList(),
+    onGoToPlace: (Place) -> Unit = {},
     voiceLeveling: Boolean = false,
     onSetVoiceLeveling: (Boolean) -> Unit = {},
     inlineSyncedLyrics: List<LyricLine> = emptyList(),
@@ -411,6 +416,10 @@ fun UnifiedPlayerScreen(
                     }
                 }
 
+                state.jumpBack?.let { place ->
+                    JumpBackPill(place, onClick = { onGoToPlace(place) }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).heroFade())
+                }
+
                 val coverStage: @Composable (Modifier) -> Unit = { stageModifier ->
                     PlayerCover(
                         state = state,
@@ -662,6 +671,10 @@ fun UnifiedPlayerScreen(
         EpisodeChaptersSheet(episodeChapters, episodeChapterIdx, onSelect = { seekToChapter(it); openSheet(null) }) { openSheet(null) }
     }
 
+    if (sheet == PlayerSheet.PLACES && places.isNotEmpty()) {
+        PlacesSheet(places, onGo = { openSheet(null); onGoToPlace(it) }, onDismiss = { openSheet(null) })
+    }
+
     if (sheet == PlayerSheet.RADIO_HISTORY) {
         RadioHistorySheet(
             entries = state.radioHistory,
@@ -703,6 +716,9 @@ fun UnifiedPlayerScreen(
                             onCycleAbLoop
                         )
                     )
+                }
+                if (places.isNotEmpty() && (isBook || isEpisode)) {
+                    add(PlayerMoreAction(Icons.AutoMirrored.Rounded.Undo, "Poprzednie miejsca (${places.size})", "Wróć tam, gdzie było przed skokiem") { openSheet(PlayerSheet.PLACES) })
                 }
                 if (isMusic && podcastInfo == null && onOpenCurrentAlbum != null) {
                     add(action(Icons.Rounded.Album, "Album", state.currentTrack?.album?.ifBlank { null } ?: "Wszystkie utwory", onOpenCurrentAlbum))

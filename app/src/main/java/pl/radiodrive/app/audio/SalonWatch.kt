@@ -2,6 +2,7 @@ package pl.radiodrive.app.audio
 
 import android.content.Context
 import android.media.AudioManager
+import pl.radiodrive.app.LaunchActions
 import pl.radiodrive.app.R
 import pl.radiodrive.app.data.BreakTracker
 import pl.radiodrive.app.data.SalonMode
@@ -38,6 +39,7 @@ internal class SalonWatch(private val context: Context, private val audioManager
                 context, BREAK_NOTIFICATION_ID,
                 context.getString(R.string.salon_break_title),
                 context.getString(R.string.salon_break_text, limit),
+                open = LaunchActions.openPlayer(context),
                 channelId = "salon_break", channelName = "Tryb Salon: przerwy"
             )
         }

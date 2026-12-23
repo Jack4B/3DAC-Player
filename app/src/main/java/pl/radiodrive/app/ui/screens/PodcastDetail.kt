@@ -57,6 +57,7 @@ import pl.radiodrive.app.data.PodcastLibrary
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastSubscription
+import pl.radiodrive.app.data.Premieres
 import pl.radiodrive.app.data.coverFor
 import pl.radiodrive.app.ui.components.CoverArtworkBox
 import pl.radiodrive.app.ui.theme.AppShapes
@@ -243,7 +244,9 @@ private fun DetailEpisodeRow(model: PodcastTabModel, feed: PodcastFeed, sub: Pod
         onTogglePlayed = { played -> actions.markPlayed(ep.audioUrl, played) },
         onToggleQueue = { actions.toggleQueue(sub, ep) },
         onLoadChapters = { actions.loadChapters(ep) },
-        onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) }
+        onPlayChapter = { startMs -> actions.playAt(feed, idx, startMs) },
+        reminded = Premieres.contains(model.extras.premieres, ep.audioUrl),
+        onRemind = { actions.toggleReminder(sub, ep) }
     )
 }
 

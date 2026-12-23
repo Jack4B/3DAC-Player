@@ -988,10 +988,10 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun addListeningTime(day: LocalDate, deltasMs: Map<String, Long>) {
+    suspend fun addListeningTime(day: LocalDate, deltasMs: Map<String, Long>, hoursMs: Map<Int, Long> = emptyMap()) {
         if (deltasMs.values.all { it <= 0L }) return
         context.radioDriveDataStore.edit { prefs ->
-            prefs[listeningStatsKey] = ListeningStats.merge(prefs[listeningStatsKey].orEmpty(), day, deltasMs)
+            prefs[listeningStatsKey] = ListeningStats.merge(prefs[listeningStatsKey].orEmpty(), day, deltasMs, hoursMs)
         }
     }
 

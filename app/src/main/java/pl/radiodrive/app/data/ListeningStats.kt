@@ -1,6 +1,8 @@
 package pl.radiodrive.app.data
 
 import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.model.PlaybackSource
@@ -19,11 +21,13 @@ object ListeningStats {
         PlaybackSource.AUDIOBOOK -> "b"
     }
 
-    fun merge(json: String, day: LocalDate, deltasMs: Map<String, Long>): String {
+    /** [hoursMs]: the same time by hour of the day (since 3.8.14). */
+    fun merge(json: String, day: LocalDate, deltasMs: Map<String, Long>, hoursMs: Map<Int, Long> = emptyMap()): String {
         val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
         val dayKey = day.toString()
         val entry = root.optJSONObject(dayKey) ?: JSONObject()
         deltasMs.forEach { (k, v) -> if (v > 0) entry.put(k, entry.optLong(k) + v) }
+        hoursMs.forEach { (h, v) -> if (v > 0) entry.put(hourKey(h), entry.optLong(hourKey(h)) + v) }
         root.put(dayKey, entry)
         // Monthly aggregates are kept for good (12 small entries a year) for the yearly summary.
         val months = root.optJSONObject(MONTHS_KEY) ?: JSONObject()
@@ -42,6 +46,33 @@ object ListeningStats {
     }
 
     private const val MONTHS_KEY = "months"
+
+    private fun hourKey(hour: Int) = "h%02d".format(Locale.ROOT, hour)
+
+    /** Listening in each of the 24 hours of the day over the last [days] days. */
+    fun hours(json: String, today: LocalDate, days: Int): List<Long> {
+        val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
+        val entries = (0 until days).mapNotNull { root.optJSONObject(today.minusDays(it.toLong()).toString()) }
+        return (0..23).map { h -> entries.sumOf { it.optLong(hourKey(h)) } }
+    }
+
+    /** The three hours in a row, round midnight too, with the most listening: the first of them; null without any. */
+    fun favouriteHour(hours: List<Long>): Int? =
+        if (hours.size != 24 || hours.sum() < 60_000L) null else (0..23).maxByOrNull { h -> (0..2).sumOf { hours[(h + it) % 24] } }
+
+    /** The last [days] days against the same number of days before them; null when there was nothing to compare with. */
+    fun comparisonPl(json: String, today: LocalDate, days: Int): String? {
+        val now = totals(json, today, days.toLong()).values.sum()
+        val before = totals(json, today.minusDays(days.toLong()), days.toLong()).values.sum()
+        if (before < 60_000L) return null
+        val difference = now - before
+        val than = "niż w poprzednie $days dni"
+        return when {
+            abs(difference) < maxOf(60_000L, before / 50) -> "Tyle samo, co w poprzednie $days dni"
+            difference > 0 -> "O ${fmt(difference)} więcej $than"
+            else -> "O ${fmt(-difference)} mniej $than"
+        }
+    }
 
     data class MonthStat(val month: Int, val radioMs: Long, val musicMs: Long, val booksMs: Long, val podcastsMs: Long = 0L) {
         val totalMs: Long get() = radioMs + musicMs + booksMs + podcastsMs
@@ -99,16 +130,10 @@ object ListeningStats {
         return result
     }
 
+    /** One line for the settings; empty when nothing has been played for a month. */
     fun summaryPl(json: String, today: LocalDate): String {
-        if (json.isBlank()) return ""
-        val day = totals(json, today, 1).values.sum()
-        val week = totals(json, today, 7)
-        val month = totals(json, today, 30)
-        if (month.values.sum() <= 0L) return ""
-        return buildString {
-            append("Dziś: ${fmt(day)} · 7 dni: ${fmt(week.values.sum())} · 30 dni: ${fmt(month.values.sum())}\n")
-            append("30 dni: radio ${fmt(month.getValue("r"))}, muzyka ${fmt(month.getValue("m"))}, podcasty ${fmt(month.getValue("p"))}, audiobooki ${fmt(month.getValue("b"))}")
-        }
+        if (totals(json, today, 30).values.sum() <= 0L) return ""
+        return "7 dni: ${fmt(totals(json, today, 7).values.sum())} · dziś: ${fmt(totals(json, today, 1).values.sum())}"
     }
 
     // ------------------------------------------------------------ details for the stats screen

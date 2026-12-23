@@ -187,6 +187,12 @@ private fun AutomationCard(extras: ExtrasSettings, actions: PodcastActions) {
                 )
             }
             SwitchRow(
+                title = "Premiera z dzwonkiem na początek listy",
+                subtitle = "Dzwonek przy odcinku z „Wkrótce” da znać, gdy się zacznie. Odcinek trafi też na początek „Do posłuchania”.",
+                checked = extras.premiereToQueue,
+                onChange = actions.setPremiereToQueue
+            )
+            SwitchRow(
                 title = "Pobieraj nowe odcinki przez Wi‑Fi",
                 subtitle = "Grają bez internetu, także w Android Auto. Wysłuchane są usuwane.",
                 checked = extras.podcastAutoDownload,

@@ -49,6 +49,8 @@ internal class EpisodePlayback(private val host: Host) {
         val scope: CoroutineScope
         /** The sleep timer waits for the end of this episode. */
         var sleepAtEnd: Boolean
+        /** Told of every move and stop that nobody asked for. */
+        val places: PlaceTracker
     }
 
     private var sleepChapterUri: String? = null
@@ -84,6 +86,7 @@ internal class EpisodePlayback(private val host: Host) {
     private fun sleepNow() {
         cancelSleepAtChapterEnd()
         host.sleepAtEnd = false
+        host.places.stoppedByApp()
         host.player.pause()
         PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
     }
@@ -227,6 +230,7 @@ internal class EpisodePlayback(private val host: Host) {
         }
         // once per fragment: going back into it on purpose plays it
         if (!sponsorSkipped.add(segment.startMs to segment.endMs)) return
+        host.places.movedByApp()
         softSeek { seekToMediaMs(track, segment.endMs) }
         val seconds = (segment.endMs - maxOf(segment.startMs, mediaMs)) / 1000
         val what = SponsorBlock.label(segment)
@@ -393,7 +397,10 @@ internal class EpisodePlayback(private val host: Host) {
             host.progress[track.uriString] ?: 0L, host.lastPlayed[track.uriString], System.currentTimeMillis(), skip, track.durationMs
         )
         val f = mediaTimeFactor(track)
-        if (target > host.player.currentPosition * f + 1_000L) host.player.seekTo((target / f).toLong())
+        if (target > host.player.currentPosition * f + 1_000L) {
+            host.places.movedByApp()
+            host.player.seekTo((target / f).toLong())
+        }
     }
 
     /** Picked by hand (not reached by itself), played since it became current, and tried again after an error. */

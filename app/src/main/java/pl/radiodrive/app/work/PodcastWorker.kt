@@ -14,7 +14,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import pl.radiodrive.app.LaunchActions
 import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.alarm.PremiereScheduler
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.PodcastAutoQueue
@@ -22,6 +24,7 @@ import pl.radiodrive.app.data.PodcastAutomation
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastDownloads
 import pl.radiodrive.app.data.PodcastEpisode
+import pl.radiodrive.app.data.PodcastFeed
 import pl.radiodrive.app.data.PodcastFeeds
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastStore
@@ -45,11 +48,11 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val unmetered = isUnmetered(app)
         val seenUpdates = mutableMapOf<String, Long>()
         val newest = mutableListOf<PodcastEpisode>()
-        var notificationId = NOTIFICATION_BASE
         val now = System.currentTimeMillis()
         // Daily summary: everything published since the previous summary, once a day at most.
         val digestDue = extras.podcastDigest && now - extras.podcastLastDigestMs >= DIGEST_INTERVAL_MS
         val digest = mutableListOf<Pair<String, Int>>()
+        val fetched = mutableListOf<PodcastFeed>()
 
         for (sub in subs) {
             if (isStopped) break
@@ -59,6 +62,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 ?: cached
                 ?: continue
             PodcastStore.saveFeed(app, feed)
+            fetched += feed
             val lastSeen = extras.podcastLastSeenMs[sub.feedUrl]
             val fresh = PodcastAutomation.newEpisodes(feed.episodes, lastSeen)
             seenUpdates[sub.feedUrl] = PodcastAutomation.newestPubDate(feed.episodes, lastSeen ?: System.currentTimeMillis())
@@ -68,11 +72,14 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 if (count > 0) digest += sub.title to count
             }
             if (!extras.podcastDigest && fresh.isNotEmpty() && extras.podcastNotify && podPrefs.notify) {
+                val id = PodcastAutomation.notificationId(sub.feedUrl)
                 MaintenanceWorker.notify(
                     app,
-                    notificationId++,
+                    id,
                     PodcastAutomation.notificationTitle(sub.title, fresh.size),
                     PodcastAutomation.notificationText(fresh),
+                    open = LaunchActions.openPodcast(app, sub.feedUrl),
+                    play = fresh.maxByOrNull { it.pubDateMs }?.let { LaunchActions.playEpisode(app, sub, it, id) },
                     channelId = CHANNEL_ID,
                     channelName = "Nowe odcinki podcastów"
                 )
@@ -93,6 +100,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val feeds = favourites.mapNotNull { s -> PodcastStore.loadFeed(app, s.feedUrl)?.let { s.feedUrl to it } }.toMap()
             prefs.updateExtras { PodcastAutoQueue.apply(it, favourites, feeds, progress, now) }
         }
+        quietly { PremiereScheduler.follow(app, fetched) }
         quietly { NewEpisodesWidgetProvider.refresh(app) }
         if (!isStopped) keepDownloads(app, subs, newest, unmetered, now)
         if (digestDue && !isStopped) {
@@ -100,9 +108,10 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 val total = digest.sumOf { it.second }
                 MaintenanceWorker.notify(
                     app,
-                    NOTIFICATION_BASE,
+                    DIGEST_NOTIFICATION_ID,
                     PodcastAutomation.digestTitle(total, digest.size),
                     digest.sortedByDescending { it.second }.joinToString(", ") { (title, n) -> "$title ($n)" },
+                    open = LaunchActions.openNewEpisodes(app),
                     channelId = CHANNEL_ID,
                     channelName = "Nowe odcinki podcastów"
                 )
@@ -177,7 +186,7 @@ class PodcastWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val WORK_NAME = "podcasts"
         private const val NOW_WORK_NAME = "podcasts_now"
         const val CHANNEL_ID = "podcast_episodes"
-        private const val NOTIFICATION_BASE = 5400
+        private const val DIGEST_NOTIFICATION_ID = 5400
         private const val TRANSCRIPTS_PER_PODCAST = 5
         /** Assumed for an episode whose server does not say how big it is. */
         private const val UNKNOWN_SIZE = 60L * 1024 * 1024

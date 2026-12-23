@@ -66,6 +66,19 @@ class LrcParserTest {
     }
 
     @Test
+    fun theWordsCanBeMoved() {
+        val lines = LrcParser.parseLrc("[00:01.00]<00:01.00>Raz <00:01.50>dwa\n[00:05.00]Trzy")
+        val later = LrcParser.shift(lines, 500)
+        assertEquals(listOf(1_500L, 5_500L), later.map { it.timeMs })
+        assertEquals(listOf(1_500L, 2_000L), later.first().words.map { it.timeMs })
+        assertEquals(0L, LrcParser.shift(lines, -2_000).first().timeMs)
+        var extras = ExtrasSettings().withLyricOffset("a", 500).withLyricOffset("b", -99_000)
+        assertEquals(mapOf("a" to 500, "b" to -LrcParser.MAX_OFFSET_MS), extras.lyricOffsets)
+        extras = ExtrasSettings.decode(extras.encode())
+        assertEquals(mapOf("b" to -LrcParser.MAX_OFFSET_MS), extras.withLyricOffset("a", 0).lyricOffsets)
+    }
+
+    @Test
     fun wordsWithoutSpacesBetweenTags() {
         val line = LrcParser.parseLrc("[00:01.00]<00:01.00>Raz <00:01.50>dwa<00:02.00> trzy").single()
         assertEquals("Raz dwa trzy", line.text)

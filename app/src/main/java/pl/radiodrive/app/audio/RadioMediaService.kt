@@ -24,6 +24,7 @@ import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -62,7 +63,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import pl.radiodrive.app.MainActivity
+import pl.radiodrive.app.LaunchActions
 import pl.radiodrive.app.R
 import pl.radiodrive.app.RadioDriveApp
 import pl.radiodrive.app.alarm.AlarmScheduler
@@ -83,6 +84,7 @@ import pl.radiodrive.app.data.HearingCorrection
 import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
 import pl.radiodrive.app.data.ParametricEq
+import pl.radiodrive.app.data.Place
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastGroups
@@ -145,6 +147,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
             }
         }
+    }
+
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = PlaybackEngineBridge.touched()
     }
 
     private var lastAutoParkingBookmarkMs: Long = 0L
@@ -222,6 +228,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         roadSpeed.update(shouldListen = currentSettings.roadNoiseDspEnabled && !currentSettings.bitPerfectDirect)
 
     private val salonWatch = SalonWatch(this) { audioManager }
+    private val places by lazy {
+        PlaceTracker(app, { currentExtras }, { readSystemMusicVolumeFraction(audioManager) }, { activeDeviceKey })
+    }
     private val skippedSilence = SkippedSilenceMeter()
     private val listening: ListeningRecorder by lazy { ListeningRecorder(app, localPlayer, skippedSilence, episodes) { currentOfflineQueue } }
 
@@ -231,6 +240,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         override val episodes get() = this@RadioMediaService.episodes
         override val settings get() = currentSettings
         override fun saveBookProgress() = persistCurrentAudiobookProgress(force = true)
+        override fun beforeStop() = places.stoppedByApp()
     })
 
     private val sessionCallback: LibrarySessionCallback = LibrarySessionCallback(object : LibrarySessionCallback.Host {
@@ -356,13 +366,10 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
         initWifiLock()
 
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
         val sessionActivity = PendingIntent.getActivity(
             this,
             0,
-            launchIntent,
+            LaunchActions.openPlayer(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -414,6 +421,9 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 @Suppress("DEPRECATION")
                 registerReceiver(bluetoothReceiver, filter)
             }
+        }
+        quietly {
+            ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
         }
     }
 
@@ -1029,6 +1039,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 }
                 if (tickCount % 120 == 0) listening.flush() // every ~30 s
                 if (tickCount % 4 == 0) salonWatch.tick(currentExtras.salon, audible)
+                if (tickCount % 4 == 0) places.tick(placeNow(), audible, byHand = !alarm.isFading)
                 if (src == PlaybackSource.RADIO && tickCount % 4 == 0) radio.updateTimeshiftStatus()
                 if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
                     val rawPos = localPlayer.currentPosition.coerceAtLeast(0L)
@@ -1044,6 +1055,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                     val loopStart = abLoopStartMs
                     val loopEnd = abLoopEndMs
                     if (loopStart != null && loopEnd != null && localPlayer.isPlaying && pos >= loopEnd) {
+                        places.movedByApp()
                         if (episodes.isYouTubeTrack(curTrack)) episodes.seekToMediaMs(curTrack, (loopStart * episodes.mediaTimeFactor(curTrack)).toLong())
                         else localPlayer.seekTo(loopStart)
                     }
@@ -1245,6 +1257,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
             override val handler get() = mainHandler
             override val scope get() = serviceScope
             override var sleepAtEnd by sleepTimer::atEndOfItem
+            override val places get() = this@RadioMediaService.places
         })
     }
 
@@ -1426,6 +1439,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) places.playPressed()
             if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) {
                 PlaybackEngineBridge.updateSnapshot { it.copy(isBuffering = isLocalStarting()) }
             }
@@ -1524,6 +1538,8 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // on to the next chapter, whose place is only as good as the lengths written in the file
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) places.movedByApp()
             clearAbLoop()
             listening.itemChanged()
             audiophileProcessor.dspCore.resetMasteringTelemetry()
@@ -1537,6 +1553,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
                 // "End of track" sleep timer for music: stop as soon as the current track finishes.
                 sleepTimer.atEndOfItem = false
                 episodes.cancelSleepAtChapterEnd()
+                places.stoppedByApp()
                 localPlayer.pause()
                 PlaybackEngineBridge.updateSnapshot { it.copy(sleepTimerRemainingSec = 0) }
             }
@@ -1995,6 +2012,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     override fun setSleepTimerMinutes(minutes: Int) = sleepTimer.set(minutes)
 
     override fun seekByDelta(deltaMs: Long) {
+        PlaybackEngineBridge.touched()
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             // In the episode's own time: 30 s are 30 s of the episode at any speed, and adverts do not count.
@@ -2365,6 +2383,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     override fun skipNext() {
+        PlaybackEngineBridge.touched()
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             if (localPlayer.hasNextMediaItem()) localPlayer.seekToNextMediaItem()
@@ -2375,6 +2394,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
     }
 
     override fun skipPrevious() {
+        PlaybackEngineBridge.touched()
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             if (localPlayer.currentPosition > 4000L) localPlayer.seekTo(0L)
@@ -2387,7 +2407,33 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         }
     }
 
+    /** The present place of the book or episode in the player. */
+    private fun placeNow(): Place? {
+        val index = localPlayer.currentMediaItemIndex
+        return when (PlaybackEngineBridge.snapshot.value.activeSource) {
+            PlaybackSource.AUDIOBOOK -> currentAudiobook?.takeIf { localPlayer.mediaItemCount == it.chapters.size }
+                ?.let { PlaceNow.of(it, index, localPlayer.currentPosition.coerceAtLeast(0L)) }
+            PlaybackSource.OFFLINE -> currentOfflineQueue.getOrNull(index)?.takeIf { PodcastCodec.isPodcastTrack(it) }
+                ?.let { PlaceNow.of(it, episodes.currentMediaPositionMs(it), episodes.currentMediaDurationMs(it)) }
+            PlaybackSource.RADIO -> null
+        }
+    }
+
+    override fun goToPlace(place: Place) {
+        if (placeNow()?.id != place.id) return
+        PlaybackEngineBridge.touched()
+        if (place.isBook) {
+            val (chapter, positionMs) = place.inBook(currentAudiobook?.chapters.orEmpty())
+            localPlayer.seekTo(chapter, positionMs)
+            persistCurrentAudiobookProgress(force = true)
+        } else {
+            episodes.seekToMediaMs(currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex), place.positionMs)
+        }
+        progressWake.trySend(Unit)
+    }
+
     override fun seekTo(positionMs: Long) {
+        PlaybackEngineBridge.touched()
         val src = PlaybackEngineBridge.snapshot.value.activeSource
         if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
             // The seek bar shows the episode's time at the played speed (see the ticker).
@@ -2493,6 +2539,7 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
         )
         updateWifiLock(false)
         quietly { unregisterReceiver(bluetoothReceiver) }
+        quietly { unregisterReceiver(unlockReceiver) }
         radioDsp.release()
         localDsp.release()
         sleepTimer.release()

@@ -122,6 +122,7 @@ fun SettingsScreen(
     onLimiterChange: (Boolean) -> Unit = {},
     onAutoParkingBookmarkChange: (Boolean) -> Unit = {},
     onSleepShakeExtendChange: (Boolean) -> Unit = {},
+    onAskAfterSleepChange: (Boolean) -> Unit = {},
     onCrossfadeSecondsChange: (Int) -> Unit,
     onSelectEqPreset: (EqPreset) -> Unit,
     onCycleRepeatMode: () -> Unit,
@@ -188,7 +189,6 @@ fun SettingsScreen(
     onDeskOnChargerChange: (Boolean) -> Unit = {},
     onHomeLayoutChange: (HomeLayout) -> Unit = {},
     onOpenDesk: () -> Unit = {},
-    onOpenYearSummary: (() -> Unit)? = null,
     initialSection: SettingsSection? = null
 ) {
     val context = LocalContext.current
@@ -299,13 +299,17 @@ fun SettingsScreen(
                                 brand = brand,
                                 totalTracks = totalTracks,
                                 cacheLabel = cacheLabel,
+                                listeningStatsLabel = listeningStatsLabel,
+                                onOpenListeningStats = onOpenListeningStats,
                                 query = query,
                                 onQueryChange = { query = it },
                                 hiddenSections = hiddenSections,
                                 onOpenSection = { activeSection = it },
                                 onOpenOption = {
-                                    target = it.title
-                                    activeSection = it.section
+                                    if (it.section == null) onOpenListeningStats() else {
+                                        target = it.title
+                                        activeSection = it.section
+                                    }
                                 }
                             )
                         }
@@ -388,15 +392,12 @@ fun SettingsScreen(
                                 onAutoBackupEnabledChange = onAutoBackupEnabledChange,
                                 onAutoBackupNow = onAutoBackupNow,
                                 syncActions = syncActions,
-                                listeningStatsLabel = listeningStatsLabel,
                                 listenBrainz = listenBrainz,
                                 onConnectListenBrainz = onConnectListenBrainz,
                                 onDisconnectListenBrainz = onDisconnectListenBrainz,
                                 onListenBrainzEnabledChange = onListenBrainzEnabledChange,
                                 onFlushListenBrainz = onFlushListenBrainz,
                                 onOpenLibraryAudit = onOpenLibraryAudit,
-                                onOpenListeningStats = onOpenListeningStats,
-                                onOpenYearSummary = onOpenYearSummary,
                                 totalTracks = totalTracks,
                                 totalMusicMs = totalMusicMs,
                                 totalBooksMs = totalBooksMs,
@@ -421,7 +422,7 @@ fun SettingsScreen(
                                 brand = brand
                             )
                         }
-                        SettingsSection.ALARM -> AlarmSettings(state, alarmLabel, onOpenAlarm, onSleepShakeExtendChange)
+                        SettingsSection.ALARM -> AlarmSettings(state, alarmLabel, onOpenAlarm, onSleepShakeExtendChange, extras.askAfterSleep, onAskAfterSleepChange)
                         SettingsSection.SALON -> {
                             if (salonActions != null) SalonSettingsSection(state, extras.salon, salonActions)
                         }

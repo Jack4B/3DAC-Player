@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
@@ -59,6 +60,8 @@ internal fun SettingsHub(
     brand: DeviceBrand,
     totalTracks: Int,
     cacheLabel: String,
+    listeningStatsLabel: String,
+    onOpenListeningStats: () -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
     hiddenSections: Set<SettingsSection>,
@@ -120,6 +123,14 @@ internal fun SettingsHub(
         subtitle = "${plural(totalTracks, "utwór", "utwory", "utworów")} · ${plural(state.audiobooks.size, "książka", "książki", "książek")}",
         accentColor = Color(0xFF8B5CF6),
         onClick = { onOpenSection(SettingsSection.LIBRARY) }
+    )
+
+    SettingsHubCategoryCard(
+        icon = Icons.Rounded.BarChart,
+        title = "Statystyki słuchania",
+        subtitle = listeningStatsLabel.ifBlank { "Czas słuchania, pora dnia, ulubieni wykonawcy" },
+        accentColor = Color(0xFF22C55E),
+        onClick = onOpenListeningStats
     )
 
     SettingsHubCategoryCard(

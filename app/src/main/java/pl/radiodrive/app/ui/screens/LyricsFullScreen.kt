@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,8 +87,13 @@ fun LyricsFullScreen(
     onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
-    onSkipNext: () -> Unit
+    onSkipNext: () -> Unit,
+    /** How much later the words are shown (ms), and a change of it; 0 takes the correction back. */
+    offsetMs: Int = 0,
+    onMove: (Int) -> Unit = {}
 ) {
+    var moving by rememberSaveable { mutableStateOf(offsetMs != 0) }
+    val hasWords = state.activeSource == PlaybackSource.OFFLINE && lines.isNotEmpty()
     val colors = rememberDynamicArtworkColors(state.liveArtworkPath)
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
@@ -110,10 +118,14 @@ fun LyricsFullScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (hasWords) IconButton(onClick = { moving = !moving }) {
+                        Icon(Icons.Rounded.AvTimer, contentDescription = "Przesuń tekst w czasie", tint = if (moving) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                    }
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Zamknij tekst") }
                 }
+                if (hasWords && moving) LyricsOffsetRow(offsetMs, onMove)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (state.activeSource != PlaybackSource.OFFLINE || lines.isEmpty()) {
+                    if (!hasWords) {
                         Text(
                             "Ten utwór nie ma tekstu z czasem wersów.\nTekst wróci, gdy zagra utwór, który go ma.",
                             style = MaterialTheme.typography.titleMedium,
@@ -167,7 +179,7 @@ private fun BigLines(lines: List<LyricLine>, onSeekTo: (Long) -> Unit) {
             contentPadding = PaddingValues(top = top, bottom = height * 0.6f),
             modifier = Modifier.fillMaxSize()
         ) {
-            itemsIndexed(lines, key = { i, l -> "${i}_${l.timeMs}" }) { i, line ->
+            itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
                 BigLine(
                     line = line,
                     isActive = i == active,

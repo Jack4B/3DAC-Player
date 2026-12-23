@@ -41,12 +41,14 @@ import pl.radiodrive.app.alarm.AlarmConfig
 import pl.radiodrive.app.alarm.AlarmScheduler
 import pl.radiodrive.app.alarm.RecordingSchedule
 import pl.radiodrive.app.alarm.RecordingScheduler
+import pl.radiodrive.app.audio.PlaceNow
 import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.audio.RadioMediaService
 import pl.radiodrive.app.audio.RadioRecordingState
 import pl.radiodrive.app.audio.ServiceCommandReceiver
 import pl.radiodrive.app.data.AlbumInfoRepository
 import pl.radiodrive.app.data.AlbumRichInfo
+import pl.radiodrive.app.data.AsleepPlace
 import pl.radiodrive.app.data.AudiobookSeries
 import pl.radiodrive.app.data.BookInfoRepository
 import pl.radiodrive.app.data.BookRichInfo
@@ -68,6 +70,7 @@ import pl.radiodrive.app.data.ListenBrainzState
 import pl.radiodrive.app.data.ListeningStats
 import pl.radiodrive.app.data.MusicMix
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.Place
 import pl.radiodrive.app.data.PodcastAdvice
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastFeed
@@ -75,6 +78,7 @@ import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.RecentKind
 import pl.radiodrive.app.data.RecentPlay
 import pl.radiodrive.app.data.SalonSettings
+import pl.radiodrive.app.data.SleepWatch
 import pl.radiodrive.app.data.TagEditor
 import pl.radiodrive.app.data.TrackTags
 import pl.radiodrive.app.data.YearStats
@@ -157,6 +161,8 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             year = today.year,
             months = ListeningStats.monthlySeries(daily, today.year),
             days = ListeningStats.dailySeries(daily, today, 30),
+            comparisons = listOf(7, 30).mapNotNull { d -> ListeningStats.comparisonPl(daily, today, d)?.let { d to it } }.toMap(),
+            hours = listOf(7, 30).associateWith { ListeningStats.hours(daily, today, it) },
             streakDays = ListeningStats.streakDays(daily, today),
             topArtists = ListeningStats.top(tops, "a"),
             topAlbums = ListeningStats.top(tops, "l"),
@@ -363,7 +369,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Parts of this model, by subject. */
     val settings = SettingsController(app, prefs, viewModelScope, _userFeedback)
-    val lyrics = LyricsController(application, viewModelScope, _userFeedback) { uiState.value }
+    val lyrics = LyricsController(application, viewModelScope, _userFeedback, { uiState.value }, prefs.extrasFlow) { uri, byMs ->
+        viewModelScope.launch {
+            prefs.updateExtras { it.withLyricOffset(uri, if (byMs == 0) 0 else (it.lyricOffsets[uri] ?: 0) + byMs) }
+        }
+    }
     val covers = CoverController(app, viewModelScope, _userFeedback, ::reloadAudiobooksFromDb, ::reloadMusicFoldersFromDb, ::refreshMusicLibrary)
     val playlists = PlaylistController(app, prefs, viewModelScope, _userFeedback, _offlineFolders) { title, tracks, start -> playOfflineQueue(title, tracks, start) }
     val youTubeImport = YouTubeImportController(app, prefs, viewModelScope, _userFeedback, ::libraryTracks)
@@ -600,6 +610,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             roadSubBassBoostDb = snap.roadSubBassBoostDb,
             roadVocalBoostDb = snap.roadVocalBoostDb,
             sleepTimerRemainingSec = snap.sleepTimerRemainingSec,
+            jumpBack = snap.jumpBack,
             errorMessage = snap.errorMessage,
             adGuard = snap.adGuard.copy(
                 enabled = settings.adSkipEnabled,
@@ -629,6 +640,10 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         observeAudiobookFolders()
         observeBridgeAudiobooks()
         lyrics.observeAutoInlineLyrics()
+        // still playing when somebody came back
+        viewModelScope.launch {
+            prefs.extrasFlow.map { it.asleep }.distinctUntilChanged().collect { if (it?.untilTouched == true) checkAsleep() }
+        }
     }
 
     private fun connectToService() {
@@ -913,6 +928,60 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun skipNext() = ensureServiceCommand { it.skipNext() }
     fun skipPrevious() = ensureServiceCommand { it.skipPrevious() }
     fun seekTo(positionMs: Long) = ensureServiceCommand { it.seekTo(positionMs) }
+    /** To a place left behind, also of a book or an episode that is not in the player. */
+    fun goToPlace(place: Place) {
+        val snap = PlaybackEngineBridge.snapshot.value
+        val here = when (snap.activeSource) {
+            PlaybackSource.AUDIOBOOK -> snap.currentAudiobook?.id == place.id
+            PlaybackSource.OFFLINE -> snap.currentTrack?.uriString == place.id
+            PlaybackSource.RADIO -> false
+        }
+        when {
+            here -> ensureServiceCommand { it.goToPlace(place) }
+            place.isBook -> {
+                val book = _audiobooks.value.firstOrNull { it.id == place.id }
+                if (book == null) {
+                    showFeedback("Tego audiobooka nie ma już w bibliotece.")
+                } else {
+                    val (chapter, positionMs) = place.inBook(book.chapters)
+                    playAudiobook(book, chapter, positionMs, applyAutoRewind = false)
+                }
+            }
+            else -> podcastCenter.playEpisodeBookmark(place.toBookmark())
+        }
+    }
+
+    private val _asleepQuestion = MutableStateFlow<AsleepPlace?>(null)
+    /** Where someone fell asleep, to be asked about now. */
+    val asleepQuestion: StateFlow<AsleepPlace?> = _asleepQuestion.asStateFlow()
+
+    private var asleepAnswered: AsleepPlace? = null
+
+    /** Somebody is back at the phone: asks about the night, or forgets it when there is nothing to ask. */
+    fun checkAsleep() {
+        viewModelScope.launch {
+            val ex = prefs.extrasFlow.first()
+            val found = ex.asleep
+            if (found == null || found == asleepAnswered || _asleepQuestion.value != null) return@launch
+            val snap = PlaybackEngineBridge.snapshot.value
+            val current = when (snap.activeSource) {
+                PlaybackSource.AUDIOBOOK -> snap.currentAudiobook?.let { PlaceNow.of(it, snap.currentChapterIndex, snap.positionMs) }
+                PlaybackSource.OFFLINE -> snap.currentTrack?.let { PlaceNow.of(it, snap.positionMs, snap.durationMs) }
+                PlaybackSource.RADIO -> null
+            }
+            if (ex.askAfterSleep && SleepWatch.asks(found, System.currentTimeMillis(), current)) _asleepQuestion.value = found
+            else prefs.updateExtras { it.copy(asleep = null) }
+        }
+    }
+
+    fun answerAsleep(goBack: Boolean) {
+        val found = _asleepQuestion.value ?: return
+        asleepAnswered = found
+        _asleepQuestion.value = null
+        viewModelScope.launch { prefs.updateExtras { it.copy(asleep = null) } }
+        if (goBack) goToPlace(found.place)
+    }
+
     fun triggerManualAdSkip() = ensureServiceCommand { it.triggerManualAdSkip() }
     fun cancelAdSkipAndReturn() = ensureServiceCommand { it.cancelAdSkipAndReturn() }
     fun setCarMode(enabled: Boolean) { _isCarMode.value = enabled }

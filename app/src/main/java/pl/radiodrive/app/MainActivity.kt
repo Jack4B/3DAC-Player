@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -59,12 +60,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.alarm.AlarmScheduler
 import pl.radiodrive.app.audio.LocalRadioRecording
+import pl.radiodrive.app.audio.PlaybackEngineBridge
 import pl.radiodrive.app.audio.RadioRecordingUi
 import pl.radiodrive.app.audio.SalonListenerService
 import pl.radiodrive.app.data.AudiobookSeries
+import pl.radiodrive.app.data.EpisodeBookmark
 import pl.radiodrive.app.data.EpisodeBookmarks
 import pl.radiodrive.app.data.LibraryDeleteTarget
 import pl.radiodrive.app.data.OfflineLibraryOrganizer
+import pl.radiodrive.app.data.PlaceHistory
 import pl.radiodrive.app.data.PlaylistCodec
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.ProgressSync
@@ -104,6 +108,7 @@ import pl.radiodrive.app.ui.screens.AlarmRingingCard
 import pl.radiodrive.app.ui.screens.AlarmSheet
 import pl.radiodrive.app.ui.screens.AlbumDetailScreen
 import pl.radiodrive.app.ui.screens.AlbumOptionsSheet
+import pl.radiodrive.app.ui.screens.AsleepDialog
 import pl.radiodrive.app.ui.screens.AudiobookDetailScreen
 import pl.radiodrive.app.ui.screens.AudiobookOptionsSheet
 import pl.radiodrive.app.ui.screens.CarModeScreen
@@ -156,8 +161,11 @@ class MainActivity : ComponentActivity() {
     private val salonSettingsRequest = mutableStateOf(false)
     /** Set when a YouTube or RSS link is shared to 3DAC Player via Android's Share sheet. */
     private val sharedPodcastUrlRequest = mutableStateOf<String?>(null)
-    /** Bumped by the "Nowe odcinki" widget header: open Podcasts → Nowe. */
-    private val newEpisodesRequest = mutableIntStateOf(0)
+    /** What a notification or a widget was tapped for; shown on top of whatever was open. */
+    private val pageRequest = mutableStateOf<PageRequest?>(null)
+
+    /** [action]: one of the OPEN_* of [LaunchActions]. A new object each time, so the same page can be asked for again. */
+    private class PageRequest(val action: String, val feedUrl: String = "")
 
     /** The last touch, for "Na biurko" that opens when the phone is left alone. */
     private var lastTouchMs = 0L
@@ -165,6 +173,8 @@ class MainActivity : ComponentActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         lastTouchMs = SystemClock.elapsedRealtime()
+        PlaybackEngineBridge.touched()
+        if (viewModel.extras.value.asleep != null) viewModel.checkAsleep()
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -188,11 +198,22 @@ class MainActivity : ComponentActivity() {
             LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
             LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
             LaunchActions.SALON_SETTINGS -> salonSettingsRequest.value = true
-            LaunchActions.OPEN_NEW_EPISODES -> newEpisodesRequest.intValue++
+            LaunchActions.OPEN_NEW_EPISODES, LaunchActions.OPEN_PLAYER, LaunchActions.OPEN_STATS ->
+                pageRequest.value = PageRequest(intent.action.orEmpty())
+            LaunchActions.OPEN_PODCAST -> pageRequest.value = PageRequest(LaunchActions.OPEN_PODCAST, intent.getStringExtra(LaunchActions.EXTRA_FEED_URL).orEmpty())
             LaunchActions.PLAY_NEW_EPISODE -> {
                 val feedUrl = intent.getStringExtra(LaunchActions.EXTRA_FEED_URL).orEmpty()
                 val audioUrl = intent.getStringExtra(LaunchActions.EXTRA_AUDIO_URL).orEmpty()
-                if (feedUrl.isNotBlank() && audioUrl.isNotBlank()) viewModel.podcastCenter.playNewEpisode(feedUrl, audioUrl)
+                val known = intent.getStringExtra(LaunchActions.EXTRA_TITLE)?.let { title ->
+                    EpisodeBookmark(
+                        audioUrl, feedUrl, intent.getStringExtra(LaunchActions.EXTRA_PODCAST).orEmpty(), title,
+                        intent.getStringExtra(LaunchActions.EXTRA_IMAGE).orEmpty(), positionMs = 0L, createdAtMs = 0L
+                    )
+                }
+                intent.getIntExtra(LaunchActions.EXTRA_NOTIFICATION_ID, 0).takeIf { it != 0 }?.let { NotificationManagerCompat.from(this).cancel(it) }
+                if (feedUrl.isNotBlank() && audioUrl.isNotBlank()) {
+                    viewModel.podcastCenter.playNewEpisode(feedUrl, audioUrl, known) { pageRequest.value = PageRequest(LaunchActions.OPEN_PLAYER) }
+                }
             }
             Intent.ACTION_SEND -> {
                 val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
@@ -221,6 +242,7 @@ class MainActivity : ComponentActivity() {
             val userFeedback by viewModel.userFeedback.collectAsStateWithLifecycle()
             val lyricsState by viewModel.lyrics.lyricsState.collectAsStateWithLifecycle()
             val inlineSyncedLyrics by viewModel.lyrics.inlineSyncedLyrics.collectAsStateWithLifecycle()
+            val lyricsOffsetMs by viewModel.lyrics.inlineOffsetMs.collectAsStateWithLifecycle()
             val albumDetailState by viewModel.albumDetailInfo.collectAsStateWithLifecycle()
             val bookDetailState by viewModel.bookDetailInfo.collectAsStateWithLifecycle()
             val cachedSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
@@ -313,6 +335,7 @@ class MainActivity : ComponentActivity() {
                     clearDownloads = viewModel.podcastCenter::clearPodcastDownloads,
                     setAutoHideDays = viewModel.podcastCenter::setPodcastAutoHideDays,
                     setDigest = viewModel.podcastCenter::setPodcastDigest,
+                    setPremiereToQueue = viewModel.podcastCenter::setPremiereToQueue,
                     setSponsorBlock = viewModel.podcastCenter::setSponsorBlock,
                     setContinueQueue = viewModel.podcastCenter::setPodcastContinueQueue,
                     setYouTubeApiKey = viewModel.podcastCenter::setYouTubeApiKey,
@@ -530,13 +553,6 @@ class MainActivity : ComponentActivity() {
             var showYearSummary by rememberSaveable { mutableStateOf(false) }
             var showAlarm by rememberSaveable { mutableStateOf(false) }
             var showRecordings by rememberSaveable { mutableStateOf(false) }
-            val newEpisodesAsked by newEpisodesRequest
-            LaunchedEffect(newEpisodesAsked) {
-                if (newEpisodesAsked > 0) {
-                    viewModel.podcastCenter.openPodcastInbox()
-                    podcastTabRequest++
-                }
-            }
             // ---- Podcasts: "Zarządzaj", OPML, YouTube subscriptions from Takeout ----
             var showPodcastManage by rememberSaveable { mutableStateOf(false) }
             var showEpisodeBookmarks by rememberSaveable { mutableStateOf(false) }
@@ -635,6 +651,41 @@ class MainActivity : ComponentActivity() {
             var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
             var searchOpenedFrom by rememberSaveable { mutableStateOf(MainTab.HOME) }
             var libraryFilter by remember { mutableStateOf<LibraryFilter?>(null) }
+            // ---- a notification or a widget: straight to its page, whatever is open ----
+            val pageAsked by pageRequest
+            LaunchedEffect(pageAsked) {
+                val asked = pageAsked ?: return@LaunchedEffect
+                pageRequest.value = null
+                val openPlayer = asked.action == LaunchActions.OPEN_PLAYER
+                // the player's notification in the car: Car Mode is the player there
+                if (openPlayer && state.isCarMode) return@LaunchedEffect
+                if (state.isCarMode) viewModel.setCarMode(false)
+                if (showDesk) closeDesk()
+                viewModel.lyrics.closeLyrics()
+                showFullLyrics = false
+                showSettingsScreen = false
+                showEqualizerSheet = false
+                showGlobalSearch = false
+                showYearSummary = false
+                showAlarm = false
+                showRecordings = false
+                showPodcastManage = false
+                showEpisodeBookmarks = false
+                showYouTubeSubs = false
+                showYouTubeImport = false
+                showListeningStats = asked.action == LaunchActions.OPEN_STATS
+                isPlayerExpanded = openPlayer
+                if (openPlayer || asked.action == LaunchActions.OPEN_STATS) return@LaunchedEffect
+                albumDetailStack = emptyList()
+                selectedAudiobookDetailId = null
+                podcastTabRequest++
+                if (asked.action == LaunchActions.OPEN_PODCAST) viewModel.podcastCenter.openSavedPodcast(asked.feedUrl)
+                else {
+                    viewModel.podcastCenter.closePodcastFeed()
+                    viewModel.podcastCenter.closePodcastDirectory()
+                    viewModel.podcastCenter.openPodcastInbox()
+                }
+            }
             val podcastSubs by viewModel.podcastCenter.podcasts.collectAsStateWithLifecycle()
             val sharedYouTube by viewModel.podcastCenter.sharedYouTube.collectAsStateWithLifecycle()
             sharedYouTube?.let { shared ->
@@ -798,6 +849,14 @@ class MainActivity : ComponentActivity() {
                     openedFrom = searchOpenedFrom
                 )
             }
+            val asleepQuestion by viewModel.asleepQuestion.collectAsStateWithLifecycle()
+            asleepQuestion?.takeIf { !alarmRinging }?.let { found ->
+                AsleepDialog(
+                    found,
+                    onGoBack = { viewModel.answerAsleep(goBack = true) },
+                    onStay = { viewModel.answerAsleep(goBack = false) }
+                )
+            }
             if (showAlarm) {
                 AlarmSheet(
                     config = alarmConfig,
@@ -952,7 +1011,8 @@ class MainActivity : ComponentActivity() {
                             browseCategory = viewModel.podcastCenter::browsePodcastCategory,
                             closeDirectory = viewModel.podcastCenter::closePodcastDirectory,
                             toggleQueue = viewModel.podcastCenter::togglePodcastQueue,
-                            moveQueue = viewModel.podcastCenter::movePodcastQueue,
+                            placeInQueue = viewModel.podcastCenter::placeInPodcastQueue,
+                            toggleReminder = viewModel.podcastCenter::togglePremiereReminder,
                             removeFromQueue = viewModel.podcastCenter::removeFromPodcastQueue,
                             playQueue = viewModel.podcastCenter::playPodcastQueue,
                             clearSearch = viewModel.podcastCenter::clearPodcastSearch,
@@ -1067,6 +1127,7 @@ class MainActivity : ComponentActivity() {
                         podcastTab = podcastTabModel,
                         bookSeries = bookSeries,
                         podcastTabRequest = podcastTabRequest,
+                        onOpenStats = { showListeningStats = true },
                         recentPlays = recentPlays,
                         onResumeRecent = viewModel::resumeRecent,
                         onRemoveRecent = viewModel::removeRecent,
@@ -1318,6 +1379,10 @@ class MainActivity : ComponentActivity() {
                             episodeBookmarks = playingTrack?.let { EpisodeBookmarks.ofEpisode(episodeBookmarks, it.uriString) }.orEmpty(),
                             onAddEpisodeBookmark = viewModel.podcastCenter::addEpisodeBookmark,
                             onDeleteEpisodeBookmark = viewModel.podcastCenter::deleteEpisodeBookmark,
+                            places = remember(extrasState.places, state.activeSource, playingTrack?.uriString, state.currentAudiobook?.id) {
+                                PlaceHistory.of(extrasState.places, playingTrack?.uriString ?: state.currentAudiobook?.id.takeIf { state.activeSource == PlaybackSource.AUDIOBOOK })
+                            },
+                            onGoToPlace = { haptics.step(); viewModel.goToPlace(it) },
                             voiceLeveling = extrasState.podcastLeveling,
                             onSetVoiceLeveling = viewModel.podcastCenter::setPodcastLeveling,
                             onSetPodcastSpeed = { sp ->
@@ -1407,6 +1472,7 @@ class MainActivity : ComponentActivity() {
                             onLimiterChange = viewModel.settings::setLimiterEnabled,
                             onAutoParkingBookmarkChange = viewModel.settings::setAutoParkingBookmarkEnabled,
                             onSleepShakeExtendChange = viewModel.settings::setSleepShakeExtend,
+                            onAskAfterSleepChange = viewModel.settings::setAskAfterSleep,
                             onCrossfadeSecondsChange = viewModel.settings::setCrossfadeSeconds,
                             onTrueCrossfadeChange = viewModel.settings::setTrueCrossfade,
                             onRadioTimeshiftChange = viewModel.settings::setRadioTimeshift,
@@ -1422,7 +1488,6 @@ class MainActivity : ComponentActivity() {
                             onDeskOnChargerChange = viewModel.settings::setDeskOnCharger,
                             onHomeLayoutChange = viewModel.settings::setHomeLayout,
                             onOpenDesk = { showDesk = true },
-                            onOpenYearSummary = { showYearSummary = true }.takeIf { yearSummaries.isNotEmpty() },
                             onTabOrderChange = viewModel.settings::setTabOrder,
                             onStartupTabChange = viewModel.settings::setStartupTab,
                             onDefaultMusicCategoryChange = viewModel.settings::setDefaultMusicCategory,
@@ -1514,7 +1579,9 @@ class MainActivity : ComponentActivity() {
                                 onSeekTo = viewModel::seekTo,
                                 onTogglePlayPause = togglePlayPause,
                                 onSkipPrevious = skipPrevious,
-                                onSkipNext = skipNext
+                                onSkipNext = skipNext,
+                                offsetMs = lyricsOffsetMs,
+                                onMove = viewModel.lyrics::moveLyrics
                             )
                         }
                     }
@@ -1743,6 +1810,7 @@ class MainActivity : ComponentActivity() {
                         onRetrySearch = viewModel.lyrics::retryLyricsSearch,
                         onFullScreen = { viewModel.lyrics.closeLyrics(); showFullLyrics = true }.takeIf { inlineSyncedLyrics.isNotEmpty() },
                         onSeekToMs = viewModel::seekTo,
+                        onMove = viewModel.lyrics::moveLyrics,
                         onCopiedNotice = viewModel::showFeedback
                     )
                 }
@@ -1756,6 +1824,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshBatteryStatus()
         viewModel.refreshShizukuStatus()
+        PlaybackEngineBridge.touched()
+        viewModel.checkAsleep()
     }
 
     override fun onStart() {

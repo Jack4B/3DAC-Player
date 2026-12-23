@@ -28,6 +28,9 @@ object PodcastAutomation {
             .filter { progress[it.audioUrl] != PodcastCodec.FINISHED }
             .take(count.coerceAtLeast(0))
 
+    /** Every podcast has a notification of its own: one never replaces another's. */
+    fun notificationId(feedUrl: String): Int = 6_000_000 + (feedUrl.hashCode() and 0xFFFFF)
+
     fun notificationTitle(podcastTitle: String, newCount: Int): String =
         if (newCount == 1) "Nowy odcinek: $podcastTitle" else "$podcastTitle: $newCount nowe odcinki"
 

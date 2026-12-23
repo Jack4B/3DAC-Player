@@ -29,12 +29,13 @@ object PodcastQueue {
         if (contains(queue, item.audioUrl)) remove(queue, item.audioUrl) else add(queue, item)
 
     /** Moves the episode one place up (-1) or down (+1). */
-    fun move(queue: List<QueuedEpisode>, audioUrl: String, delta: Int): List<QueuedEpisode> {
-        val from = queue.indexOfFirst { it.audioUrl == audioUrl }
-        if (from < 0) return queue
-        val to = (from + delta).coerceIn(0, queue.lastIndex)
-        if (to == from) return queue
-        return queue.toMutableList().apply { add(to, removeAt(from)) }
+    /** [audioUrl] right before [beforeUrl], or at the end when that is null. */
+    fun place(queue: List<QueuedEpisode>, audioUrl: String, beforeUrl: String?): List<QueuedEpisode> {
+        val item = queue.firstOrNull { it.audioUrl == audioUrl } ?: return queue
+        if (audioUrl == beforeUrl) return queue
+        val rest = queue.filterNot { it.audioUrl == audioUrl }
+        val to = rest.indexOfFirst { it.audioUrl == beforeUrl }.takeIf { it >= 0 } ?: rest.size
+        return rest.toMutableList().apply { add(to, item) }
     }
 
     fun withoutFinished(queue: List<QueuedEpisode>, progress: Map<String, Long>): List<QueuedEpisode> =

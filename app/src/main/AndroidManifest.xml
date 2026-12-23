@@ -91,6 +91,9 @@
         <receiver
             android:name=".alarm.RecordingAlarmReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".alarm.PremiereReceiver"
+            android:exported="false" />
         <service
             android:name=".alarm.RecordingService"
             android:exported="false"

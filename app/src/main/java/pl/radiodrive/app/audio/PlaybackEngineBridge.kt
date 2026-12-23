@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import pl.radiodrive.app.data.Place
 import pl.radiodrive.app.data.RadioHistoryStore
 import pl.radiodrive.app.model.AdGuardStatus
 import pl.radiodrive.app.model.AudioFormatBadge
@@ -59,6 +60,8 @@ data class ServicePlaybackSnapshot(
     val sleepTimerRemainingSec: Int = 0,
     /** The wake-up alarm started what plays now, and nobody has stopped or put it off yet. */
     val alarmRinging: Boolean = false,
+    /** After a long jump in a book or an episode, for a while: the place it started from. */
+    val jumpBack: Place? = null,
     val errorMessage: String? = null,
     val adGuard: AdGuardStatus = AdGuardStatus()
 )
@@ -122,6 +125,8 @@ interface ServiceCommandReceiver {
     fun skipNext()
     fun skipPrevious()
     fun seekTo(positionMs: Long)
+    /** Back to [place] of the book or episode in the player. */
+    fun goToPlace(place: Place) {}
     fun triggerManualAdSkip()
     fun cancelAdSkipAndReturn()
     fun setShuffle(enabled: Boolean)
@@ -152,6 +157,15 @@ object PlaybackEngineBridge {
 
     @Volatile
     var commandReceiver: ServiceCommandReceiver? = null
+
+    /** When somebody last touched the phone or its buttons (wall clock); no touch for hours at night is sleep. */
+    @Volatile
+    var lastTouchAtMs = 0L
+        private set
+
+    fun touched(atMs: Long = System.currentTimeMillis()) {
+        if (atMs > lastTouchAtMs) lastTouchAtMs = atMs
+    }
 
     private val _userMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     /** Short messages from the service for the user (shown as a snackbar by the UI). */

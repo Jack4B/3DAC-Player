@@ -2,6 +2,7 @@ package pl.radiodrive.app.audio
 
 import androidx.media3.common.Player
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.RadioDriveApp
@@ -27,6 +28,8 @@ internal class ListeningRecorder(
 
     /** Listening time accumulated since the last flush, keyed by ListeningStats.sourceKey(). */
     private val pendingListeningMs = mutableMapOf<String, Long>()
+    /** The same by hour of the day. */
+    private val pendingHourMs = mutableMapOf<Int, Long>()
     /** The same per station and book (kind, title, author), for "Podsumowanie roku". */
     private val pendingYearMs = mutableMapOf<Triple<YearStats.Kind, String, String>, Long>()
     /** The same per podcast: feed url -> title and ms. */
@@ -89,6 +92,8 @@ internal class ListeningRecorder(
         if (pendingListeningMs.isEmpty()) return
         val deltas = pendingListeningMs.toMap()
         pendingListeningMs.clear()
+        val hours = pendingHourMs.toMap()
+        pendingHourMs.clear()
         val yearly = pendingYearMs.toMap()
         pendingYearMs.clear()
         val podcasts = pendingPodcastMs.toMap()
@@ -98,7 +103,7 @@ internal class ListeningRecorder(
         val saved = pendingSilenceUs.toMap()
         pendingSilenceUs.clear()
         app.applicationScope.launch {
-            app.preferencesRepository.addListeningTime(LocalDate.now(), deltas)
+            app.preferencesRepository.addListeningTime(LocalDate.now(), deltas, hours)
             yearly.forEach { (what, ms) -> app.preferencesRepository.addYearTime(LocalDate.now(), what.first, what.second, what.third, ms) }
             podcasts.forEach { (url, t) -> app.preferencesRepository.addPodcastTime(url, t.first, t.second, (saved[url] ?: 0L) / 1000) }
             app.preferencesRepository.addEpisodeTimes(heardEpisodes, LocalDate.now())
@@ -125,6 +130,8 @@ internal class ListeningRecorder(
         }
         skippedSilenceSeenUs = skippedSilence.totalUs
         pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + 250L
+        val hour = LocalTime.now().hour
+        pendingHourMs[hour] = (pendingHourMs[hour] ?: 0L) + 250L
         val yearly = when (src) {
             PlaybackSource.RADIO -> station?.name?.let { Triple(YearStats.Kind.STATION, it, "") }
             PlaybackSource.AUDIOBOOK -> book?.let { Triple(YearStats.Kind.BOOK, it.title, it.author) }

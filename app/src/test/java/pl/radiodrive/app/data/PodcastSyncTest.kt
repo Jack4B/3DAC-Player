@@ -65,7 +65,7 @@ class PodcastSyncTest {
         // offline: A adds 4; later B takes 1 off and moves 3 up
         a.edit(200) { it.copy(podcastQueue = PodcastQueue.add(it.podcastQueue, q("4"))) }
         b.edit(300) { it.copy(podcastQueue = PodcastQueue.remove(it.podcastQueue, url("1"))) }
-        b.edit(310) { it.copy(podcastQueue = PodcastQueue.move(it.podcastQueue, url("3"), -1)) }
+        b.edit(310) { it.copy(podcastQueue = PodcastQueue.place(it.podcastQueue, url("3"), url("2"))) }
         file = b.sync(a.sync(file))
         a.sync(file)
         assertEquals(listOf("3", "2", "4"), ids(a.extras)) // B's order, A's addition, 1 gone

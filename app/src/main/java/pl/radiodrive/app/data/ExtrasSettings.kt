@@ -161,7 +161,19 @@ data class ExtrasSettings(
     /** The phone on which the battery warning was closed (a new phone has to be set up again). */
     val batteryHintHiddenOn: String = "",
     /** The parts of the Start screen: which ones and in what order. */
-    val home: HomeLayout = HomeLayout()
+    val home: HomeLayout = HomeLayout(),
+    /** Places left by a long jump in a book or an episode, newest first. */
+    val places: List<Place> = emptyList(),
+    /** Where someone probably fell asleep, until it has been asked about. */
+    val asleep: AsleepPlace? = null,
+    /** Ask in the morning whether to go back there. */
+    val askAfterSleep: Boolean = true,
+    /** Premieres and live streams to be told about when they start. */
+    val premieres: List<PremiereReminder> = emptyList(),
+    /** A premiere with a reminder also goes to the front of "Do posłuchania". */
+    val premiereToQueue: Boolean = false,
+    /** Song (its address) -> how much later its words are shown, in ms. */
+    val lyricOffsets: Map<String, Int> = emptyMap()
 ) {
     fun prefsFor(feedUrl: String): PodcastPrefs = podcastPrefs[feedUrl] ?: PodcastPrefs()
 
@@ -171,6 +183,12 @@ data class ExtrasSettings(
      */
     fun withPrefs(feedUrl: String, prefs: PodcastPrefs): ExtrasSettings =
         if (prefs == PodcastPrefs() && feedUrl !in podcastPrefs) this else copy(podcastPrefs = podcastPrefs + (feedUrl to prefs))
+
+    fun withLyricOffset(trackUri: String, offsetMs: Int): ExtrasSettings {
+        val rest = lyricOffsets - trackUri
+        val limited = offsetMs.coerceIn(-LrcParser.MAX_OFFSET_MS, LrcParser.MAX_OFFSET_MS)
+        return copy(lyricOffsets = if (limited == 0) rest else (rest.entries.toList().takeLast(499).associate { it.key to it.value } + (trackUri to limited)))
+    }
 
     fun encode(): String = JSONObject()
         .put("abOn", autoBackupEnabled)
@@ -238,6 +256,12 @@ data class ExtrasSettings(
         .put("batHint", batteryHintHiddenOn)
         .put("homeOrder", home.encodeOrder())
         .put("homeHidden", home.encodeHidden())
+        .put("places", PlaceHistory.encode(places))
+        .put("asleep", asleep?.encode())
+        .put("askSleep", askAfterSleep)
+        .put("prem", Premieres.encode(premieres))
+        .put("premQ", premiereToQueue)
+        .put("lrcOff", JSONObject().apply { lyricOffsets.forEach { (k, v) -> put(k, v) } })
         .toString()
 
     companion object {
@@ -315,7 +339,13 @@ data class ExtrasSettings(
                     deskOnCharger = o.optBoolean("desk"),
                     deskHintHidden = o.optBoolean("deskHint"),
                     batteryHintHiddenOn = o.optString("batHint"),
-                    home = HomeLayout.decode(o.optJSONArray("homeOrder"), o.optJSONArray("homeHidden"))
+                    home = HomeLayout.decode(o.optJSONArray("homeOrder"), o.optJSONArray("homeHidden")),
+                    places = PlaceHistory.decode(o.optJSONArray("places")),
+                    asleep = AsleepPlace.decode(o.optJSONObject("asleep")),
+                    askAfterSleep = o.optBoolean("askSleep", true),
+                    premieres = Premieres.decode(o.optJSONArray("prem")),
+                    premiereToQueue = o.optBoolean("premQ"),
+                    lyricOffsets = o.optJSONObject("lrcOff")?.let { m -> m.keys().asSequence().associateWith { m.optInt(it) } }.orEmpty()
                 )
             }.getOrDefault(ExtrasSettings())
         }

@@ -108,7 +108,7 @@ class Release3812Test {
                 CompositionLocalProvider(LocalSettingsTarget provides target.value) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         SettingsAdvanced("rzadkie") { SettingsSwitchRow("Ochrona przed przesterem", "", false) {} }
-                        AlarmSettings(PlayerUiState(), "", { pressed += "alarm" }, { pressed += "shake $it" })
+                        AlarmSettings(PlayerUiState(), "", { pressed += "alarm" }, { pressed += "shake $it" }, askAfterSleep = true, onAskAfterSleepChange = {})
                     }
                 }
             }

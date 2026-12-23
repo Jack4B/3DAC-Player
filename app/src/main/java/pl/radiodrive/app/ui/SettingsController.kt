@@ -169,6 +169,7 @@ class SettingsController(
     fun setCarCompressorEnabled(enabled: Boolean) { scope.launch { prefs.setCarCompressorEnabled(enabled) } }
     fun setLimiterEnabled(enabled: Boolean) { scope.launch { prefs.setLimiterEnabled(enabled) } }
     fun setSleepShakeExtend(enabled: Boolean) { scope.launch { prefs.setSleepShakeExtend(enabled) } }
+    fun setAskAfterSleep(enabled: Boolean) { scope.launch { prefs.updateExtras { it.copy(askAfterSleep = enabled, asleep = if (enabled) it.asleep else null) } } }
     fun setAutoParkingBookmarkEnabled(enabled: Boolean) { scope.launch { prefs.setAutoParkingBookmarkEnabled(enabled) } }
     fun setCrossfadeSeconds(seconds: Int) { scope.launch { prefs.setCrossfadeSeconds(seconds) } }
     fun applyEqPreset(preset: EqPreset) { scope.launch { prefs.applyEqPreset(preset) } }

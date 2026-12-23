@@ -2,6 +2,7 @@ package pl.radiodrive.app
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
@@ -24,7 +25,6 @@ import org.junit.runner.RunWith
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.PodcastEpisode
 import pl.radiodrive.app.data.PodcastLibraryState
-import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.model.AppThemeMode
@@ -32,6 +32,7 @@ import pl.radiodrive.app.ui.screens.PodcastActions
 import pl.radiodrive.app.ui.screens.PodcastBrowseState
 import pl.radiodrive.app.ui.screens.PodcastTabModel
 import pl.radiodrive.app.ui.screens.podcastsTabItems
+import pl.radiodrive.app.ui.screens.rememberQueueDrag
 import pl.radiodrive.app.ui.theme.RadioDriveTheme
 
 /** 3.8.13: the Podcasts tab without the big search card and with a short list "Do posłuchania". */
@@ -51,11 +52,13 @@ class Release3813Test {
             actions = PodcastActions(
                 search = { done += "search $it" }, addByUrl = { done += "url $it" }, open = {}, closeFeed = {}, subscribe = {}, unsubscribe = {},
                 play = { _, _ -> }, markPlayed = { _, _ -> }, browseCategory = { done += "catalog" },
-                playQueue = { done += "play $it" }, moveQueue = { url, by -> done += "move ${url.takeLast(5)} $by" }, removeFromQueue = { done += "remove ${it.takeLast(5)}" }
+                playQueue = { done += "play $it" }, placeInQueue = { url, before -> done += "place ${url.takeLast(5)} ${before?.takeLast(5)}" }, removeFromQueue = { done += "remove ${it.takeLast(5)}" }
             )
         )
         val whole = remember { mutableStateOf(false) }
-        RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn { podcastsTabItems(model, 2, whole) } }
+        val list = rememberLazyListState()
+        val drag = rememberQueueDrag(list)
+        RadioDriveTheme(themeMode = AppThemeMode.DARK) { LazyColumn(state = list) { podcastsTabItems(model, 2, whole, drag) } }
     }
 
     @Test
@@ -91,7 +94,7 @@ class Release3813Test {
         compose.onNodeWithText("Na początek").performClick()
         menus.onLast().performClick()
         compose.onNodeWithText("Usuń z listy").performClick()
-        assertEquals(listOf("play 0", "move 1.mp3 1", "move 3.mp3 -${PodcastQueue.MAX_SIZE}", "remove 3.mp3"), done)
+        assertEquals(listOf("play 0", "place 1.mp3 3.mp3", "place 3.mp3 1.mp3", "remove 3.mp3"), done)
         compose.onNodeWithText("Pokaż całą listę (6)").performClick()
         compose.onNodeWithText("Odcinek 4").assertExists()
     }

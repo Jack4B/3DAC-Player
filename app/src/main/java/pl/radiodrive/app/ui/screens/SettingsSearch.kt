@@ -24,8 +24,8 @@ import pl.radiodrive.app.ui.theme.AppShapes
 
 /** What can be found by typing in the settings. Titles are the same as on the screens. */
 internal object SettingsSearch {
-    /** [words] are other names people use for it, the technical one included. */
-    data class Entry(val section: SettingsSection, val title: String, val words: String, val advanced: Boolean = false)
+    /** [words] are other names people use for it, the technical one included. No [section]: it opens by itself (statistics). */
+    data class Entry(val section: SettingsSection?, val title: String, val words: String, val advanced: Boolean = false)
 
     val entries = listOf(
         Entry(SettingsSection.APPEARANCE, "Motyw i paleta barw", "ciemny jasny kolor akcent wygląd dark"),
@@ -65,7 +65,7 @@ internal object SettingsSearch {
         Entry(SettingsSection.HEARING, "Korekcja słuchu", "ucho balans lewe prawe"),
         Entry(SettingsSection.HEARING, "Test słuchu", "audiogram ucho badanie"),
         Entry(SettingsSection.LIBRARY, "Audyt biblioteki", "duplikaty braki tagi okładki porządek"),
-        Entry(SettingsSection.LIBRARY, "Zawartość biblioteki", "skanuj odśwież utwory statystyki"),
+        Entry(SettingsSection.LIBRARY, "Zawartość biblioteki", "skanuj odśwież utwory"),
         Entry(SettingsSection.LIBRARY, "Podpięte foldery biblioteki", "katalog dodaj muzyka folder"),
         Entry(SettingsSection.LIBRARY, "Pobieraj brakujące okładki z internetu", "cover artwork"),
         Entry(SettingsSection.LIBRARY, "Okładki i audiobooki", "cofnij rewind ukryte"),
@@ -73,10 +73,11 @@ internal object SettingsSearch {
         Entry(SettingsSection.LIBRARY, "Kopia zapasowa", "backup eksport import przywróć nowy telefon json"),
         Entry(SettingsSection.LIBRARY, "Synchronizacja postępów", "drugi telefon drive sync tablet"),
         Entry(SettingsSection.LIBRARY, "ListenBrainz", "last.fm odsłuchy scrobbling", advanced = true),
-        Entry(SettingsSection.LIBRARY, "Statystyki słuchania", "wykres czas ranking podsumowanie roku karty wrapped"),
+        Entry(null, "Statystyki słuchania", "wykres czas ranking podsumowanie roku karty wrapped pora dnia godziny tydzień cel"),
         Entry(SettingsSection.CAR_BATTERY, "Graj po połączeniu z autem", "bluetooth samochód autostart auto-start"),
         Entry(SettingsSection.CAR_BATTERY, "Nie wygaszaj ekranu w Trybie Auta", "ekran jazda"),
         Entry(SettingsSection.CAR_BATTERY, "Zakładka po zgaszeniu silnika", "auto-postój parking bluetooth audiobook"),
+        Entry(SettingsSection.ALARM, "Rano zapytaj o miejsce sprzed snu", "zasnąłem zasnęłam sen noc drzemka powrót miejsce"),
         Entry(SettingsSection.ALARM, "Potrząśnij, aby przedłużyć minutnik snu", "sen wyłącznik czasowy shake sleep timer"),
         Entry(SettingsSection.CAR_BATTERY, "Dopasowanie do szumu jazdy", "gps road-noise prędkość opony akustyka"),
         Entry(SettingsSection.CAR_BATTERY, "Shizuku", "oem ekspert adb kodek ldac", advanced = true),
@@ -89,6 +90,7 @@ internal object SettingsSearch {
         Entry(SettingsSection.PODCASTS, "Sekcja „Dla Ciebie”", "polecane"),
         Entry(SettingsSection.PODCASTS, "Pomijaj wstawki w filmach YouTube", "sponsorblock sponsor reklama"),
         Entry(SettingsSection.PODCASTS, "Powiadamiaj o nowych odcinkach", "powiadomienia"),
+        Entry(SettingsSection.PODCASTS, "Premiera z dzwonkiem na początek listy", "wkrótce przypomnij transmisja live powiadomienie"),
         Entry(SettingsSection.PODCASTS, "Pobieraj nowe odcinki przez Wi‑Fi", "pobieranie automatyczne offline limit miejsca pobrane")
     )
 
@@ -102,9 +104,9 @@ internal object SettingsSearch {
     fun find(query: String, hidden: Set<SettingsSection> = emptySet()): List<Entry> {
         val typed = split(query)
         if (typed.isEmpty()) return emptyList()
-        return entries.filter { it.section !in hidden }.mapNotNull { entry ->
+        return entries.filter { e -> hidden.none { it == e.section } }.mapNotNull { entry ->
             val title = split(entry.title)
-            val all = title + split(entry.words) + split(entry.section.titlePl)
+            val all = title + split(entry.words) + split(entry.section?.titlePl.orEmpty())
             if (!typed.all { t -> all.any { it.startsWith(t) } }) return@mapNotNull null
             entry to typed.count { t -> title.any { it.startsWith(t) } }
         }.sortedByDescending { it.second }.map { it.first }
@@ -153,7 +155,7 @@ internal fun SettingsSearchResults(found: List<SettingsSearch.Entry>, onOpen: (S
                         .padding(horizontal = 16.dp, vertical = 11.dp)
                 ) {
                     Text(entry.title, style = MaterialTheme.typography.titleMedium)
-                    if (entry.title != entry.section.titlePl) {
+                    if (entry.section != null && entry.title != entry.section.titlePl) {
                         Text(entry.section.titlePl, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

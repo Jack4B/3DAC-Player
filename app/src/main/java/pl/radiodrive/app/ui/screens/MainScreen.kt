@@ -165,6 +165,7 @@ fun MainScreen(
     bookSeries: List<BookSeries> = emptyList(),
     /** Incremented from outside (shared link, global search) to bring the Podcasts tab forward. */
     podcastTabRequest: Int = 0,
+    onOpenStats: (() -> Unit)? = null,
     /** "Ostatnio odtwarzane" on the Start tab. */
     recentPlays: List<RecentPlay> = emptyList(),
     onResumeRecent: (RecentPlay) -> Unit = {},
@@ -239,6 +240,7 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // One scroll state per tab: switching tabs no longer throws the user back to the top.
     val tabListStates = MainTab.entries.associateWith { rememberLazyListState() }
+    val queueDrag = rememberQueueDrag(tabListStates.getValue(MainTab.PODCASTS))
     val userPlaylists = LocalPlaylists.current
     val smartPlaylists = LocalSmartPlaylists.current
     val playlistActions = LocalPlaylistActions.current
@@ -530,7 +532,8 @@ fun MainScreen(
             onAddAudiobookFolderClick = onAddAudiobookFolderClick,
             onOpenRadioHistory = { showRadioHistorySheet = true },
             onOpenTab = openTab,
-            onEditSections = { showHomeEditor = true }
+            onEditSections = { showHomeEditor = true },
+            onOpenStats = onOpenStats
         )
     }
 
@@ -749,7 +752,7 @@ fun MainScreen(
                 }
 
                 MainTab.PODCASTS -> {
-                    if (podcastTab != null) podcastsTabItems(podcastTab, state.settings.gridColumns, wholeQueueState)
+                    if (podcastTab != null) podcastsTabItems(podcastTab, state.settings.gridColumns, wholeQueueState, queueDrag)
                 }
 
                 MainTab.AUDIOBOOKS -> {

@@ -51,18 +51,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlinx.coroutines.launch
-import pl.radiodrive.app.util.stableKeys
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.PodcastInbox
+import pl.radiodrive.app.data.Premieres
 import pl.radiodrive.app.data.coverFor
 import pl.radiodrive.app.ui.components.CoverArtworkBox
-import pl.radiodrive.app.util.TimeFormatters
-import java.text.SimpleDateFormat
-import java.util.Locale
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.ui.theme.Corners
+import pl.radiodrive.app.util.TimeFormatters
+import pl.radiodrive.app.util.stableKeys
 
 /** Episodes shown per podcast in the "Według podcastu" view before "Pokaż wszystkie". */
 private const val PER_PODCAST_IN_GROUPS = 5
@@ -204,6 +205,7 @@ private fun LazyListScope.inboxEpisodeItem(model: PodcastTabModel, fe: FeedEpiso
             fe = fe,
             stored = model.progress[fe.episode.audioUrl],
             sinceLastVisit = dividerMs > 0 && fe.episode.pubDateMs > dividerMs,
+            reminded = Premieres.contains(model.extras.premieres, fe.episode.audioUrl),
             actions = model.actions
         )
         }
@@ -308,7 +310,7 @@ private fun PodcastFilterAvatar(cover: String, title: String, count: Int, select
 }
 
 @Composable
-private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Boolean, actions: PodcastActions) {
+private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Boolean, reminded: Boolean, actions: PodcastActions) {
     val ep = fe.episode
     val url = ep.audioUrl
     val scope = rememberCoroutineScope()
@@ -394,6 +396,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, stored: Long?, sinceLastVisit: Bool
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (canRemind(ep)) PremiereBell(reminded) { actions.toggleReminder(fe.subscription, ep) }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Więcej: ${ep.title}") }
                 }
             }
