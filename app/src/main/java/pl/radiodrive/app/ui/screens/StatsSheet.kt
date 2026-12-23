@@ -140,7 +140,7 @@ fun StatsSheet(
             PodcastStatsCard(details, colors.podcasts)
             PodcastTimeList(details.topPodcasts)
             PodcastHints(details.podcastHints, onUnsubscribePodcast)
-            if (removal != null) UndoBar(removal, onUndoRemoval)
+            if (removal != null) UndoBar(removal.label, onUndoRemoval)
             TopList("Najczęściej słuchani wykonawcy", details.topArtists)
             TopList("Najczęściej słuchane albumy", details.topAlbums)
             TopList("Najczęściej słuchane utwory", details.topTracks)

@@ -89,6 +89,7 @@ import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.Premieres
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.data.RecentPlay
+import pl.radiodrive.app.data.StartedEpisodes
 import pl.radiodrive.app.data.YouTubeCatalog
 import pl.radiodrive.app.data.YouTubeChannelRow
 import pl.radiodrive.app.data.YouTubeLinkMeta
@@ -173,6 +174,7 @@ class PodcastActions(
     val removeFromQueue: (String) -> Unit = {},
     /** Out of "W trakcie": its place is forgotten. */
     val forgetStarted: (String) -> Unit = {},
+    val forgetStartedMany: (List<String>) -> Unit = {},
     val playQueue: (Int) -> Unit = {},
     val clearSearch: () -> Unit = {},
     /** Shows cached episodes; refreshes from the network only when stale. */
@@ -246,7 +248,9 @@ class PodcastTabModel(
     /** Saved moments of episodes. */
     val bookmarkCount: Int = 0,
     /** "Ostatnio odtwarzane", for what was left unfinished. */
-    val recentPlays: List<RecentPlay> = emptyList()
+    val recentPlays: List<RecentPlay> = emptyList(),
+    /** When the started episodes were last listened to, as far as it is known. */
+    val heardAt: Map<String, Long> = emptyMap()
 ) {
     val nowMs: Long = System.currentTimeMillis()
     val groups: List<String> by lazy { PodcastGroups.names(subscriptions, extras) }
@@ -267,7 +271,9 @@ class PodcastTabModel(
     }
     /** The "Nowe" inbox: everything not yet played, started, skipped or queued. */
     val inbox: List<FeedEpisode> by lazy { PodcastInbox.episodes(subscriptions, library.feeds, extras, progress, nowMs) }
-    val inProgress: List<FeedEpisode> by lazy { PodcastInbox.inProgress(subscriptions, library.feeds, progress) }
+    val inProgress: List<FeedEpisode> by lazy { PodcastInbox.inProgress(subscriptions, library.feeds, progress, heardAt) }
+    /** Of [inProgress], those nobody has touched for long. */
+    val startedLongAgo: List<FeedEpisode> by lazy { StartedEpisodes.longAgo(inProgress, heardAt, nowMs) }
     /** Announced premieres and live streams of followed YouTube channels. */
     val upcoming: List<FeedEpisode> by lazy { PodcastInbox.upcoming(subscriptions, library.feeds, nowMs) }
     val newTotal: Int get() = inbox.size
@@ -528,7 +534,7 @@ internal fun NewEpisodeRow(
     else {
         val right = swipePlayed(actions, ep.audioUrl)
         // while ticking, a slip of the finger must not take an episode away
-        EpisodeSwipe(enabled = model.browse.selected.isEmpty(), right = right, left = swipeLeft, modifier = modifier) { row(Modifier.swipeSemantics(right, swipeLeft)) }
+        SwipeRow(enabled = model.browse.selected.isEmpty(), right = right, left = swipeLeft, modifier = modifier) { row(Modifier.swipeSemantics(right, swipeLeft)) }
     }
 }
 
@@ -604,7 +610,7 @@ internal fun QueueRow(
     }
     val right = swipePlayed(actions, url)
     val left = swipeRemove("Usuń z listy", onRemove)
-    EpisodeSwipe(
+    SwipeRow(
         enabled = drag.held == null, right = right, left = left,
         modifier = modifier.then(if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.offsetOf(url) } else Modifier)
     ) {

@@ -1,9 +1,12 @@
 package pl.radiodrive.app.audio.playback
 
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
+import kotlin.random.Random
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -13,6 +16,7 @@ import pl.radiodrive.app.audio.TrackInspection
 import pl.radiodrive.app.audio.youtube.YouTubeAudioEngine
 import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.EpisodeOrder
+import pl.radiodrive.app.data.PlayOrder
 import pl.radiodrive.app.data.PodcastCodec
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.model.AppSettings
@@ -76,6 +80,7 @@ internal class QueuePlayback(parts: PlaybackParts) : PlaybackPart(parts) {
         PlaybackEngineBridge.updateSnapshot { snap ->
             snap.copy(
                 activeSource = PlaybackSource.OFFLINE,
+                queuePlayOrder = emptyList(),
                 currentQueueTitle = queueTitle,
                 currentQueueTracks = tracks,
                 currentQueueIndex = safeIndex,
@@ -114,6 +119,7 @@ internal class QueuePlayback(parts: PlaybackParts) : PlaybackPart(parts) {
         episodes.forgetPause()
         episodes.onEpisodeChosen(selected.uriString)
         localPlayer.setMediaItems(items, safeIndex, startMs)
+        shuffleFromCurrent()
         episodes.applyPodcastSpeedIfNeeded()
         localPlayer.prepare()
         localPlayer.play()
@@ -143,22 +149,97 @@ internal class QueuePlayback(parts: PlaybackParts) : PlaybackPart(parts) {
         } else {
             localPlayer.mediaItemCount
         }
+        val order = playOrder()
+        val nowAt = order.indexOf(localPlayer.currentMediaItemIndex)
         localPlayer.addMediaItems(insertAt, tracks.map { mediaItems.track(it) })
+        // shuffled, the player would put them anywhere, also among those already played
+        if (order.isNotEmpty()) setPlayOrder(PlayOrder.withNew(order, insertAt, tracks.size, if (playNext) nowAt + 1 else order.size))
         // currentOfflineQueue mirrors the player's playlist indices (also with shuffle on)
         currentOfflineQueue = currentOfflineQueue.toMutableList().apply {
             addAll(insertAt.coerceAtMost(size), tracks)
         }
-        val curIdx = localPlayer.currentMediaItemIndex.coerceAtLeast(0)
-        PlaybackEngineBridge.updateSnapshot {
-            it.copy(currentQueueTracks = currentOfflineQueue, currentQueueIndex = curIdx)
-        }
+        publishQueue()
         lastSession.persistLastSessionSnapshot(force = true)
+    }
+
+    /** The order the queue plays in while it is shuffled, otherwise empty. */
+    fun playOrder(): List<Int> {
+        if (!localPlayer.shuffleModeEnabled) return emptyList()
+        val order = localPlayer.shuffleOrder
+        return generateSequence(order.firstIndex.takeIf { it != C.INDEX_UNSET }) { i -> order.getNextIndex(i).takeIf { it != C.INDEX_UNSET } }.toList()
+    }
+
+    private fun setPlayOrder(order: List<Int>) {
+        if (order.size == localPlayer.mediaItemCount) localPlayer.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), Random.nextLong()))
+    }
+
+    /** The track that plays starts the shuffled order: left in the middle of it, the ones before it would never play. */
+    fun shuffleFromCurrent() {
+        if (localPlayer.shuffleModeEnabled && localPlayer.mediaItemCount > 0) {
+            setPlayOrder(PlayOrder.shuffled(localPlayer.mediaItemCount, localPlayer.currentMediaItemIndex))
+        }
+    }
+
+    private fun publishQueue() {
+        val index = localPlayer.currentMediaItemIndex.coerceAtLeast(0)
+        val order = playOrder()
+        PlaybackEngineBridge.updateSnapshot { it.copy(currentQueueTracks = currentOfflineQueue, currentQueueIndex = index, queuePlayOrder = order) }
+    }
+
+    /** The list on the screen and the player's own one say the same. */
+    private fun canChangeQueue() = PlaybackEngineBridge.snapshot.value.activeSource == PlaybackSource.OFFLINE &&
+        currentOfflineQueue.isNotEmpty() && localPlayer.mediaItemCount == currentOfflineQueue.size
+
+    /** Takes [uri] at [index] out of the queue, unless it plays. */
+    fun removeFromQueue(index: Int, uri: String) {
+        if (!canChangeQueue() || index == localPlayer.currentMediaItemIndex || currentOfflineQueue.getOrNull(index)?.uriString != uri) return
+        currentOfflineQueue = currentOfflineQueue.filterIndexed { i, _ -> i != index }
+        localPlayer.removeMediaItem(index)
+        publishQueue()
+    }
+
+    /** Moves [uri] within the order the queue plays in. */
+    fun moveInQueue(from: Int, to: Int, uri: String) {
+        if (!canChangeQueue() || to !in currentOfflineQueue.indices) return
+        val order = playOrder()
+        if (currentOfflineQueue.getOrNull(if (order.isEmpty()) from else order.getOrElse(from) { -1 })?.uriString != uri) return
+        if (order.isEmpty()) {
+            currentOfflineQueue = PlayOrder.moved(currentOfflineQueue, from, to)
+            localPlayer.moveMediaItem(from, to)
+        } else {
+            setPlayOrder(PlayOrder.moved(order, from, to))
+        }
+        publishQueue()
+    }
+
+    /** "Cofnij": [track] back at [index] of the queue, playing as the [position]th. */
+    fun putBackInQueue(track: OfflineTrack, index: Int, position: Int) {
+        if (!canChangeQueue()) return
+        val at = index.coerceIn(0, currentOfflineQueue.size)
+        val order = playOrder()
+        currentOfflineQueue = currentOfflineQueue.toMutableList().apply { add(at, track) }
+        localPlayer.addMediaItem(at, mediaItems.track(track))
+        if (order.isNotEmpty()) setPlayOrder(PlayOrder.withNew(order, at, 1, position))
+        publishQueue()
+    }
+
+    /** Files deleted from the phone, other than the one that plays. */
+    fun dropDeleted(uris: Set<String>) {
+        val gone = currentOfflineQueue.indices.filter { currentOfflineQueue[it].uriString in uris }
+        if (gone.isEmpty()) return
+        val inPlayer = localPlayer.mediaItemCount == currentOfflineQueue.size
+        currentOfflineQueue = currentOfflineQueue.filterNot { it.uriString in uris }
+        if (inPlayer) gone.asReversed().forEach { localPlayer.removeMediaItem(it) }
+        publishQueue()
     }
 
     /** "Losowo" and "Powtarzanie" are for music: with an episode their buttons are not even shown. */
     fun applyPlayOrder(settings: AppSettings) {
         val episode = currentOfflineQueue.isNotEmpty() && currentOfflineQueue.all { PodcastCodec.isPodcastTrack(it) }
-        localPlayer.shuffleModeEnabled = settings.shuffleOffline && !episode
+        val shuffle = settings.shuffleOffline && !episode
+        val turnedOn = shuffle && !localPlayer.shuffleModeEnabled
+        localPlayer.shuffleModeEnabled = shuffle
+        if (turnedOn) shuffleFromCurrent()
         localPlayer.repeatMode = if (episode) Player.REPEAT_MODE_OFF else mapRepeatMode(settings.repeatMode)
     }
 

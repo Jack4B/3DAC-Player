@@ -128,6 +128,7 @@ internal class LastSession(parts: PlaybackParts) : PlaybackPart(parts) {
                         sound.updateGpsRoadNoiseTracker()
                         queue.applyPlayOrder(settings)
                         localPlayer.setMediaItems(tracks.map { mediaItems.track(it) }, safeIdx, safePos)
+                        queue.shuffleFromCurrent()
                         localPlayer.prepare()
                         if (settings.autoPlayOnStartup) {
                             localPlayer.play()

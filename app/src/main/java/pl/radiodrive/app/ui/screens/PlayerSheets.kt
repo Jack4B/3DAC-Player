@@ -59,84 +59,11 @@ import kotlin.math.abs
 import pl.radiodrive.app.audio.SleepTimer
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.model.Audiobook
-import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.ui.components.ValueSlider
 import pl.radiodrive.app.ui.components.rememberExpandedSheetState
 import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.formatSpeed
-import pl.radiodrive.app.util.stableKeys
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun UnifiedMusicQueueSheet(
-    queueTitle: String,
-    tracks: List<OfflineTrack>,
-    currentIndex: Int,
-    onSelectTrack: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberExpandedSheetState()
-    val keys = remember(tracks) { tracks.stableKeys { it.uriString } }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("Kolejka: $queueTitle (${tracks.size})", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().height(360.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(tracks.size, key = { keys[it] }) { idx ->
-                    val t = tracks[idx]
-                    val active = idx == currentIndex
-                    Row(
-                        modifier = Modifier
-                            .animateItem()
-                            .fillMaxWidth()
-                            .clip(AppShapes.medium)
-                            .background(
-                                if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                            .clickable { onSelectTrack(idx) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${idx + 1}. ${t.title}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = t.artist,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                        if (t.durationMs > 0L) {
-                            Text(
-                                text = TimeFormatters.formatTimestamp(t.durationMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

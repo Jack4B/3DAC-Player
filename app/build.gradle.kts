@@ -13,8 +13,8 @@ android {
         applicationId = "pl.radiodrive.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 57
-        versionName = "3.8.19"
+        versionCode = 58
+        versionName = "3.8.20"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Optional YouTube Data API key for search (-PyoutubeApiKey=… or gradle.properties); the

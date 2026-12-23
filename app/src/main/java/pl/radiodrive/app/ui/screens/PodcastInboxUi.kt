@@ -176,6 +176,19 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
                 }
             }
         }
+    } else if (browse.inboxInProgress) {
+        // last listened to first, then what has been lying there
+        val old = model.startedLongAgo.map { it.episode.audioUrl }.toSet()
+        val (longAgo, fresh) = shown.partition { it.episode.audioUrl in old }
+        val freshKeys = fresh.stableKeys("ie_") { it.episode.audioUrl }
+        fresh.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, freshKeys[i], 0L) }
+        if (longAgo.isNotEmpty()) {
+            item(key = "ih_long_ago") {
+                SectionHeader("Zaczęte dawno temu (${longAgo.size})", actionLabel = "Usuń wszystkie", onAction = { actions.forgetStartedMany(longAgo.map { it.episode.audioUrl }) })
+            }
+            val oldKeys = longAgo.stableKeys("il_") { it.episode.audioUrl }
+            longAgo.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, oldKeys[i], 0L) }
+        }
     } else {
         // By date: Dzisiaj, Wczoraj, W tym tygodniu, Wcześniej.
         var lastGroup: PodcastInbox.DateGroup? = null
@@ -318,7 +331,7 @@ private fun InboxEpisodeRow(fe: FeedEpisode, model: PodcastTabModel, sinceLastVi
     val left = if (started) swipeRemove("Usuń z „W trakcie”") { actions.forgetStarted(url) }
     else SwipeAction("Do posłuchania", Icons.AutoMirrored.Rounded.PlaylistAdd) { actions.queueMany(listOf(fe)) }
     // while ticking, a slip of the finger must not take an episode away
-    EpisodeSwipe(enabled = model.browse.selected.isEmpty(), right = right, left = left) {
+    SwipeRow(enabled = model.browse.selected.isEmpty(), right = right, left = left) {
         EpisodeCard(
             model, fe.subscription, ep,
             onPlay = { actions.play(fe.feed, fe.index) },

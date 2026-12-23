@@ -61,6 +61,7 @@ internal fun rememberPodcastTabModel(center: PodcastController, extras: ExtrasSe
     val podcastBrowse by center.podcastBrowse.collectAsStateWithLifecycle()
     val podcastLibrary by center.podcastLibrary.collectAsStateWithLifecycle()
     val podcastListened by center.podcastListened.collectAsStateWithLifecycle()
+    val heardAt by center.podcastHeardAt.collectAsStateWithLifecycle()
     val silenceSaved by center.silenceSaved.collectAsStateWithLifecycle()
     val removal by center.manage.podcastRemoval.collectAsStateWithLifecycle()
     val catalog by center.youTube.youTubeCatalog.collectAsStateWithLifecycle()
@@ -79,7 +80,8 @@ internal fun rememberPodcastTabModel(center: PodcastController, extras: ExtrasSe
         listenedMs = podcastListened,
         silenceSavedMs = silenceSaved,
         bookmarkCount = bookmarks.size,
-        recentPlays = recentPlays
+        recentPlays = recentPlays,
+        heardAt = heardAt
     )
 }
 

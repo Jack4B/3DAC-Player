@@ -80,15 +80,22 @@ object PodcastInbox {
         }.distinctBy { it.episode.audioUrl }
             .sortedBy { fe -> fe.episode.scheduledMs.takeIf { it > 0L } ?: Long.MAX_VALUE }
 
-    /** Started but not finished, most recently published first ("W trakcie"). */
-    fun inProgress(subs: List<PodcastSubscription>, feeds: Map<String, PodcastFeed>, progress: Map<String, Long>): List<FeedEpisode> =
-        subs.flatMap { sub ->
+    /** Started but not finished ("W trakcie"), last listened to first. */
+    fun inProgress(
+        subs: List<PodcastSubscription>,
+        feeds: Map<String, PodcastFeed>,
+        progress: Map<String, Long>,
+        heardAt: Map<String, Long> = emptyMap()
+    ): List<FeedEpisode> {
+        val started = subs.flatMap { sub ->
             val feed = feeds[sub.feedUrl] ?: return@flatMap emptyList()
             val withSub = feed.copy(subscription = PodcastLibrary.mergeSubscription(sub, feed.subscription))
             withSub.episodes.indices
                 .filter { i -> progress[withSub.episodes[i].audioUrl].let { it != null && it > 0L && it != PodcastCodec.FINISHED } }
                 .map { FeedEpisode(withSub, it) }
-        }.distinctBy { it.episode.audioUrl }.sortedByDescending { it.episode.pubDateMs }
+        }.distinctBy { it.episode.audioUrl }
+        return StartedEpisodes.lastHeardFirst(started, progress, heardAt)
+    }
 
     /** The few shown in the tab: newest first, at most [perPodcast] from one podcast. */
     fun preview(all: List<FeedEpisode>, size: Int = PREVIEW_SIZE, perPodcast: Int = PREVIEW_PER_PODCAST): List<FeedEpisode> {

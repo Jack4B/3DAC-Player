@@ -179,6 +179,7 @@ fun UnifiedPlayerScreen(
     onCycleRepeatMode: () -> Unit,
     /** The place in the queue, and whether a paused player should start. */
     onJumpToQueueIndex: (Int, Boolean) -> Unit,
+    queueActions: QueueActions = QueueActions(play = { onJumpToQueueIndex(it, true) }),
     onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenCurrentAlbum: (() -> Unit)?,
@@ -738,16 +739,7 @@ fun UnifiedPlayerScreen(
     }
 
     if (sheet == PlayerSheet.QUEUE && state.currentQueueTracks.isNotEmpty()) {
-        UnifiedMusicQueueSheet(
-            queueTitle = state.currentQueueTitle,
-            tracks = state.currentQueueTracks,
-            currentIndex = state.currentQueueIndex,
-            onSelectTrack = { idx ->
-                onJumpToQueueIndex(idx, true)
-                openSheet(null)
-            },
-            onDismiss = { openSheet(null) }
-        )
+        MusicQueueSheet(state, queueActions, onDismiss = { openSheet(null) })
     }
 }
 

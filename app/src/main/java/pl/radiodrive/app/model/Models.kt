@@ -510,6 +510,8 @@ data class PlayerUiState(
     val currentQueueIndex: Int = 0,
     val nextQueueIndex: Int = -1,
     val previousQueueIndex: Int = -1,
+    /** Shuffled: places of the tracks in the order they play; empty = the order of the queue itself. */
+    val queuePlayOrder: List<Int> = emptyList(),
     val currentFolder: OfflineFolder? = null,
     val currentTrack: OfflineTrack? = null,
     val currentAudiobook: Audiobook? = null,

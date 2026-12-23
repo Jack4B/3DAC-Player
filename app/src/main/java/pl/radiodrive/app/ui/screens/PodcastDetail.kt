@@ -70,7 +70,7 @@ internal fun LazyListScope.podcastDetailItems(model: PodcastTabModel, feed: Podc
     val subscribed = stored != null
     val sub = if (stored != null) PodcastLibrary.mergeSubscription(stored, feed.subscription) else feed.subscription
     val queuedUrls = model.extras.podcastQueue.map { it.audioUrl }.toSet()
-    model.removal?.let { removal -> item(key = "det_undo") { UndoBar(removal, actions.undoRemoval) } }
+    model.removal?.let { removal -> item(key = "det_undo") { UndoBar(removal.label, actions.undoRemoval) } }
     item(key = "det_header") {
         PodcastHeader(
             sub = sub,

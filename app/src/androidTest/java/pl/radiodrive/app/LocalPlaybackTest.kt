@@ -110,6 +110,62 @@ class LocalPlaybackTest {
     }
 
     @Test
+    fun theQueueIsChangedWhileItPlays() {
+        fun titles() = now.currentQueueTracks.map { it.title }
+        fun inPlayer(): List<String> {
+            var ids = emptyList<String>()
+            instrumentation.runOnMainSync { ids = (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it).mediaMetadata.title.toString() } }
+            return ids
+        }
+        val all = listOf("A", "B", "C", "D").map(::track)
+        tell { playOfflineQueue("Kolejka testowa", all, 1) }
+        assertTrue("B does not play: ${now.errorMessage}", plays(PlaybackSource.OFFLINE, "B"))
+
+        // from above the one that plays: its place changes, the sound does not
+        tell { removeFromQueue(0, all[0].uriString) }
+        assertEquals(listOf("B", "C", "D"), titles())
+        assertEquals(0, now.currentQueueIndex)
+        tell { removeFromQueue(0, all[1].uriString) }
+        assertEquals("what plays stays", listOf("B", "C", "D"), titles())
+        tell { putBackInQueue(all[0], 0, 0) }
+        assertEquals(listOf("A", "B", "C", "D"), titles())
+        tell { moveInQueue(3, 2, all[3].uriString) }
+        assertEquals(listOf("A", "B", "D", "C"), titles())
+        assertTrue("the player has another queue: ${inPlayer()}", waitFor(5_000) { inPlayer() == titles() })
+        assertTrue("stopped", now.isPlaying && now.liveTitle == "B")
+
+        // files deleted from the phone
+        tell { stopIfDeleted(setOf(all[0].uriString), null) }
+        assertEquals(listOf("B", "D", "C"), titles())
+        tell { skipNext() }
+        assertTrue("D does not follow", plays(PlaybackSource.OFFLINE, "D"))
+    }
+
+    @Test
+    fun aShuffledQueuePlaysWhatWasAsked() {
+        val all = (1..6).map { track("T$it") }
+        tell { playOfflineQueue("Kolejka testowa", all, 3) }
+        assertTrue("T4 does not play: ${now.errorMessage}", plays(PlaybackSource.OFFLINE, "T4"))
+        tell { setShuffle(true) }
+        try {
+            assertTrue("no order", waitFor(5_000) { now.queuePlayOrder.size == 6 })
+            assertEquals("what plays is not first", 3, now.queuePlayOrder.first())
+            tell { enqueueTracks(listOf(track("X")), playNext = true) }
+            assertEquals("X", now.currentQueueTracks[now.queuePlayOrder[1]].title)
+            tell { enqueueTracks(listOf(track("Y")), playNext = false) }
+            assertEquals("Y", now.currentQueueTracks[now.queuePlayOrder.last()].title)
+            tell { moveInQueue(7, 2, now.currentQueueTracks[now.queuePlayOrder[7]].uriString) }
+            assertEquals("Y", now.currentQueueTracks[now.queuePlayOrder[2]].title)
+            tell { skipNext() }
+            assertTrue("X does not follow", plays(PlaybackSource.OFFLINE, "X"))
+            tell { skipNext() }
+            assertTrue("Y does not follow", plays(PlaybackSource.OFFLINE, "Y"))
+        } finally {
+            tell { setShuffle(false) }
+        }
+    }
+
+    @Test
     fun aBookGoesOnAfterMusic() {
         val id = "test-book"
         val book = Audiobook(

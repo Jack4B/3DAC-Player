@@ -36,8 +36,9 @@ internal class LocalPlayerEvents(parts: PlaybackParts) : PlaybackPart(parts), Pl
         val count = player.mediaItemCount
         val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0
         val previous = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: (count - 1)
+        val order = queue.playOrder()
         PlaybackEngineBridge.updateSnapshot {
-            it.copy(nextQueueIndex = if (count > 1) next else -1, previousQueueIndex = if (count > 1) previous else -1)
+            it.copy(nextQueueIndex = if (count > 1) next else -1, previousQueueIndex = if (count > 1) previous else -1, queuePlayOrder = order)
         }
     }
 

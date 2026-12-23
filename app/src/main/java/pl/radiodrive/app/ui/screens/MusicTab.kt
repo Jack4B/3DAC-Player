@@ -301,6 +301,7 @@ internal fun LazyListScope.musicTabItems(
                             onClick = { onPlayQueue("Ulubione utwory", favoriteTracks, idx) }
                         )
                     }
+                    item(key = "tracks_swipe_hint") { TrackSwipeHint() }
                 }
             }
 
@@ -333,6 +334,7 @@ internal fun LazyListScope.musicTabItems(
                             onClick = { onPlayQueue("Single", singleTracks, idx) }
                         )
                     }
+                    item(key = "tracks_swipe_hint") { TrackSwipeHint() }
                 }
             }
 
@@ -365,6 +367,7 @@ internal fun LazyListScope.musicTabItems(
                             onClick = { onPlayQueue("Wszystkie utwory", sortedAllTracks, idx) }
                         )
                     }
+                    item(key = "tracks_swipe_hint") { TrackSwipeHint() }
                 }
             }
         }

@@ -28,6 +28,8 @@ data class ServicePlaybackSnapshot(
     /** What "next" and "previous" lead to in the queue (they depend on the shuffled order); -1 = nothing. */
     val nextQueueIndex: Int = -1,
     val previousQueueIndex: Int = -1,
+    /** Shuffled: places of the tracks in the order they play; empty = the order of the queue itself. */
+    val queuePlayOrder: List<Int> = emptyList(),
     val currentFolder: OfflineFolder? = null,
     val currentTrack: OfflineTrack? = null,
     val currentAudiobook: Audiobook? = null,
@@ -82,6 +84,12 @@ interface ServiceCommandReceiver {
     fun jumpToQueueIndex(index: Int, play: Boolean = true)
     /** Inserts tracks right after the current one ([playNext]) or at the end of the offline queue. */
     fun enqueueTracks(tracks: List<OfflineTrack>, playNext: Boolean)
+    /** Takes [uri] at [index] out of the queue, unless it plays. */
+    fun removeFromQueue(index: Int, uri: String)
+    /** Moves [uri] within the order the queue plays in. */
+    fun moveInQueue(from: Int, to: Int, uri: String)
+    /** Undoes [removeFromQueue]: [track] at [index] again, playing as the [position]th. */
+    fun putBackInQueue(track: OfflineTrack, index: Int, position: Int)
     fun playAudiobook(
         audiobook: Audiobook,
         chapterIndex: Int = audiobook.currentChapterIndex,

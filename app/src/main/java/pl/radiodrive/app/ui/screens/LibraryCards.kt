@@ -234,88 +234,90 @@ internal fun TrackListItemCard(
     onClick: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    Surface(
-        onClick = onClick,
-        shape = AppShapes.medium,
-        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-        else MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+    TrackSwipe(onPlayNext, onAddToQueue, modifier) { row ->
+        Surface(
+            onClick = onClick,
+            shape = AppShapes.medium,
+            color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.surfaceContainer,
+            modifier = row.fillMaxWidth()
         ) {
-            Box(modifier = Modifier.size(44.dp)) {
-                CoverArtworkBox(
-                    artworkPathOrUrl = track.artworkPath,
-                    fallbackLabel = track.title,
-                    fallbackIcon = if (isActive) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                    cornerRadius = Corners.small,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (isActive && isPlaying) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(AppShapes.small)
-                            .background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedAudioBars(isPlaying = true, color = Color.White, maxHeight = 14.dp)
+            Row(
+                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(modifier = Modifier.size(44.dp)) {
+                    CoverArtworkBox(
+                        artworkPathOrUrl = track.artworkPath,
+                        fallbackLabel = track.title,
+                        fallbackIcon = if (isActive) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                        cornerRadius = Corners.small,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (isActive && isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(AppShapes.small)
+                                .background(Color.Black.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedAudioBars(isPlaying = true, color = Color.White, maxHeight = 14.dp)
+                        }
                     }
                 }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (track.trackNumber > 0) "${track.trackNumber}. ${track.title}" else track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = listOf(track.artist, track.album.ifBlank { track.folderName })
-                        .filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (track.durationMs > 0L) {
-                Text(
-                    text = TimeFormatters.formatTimestamp(track.durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Ulubiony utwór",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            if (onDelete != null || onPlayNext != null || onAddToQueue != null) {
-                Box {
-                    IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Więcej opcji utworu",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (track.trackNumber > 0) "${track.trackNumber}. ${track.title}" else track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = listOf(track.artist, track.album.ifBlank { track.folderName })
+                            .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (track.durationMs > 0L) {
+                    Text(
+                        text = TimeFormatters.formatTimestamp(track.durationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Ulubiony utwór",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (onDelete != null || onPlayNext != null || onAddToQueue != null) {
+                    Box {
+                        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Więcej opcji utworu",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        TrackActionsMenu(
+                            expanded = showMenu,
+                            onDismiss = { showMenu = false },
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onDelete = onDelete,
+                            tracksForPlaylist = listOf(track)
                         )
                     }
-                    TrackActionsMenu(
-                        expanded = showMenu,
-                        onDismiss = { showMenu = false },
-                        onPlayNext = onPlayNext,
-                        onAddToQueue = onAddToQueue,
-                        onDelete = onDelete,
-                        tracksForPlaylist = listOf(track)
-                    )
                 }
             }
         }

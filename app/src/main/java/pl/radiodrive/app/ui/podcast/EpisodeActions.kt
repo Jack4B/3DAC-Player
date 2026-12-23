@@ -96,7 +96,7 @@ class EpisodeActions(center: PodcastController) : PodcastPart(center) {
             prefs.setPodcastProgressAll(audioUrls.associateWith { PodcastCodec.FINISHED })
             center.offerPodcastUndo("Wysłuchane: ${countLabel(audioUrls.size, "odcinek", "odcinki", "odcinków")}") {
                 prefs.removePodcastProgress(audioUrls.filterNot { it in before })
-                prefs.setPodcastProgressAll(before)
+                prefs.correctPodcastProgress(before)
             }
         }
     }
@@ -174,8 +174,19 @@ class EpisodeActions(center: PodcastController) : PodcastPart(center) {
         if (snapshot.isPlaying && snapshot.currentTrack?.uriString == audioUrl) return showFeedback("Ten odcinek właśnie gra.")
         val place = podcastProgress.value[audioUrl] ?: return
         scope.launch {
-            prefs.setPodcastProgress(audioUrl, 0L)
-            center.offerPodcastUndo("Usunięto z „W trakcie”") { prefs.setPodcastProgress(audioUrl, place) }
+            prefs.correctPodcastProgress(mapOf(audioUrl to 0L))
+            center.offerPodcastUndo("Usunięto z „W trakcie”") { prefs.correctPodcastProgress(mapOf(audioUrl to place)) }
+        }
+    }
+
+    /** The same for many at once ("Zaczęte dawno temu"). */
+    fun forgetStartedMany(audioUrls: List<String>) {
+        val playing = PlaybackEngineBridge.snapshot.value.currentTrack?.uriString
+        val before = podcastProgress.value.filterKeys { it in audioUrls && it != playing }
+        if (before.isEmpty()) return
+        scope.launch {
+            prefs.correctPodcastProgress(before.mapValues { 0L })
+            center.offerPodcastUndo("Usunięto z „W trakcie”: ${countLabel(before.size, "odcinek", "odcinki", "odcinków")}") { prefs.correctPodcastProgress(before) }
         }
     }
 }

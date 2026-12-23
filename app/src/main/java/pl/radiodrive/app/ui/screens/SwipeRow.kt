@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
@@ -39,15 +41,15 @@ internal fun swipePlayed(actions: PodcastActions, audioUrl: String) =
 /** To the left, wherever an episode can be taken off. */
 internal fun swipeRemove(label: String, onRemove: () -> Unit) = SwipeAction(label, Icons.Rounded.Close, removes = true, run = onRemove)
 
-/** The same as [EpisodeSwipe] without swiping (TalkBack); belongs to what can be clicked in the row. */
+/** The same as [SwipeRow] without swiping (TalkBack); belongs to what can be clicked in the row. */
 internal fun swipeAccessibility(vararg swipes: SwipeAction): List<CustomAccessibilityAction> =
     swipes.map { s -> CustomAccessibilityAction(s.label) { s.run(); true } }
 
 internal fun Modifier.swipeSemantics(vararg swipes: SwipeAction): Modifier = semantics { customActions = swipeAccessibility(*swipes) }
 
-/** A row of an episode that can be moved sideways: [right] or [left] shows under it and happens when it is let go. */
+/** A row that can be moved sideways: [right] or [left] shows under it and happens when it is let go. */
 @Composable
-internal fun EpisodeSwipe(
+internal fun SwipeRow(
     enabled: Boolean,
     right: SwipeAction,
     left: SwipeAction,
@@ -57,17 +59,21 @@ internal fun EpisodeSwipe(
     val scope = rememberCoroutineScope()
     // not remembered with the list: a row brought back by "Cofnij" must not come back moved away
     val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { width -> width * PART_OF_ROW } }
+    val happened = remember { booleanArrayOf(false) }
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = enabled,
         modifier = modifier,
         onDismiss = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> right.run()
-                SwipeToDismissBoxValue.EndToStart -> left.run()
-                SwipeToDismissBoxValue.Settled -> Unit
+            // called again when the list changes before the row is back in its place
+            if (!happened[0] && value != SwipeToDismissBoxValue.Settled) {
+                happened[0] = true
+                if (value == SwipeToDismissBoxValue.StartToEnd) right.run() else left.run()
+                scope.launch {
+                    state.reset()
+                    happened[0] = false
+                }
             }
-            scope.launch { state.reset() }
         },
         backgroundContent = {
             val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
@@ -95,6 +101,21 @@ internal fun EpisodeSwipe(
         }
     ) { content() }
 }
+
+/**
+ * A song of the library moved sideways joins the queue; nothing here ever deletes it.
+ * [row] gets what belongs to the part that can be clicked.
+ */
+@Composable
+internal fun TrackSwipe(onPlayNext: (() -> Unit)?, onAddToQueue: (() -> Unit)?, modifier: Modifier = Modifier, row: @Composable (Modifier) -> Unit) {
+    if (onPlayNext == null || onAddToQueue == null) return row(modifier)
+    val right = SwipeAction("Zagraj następne", Icons.AutoMirrored.Rounded.PlaylistPlay, run = onPlayNext)
+    val left = SwipeAction("Dodaj do kolejki", Icons.AutoMirrored.Rounded.PlaylistAdd, run = onAddToQueue)
+    SwipeRow(enabled = true, right = right, left = left, modifier = modifier) { row(Modifier.swipeSemantics(right, left)) }
+}
+
+@Composable
+internal fun TrackSwipeHint() = SwipeHint("Przesuń utwór w prawo, aby zagrał następny, albo w lewo, aby dodać go do kolejki.")
 
 /** What the swipes do, under the rows. */
 @Composable

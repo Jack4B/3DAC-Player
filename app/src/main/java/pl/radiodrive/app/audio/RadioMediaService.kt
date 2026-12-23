@@ -189,6 +189,12 @@ class RadioMediaService : MediaLibraryService(), ServiceCommandReceiver {
 
     override fun enqueueTracks(tracks: List<OfflineTrack>, playNext: Boolean) = parts.queue.enqueueTracks(tracks, playNext)
 
+    override fun removeFromQueue(index: Int, uri: String) = parts.queue.removeFromQueue(index, uri)
+
+    override fun moveInQueue(from: Int, to: Int, uri: String) = parts.queue.moveInQueue(from, to, uri)
+
+    override fun putBackInQueue(track: OfflineTrack, index: Int, position: Int) = parts.queue.putBackInQueue(track, index, position)
+
     override fun setRepeatMode(mode: RepeatModeOption) = parts.queue.setRepeatMode(mode)
 
     override fun setShuffle(enabled: Boolean) = parts.queue.setShuffle(enabled)

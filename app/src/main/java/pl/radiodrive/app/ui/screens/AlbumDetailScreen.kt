@@ -554,120 +554,127 @@ fun AlbumDetailScreen(
                         val isCurrent = state.activeSource == PlaybackSource.OFFLINE &&
                             state.currentTrack?.uriString == track.uriString
 
-                        Surface(
-                            onClick = { onPlayTrack(idx) },
-                            shape = AppShapes.medium,
-                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                            else MaterialTheme.colorScheme.surfaceContainer,
-                            border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                            modifier = Modifier.animateItem().heroFade().fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        TrackSwipe(
+                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
+                            modifier = Modifier.animateItem().heroFade()
+                        ) { row ->
+                            Surface(
+                                onClick = { onPlayTrack(idx) },
+                                shape = AppShapes.medium,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.surfaceContainer,
+                                border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+                                modifier = row.fillMaxWidth()
                             ) {
-                                Box(
-                                    modifier = Modifier.width(28.dp),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    if (isCurrent) {
-                                        AnimatedAudioBars(
-                                            isPlaying = state.isPlaying,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxHeight = 14.dp
-                                        )
-                                    } else {
+                                    Box(
+                                        modifier = Modifier.width(28.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isCurrent) {
+                                            AnimatedAudioBars(
+                                                isPlaying = state.isPlaying,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxHeight = 14.dp
+                                            )
+                                        } else {
+                                            Text(
+                                                text = (if (track.trackNumber > 0) track.trackNumber else idx + 1).toString(),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = (if (track.trackNumber > 0) track.trackNumber else idx + 1).toString(),
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = listOf(
+                                                track.artist,
+                                                track.fileName.substringAfterLast('.', "").uppercase()
+                                                    .takeIf { it.length in 2..5 }.orEmpty()
+                                            ).filter { it.isNotBlank() }.joinToString(" · "),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    if (track.durationMs > 0L) {
+                                        Text(
+                                            text = TimeFormatters.formatTimestamp(track.durationMs),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                }
 
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = track.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = listOf(
-                                            track.artist,
-                                            track.fileName.substringAfterLast('.', "").uppercase()
-                                                .takeIf { it.length in 2..5 }.orEmpty()
-                                        ).filter { it.isNotBlank() }.joinToString(" · "),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                if (track.durationMs > 0L) {
-                                    Text(
-                                        text = TimeFormatters.formatTimestamp(track.durationMs),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                val isFav = track.uriString in state.settings.favoriteTrackUris
-                                IconButton(
-                                    onClick = { onToggleFavoriteTrack(track.uriString) },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = "Ulubiony",
-                                        tint = if (isFav) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = { onOpenTrackLyrics(track) },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lyrics,
-                                        contentDescription = "Tekst utworu",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-
-                                var showTrackMenu by remember(track.uriString) { mutableStateOf(false) }
-                                Box {
+                                    val isFav = track.uriString in state.settings.favoriteTrackUris
                                     IconButton(
-                                        onClick = { showTrackMenu = true },
+                                        onClick = { onToggleFavoriteTrack(track.uriString) },
                                         modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = "Więcej opcji utworu",
+                                            imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = "Ulubiony",
+                                            tint = if (isFav) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { onOpenTrackLyrics(track) },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lyrics,
+                                            contentDescription = "Tekst utworu",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
-                                    TrackActionsMenu(
-                                        expanded = showTrackMenu,
-                                        onDismiss = { showTrackMenu = false },
-                                        onPlayNext = { onPlayTracksNext(listOf(track)) },
-                                        onAddToQueue = { onAddTracksToQueue(listOf(track)) },
-                                        onDelete = { onDeleteTrack(track) },
-                                        tracksForPlaylist = listOf(track)
-                                    )
+
+                                    var showTrackMenu by remember(track.uriString) { mutableStateOf(false) }
+                                    Box {
+                                        IconButton(
+                                            onClick = { showTrackMenu = true },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = "Więcej opcji utworu",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        TrackActionsMenu(
+                                            expanded = showTrackMenu,
+                                            onDismiss = { showTrackMenu = false },
+                                            onPlayNext = { onPlayTracksNext(listOf(track)) },
+                                            onAddToQueue = { onAddTracksToQueue(listOf(track)) },
+                                            onDelete = { onDeleteTrack(track) },
+                                            tracksForPlaylist = listOf(track)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    item(key = "tracks_swipe_hint") { TrackSwipeHint() }
                 }
             }
 

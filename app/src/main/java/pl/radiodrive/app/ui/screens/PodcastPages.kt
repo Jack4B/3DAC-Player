@@ -2,6 +2,7 @@ package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,12 +25,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -38,13 +41,14 @@ import pl.radiodrive.app.data.PodcastLibrary
 import pl.radiodrive.app.data.PodcastPage
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.YouTubeChannels
+import pl.radiodrive.app.ui.theme.AppShapes
 import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.util.stableKeys
 
 /** The tab without anything open in it: the switch on top, then one of its three parts. */
 internal fun LazyListScope.pageItems(model: PodcastTabModel, columns: Int, wholeQueueState: MutableState<Boolean>, queueDrag: QueueDrag) {
     val actions = model.actions
-    model.removal?.let { removal -> item(key = "pod_undo") { UndoBar(removal, actions.undoRemoval) } }
+    model.removal?.let { removal -> item(key = "pod_undo") { UndoBar(removal.label, actions.undoRemoval) } }
     if (model.ytNewChannels.isNotEmpty()) {
         item(key = "pod_yt_new") { NewYouTubeChannelsBanner(model.ytNewChannels, actions.reviewNewYouTube, actions.dismissNewYouTube) }
     }
@@ -191,6 +195,16 @@ private fun LazyListScope.listenItems(model: PodcastTabModel, wholeQueueState: M
             ) { close -> ForgetStartedLine(actions, url, close) }
         }
     }
+    val longAgo = model.startedLongAgo.filterNot { it.episode.audioUrl in queued }
+    if (longAgo.size >= LONG_AGO_FROM) {
+        item(key = "pod_long_ago") {
+            StartedLongAgo(
+                longAgo.size,
+                onShow = { actions.setInboxView(true, model.browse.inboxByPodcast); actions.openPage(PodcastPage.NEW) },
+                onForget = { actions.forgetStartedMany(longAgo.map { it.episode.audioUrl }) }
+            )
+        }
+    }
     if (started.isNotEmpty() || PodcastQueue.withoutFinished(model.extras.podcastQueue, model.progress).isNotEmpty()) {
         item(key = "pod_swipe_hint") { SwipeHint("Przesuń odcinek w lewo, aby go usunąć, albo w prawo, aby oznaczyć jako wysłuchany.") }
     }
@@ -203,6 +217,26 @@ private fun LazyListScope.listenItems(model: PodcastTabModel, wholeQueueState: M
         item(key = "pod_bookmarks") { QuietButton("Zakładki w odcinkach (${model.bookmarkCount})", Icons.Rounded.Bookmarks, actions.openBookmarks) }
     }
 }
+
+/** Offers to tidy up "W trakcie" once a few episodes have been lying there. */
+@Composable
+private fun StartedLongAgo(count: Int, onShow: () -> Unit, onForget: () -> Unit) {
+    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Text(
+                plural(count, "zaczęty odcinek czeka od dawna.", "zaczęte odcinki czekają od dawna.", "zaczętych odcinków czeka od dawna."),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = onShow) { Text("Zobacz", maxLines = 1, softWrap = false) }
+                TextButton(onClick = onForget) { Text("Usuń wszystkie", maxLines = 1) }
+            }
+        }
+    }
+}
+
+/** From this many episodes left alone on, tidying up is offered. */
+private const val LONG_AGO_FROM = 3
 
 @Composable
 private fun NothingChosen(newCount: Int, onNew: () -> Unit) {

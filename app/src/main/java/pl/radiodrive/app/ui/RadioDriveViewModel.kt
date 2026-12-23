@@ -583,6 +583,7 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
             currentQueueIndex = snap.currentQueueIndex,
             nextQueueIndex = snap.nextQueueIndex,
             previousQueueIndex = snap.previousQueueIndex,
+            queuePlayOrder = snap.queuePlayOrder,
             currentFolder = snap.currentFolder,
             currentTrack = snap.currentTrack,
             currentAudiobook = activeBook,
@@ -1086,6 +1087,11 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
         ensureServiceCommand { it.enqueueTracks(tracks, playNext = false) }
         _userFeedback.value = if (tracks.size == 1) "Dodano do kolejki: ${tracks.first().title}" else "Dodano do kolejki: ${tracks.size} utw."
     }
+
+    fun removeFromQueue(index: Int, uri: String) = ensureServiceCommand { it.removeFromQueue(index, uri) }
+    fun moveInQueue(from: Int, to: Int, uri: String) = ensureServiceCommand { it.moveInQueue(from, to, uri) }
+    fun putBackInQueue(track: OfflineTrack, index: Int, position: Int) = ensureServiceCommand { it.putBackInQueue(track, index, position) }
+
     fun clearRadioHistory() { PlaybackEngineBridge.clearRadioHistory() }
     fun toggleFavoriteStation(stationId: String) { viewModelScope.launch { prefs.toggleFavoriteStation(stationId) } }
     fun toggleFavoriteTrack(trackUri: String) { viewModelScope.launch { prefs.toggleFavoriteTrack(trackUri) } }

@@ -238,7 +238,7 @@ fun PodcastManageSheet(
             // Bottom bar: bulk actions while selecting, or "Cofnij" right after a removal.
             Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)) {
                 if (removal != null) {
-                    UndoBar(removal, actions.undo)
+                    UndoBar(removal.label, actions.undo)
                 } else if (selecting) {
                     Surface(shape = AppShapes.medium, tonalElevation = 6.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
                         FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -300,7 +300,7 @@ fun PodcastManageSheet(
 }
 
 @Composable
-internal fun UndoBar(removal: PodcastRemoval, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+internal fun UndoBar(label: String, onUndo: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         shape = AppShapes.medium,
         color = MaterialTheme.colorScheme.inverseSurface,
@@ -309,7 +309,7 @@ internal fun UndoBar(removal: PodcastRemoval, onUndo: () -> Unit, modifier: Modi
         modifier = modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(removal.label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             TextButton(onClick = onUndo) { Text("Cofnij", color = MaterialTheme.colorScheme.inversePrimary, fontWeight = FontWeight.Bold) }
         }
     }

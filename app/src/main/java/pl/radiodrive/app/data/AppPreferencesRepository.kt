@@ -3,6 +3,7 @@ package pl.radiodrive.app.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -846,6 +847,19 @@ class AppPreferencesRepository(private val context: Context) {
         .map { PodcastCodec.decodeProgress(it[podcastProgressKey].orEmpty()) }
         .distinctUntilChanged()
 
+    private val podcastHeardAtKey = stringPreferencesKey("podcast_heard_at_v1")
+
+    /** When the started episodes were last listened to (since 3.8.20). */
+    val podcastHeardAtFlow: Flow<Map<String, Long>> = context.radioDriveDataStore.data
+        .map { PodcastCodec.decodeProgress(it[podcastHeardAtKey].orEmpty()) }
+        .distinctUntilChanged()
+
+    private fun noteHeard(p: MutablePreferences, audioUrls: Collection<String>) {
+        if (audioUrls.isEmpty()) return
+        val now = System.currentTimeMillis()
+        p[podcastHeardAtKey] = PodcastCodec.encodeProgress(StartedEpisodes.heard(PodcastCodec.decodeProgress(p[podcastHeardAtKey].orEmpty()), audioUrls, now))
+    }
+
     suspend fun updatePodcasts(transform: (List<PodcastSubscription>) -> List<PodcastSubscription>) {
         context.radioDriveDataStore.edit { p ->
             p[podcastsKey] = PodcastCodec.encodeSubs(transform(PodcastCodec.decodeSubs(p[podcastsKey].orEmpty())))
@@ -859,6 +873,7 @@ class AppPreferencesRepository(private val context: Context) {
             map.remove(audioUrl)
             map[audioUrl] = positionMs
             p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+            if (positionMs > 0L) noteHeard(p, listOf(audioUrl))
         }
     }
 
@@ -869,6 +884,15 @@ class AppPreferencesRepository(private val context: Context) {
             val map = PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()).toMutableMap()
             updates.forEach { (url, pos) -> map.remove(url); map[url] = pos }
             p[podcastProgressKey] = PodcastCodec.encodeProgress(map)
+            noteHeard(p, updates.filterValues { it > 0L }.keys)
+        }
+    }
+
+    /** Changes positions by hand: nothing was listened to, so each episode keeps its turn in "W trakcie". */
+    suspend fun correctPodcastProgress(updates: Map<String, Long>) {
+        if (updates.isEmpty()) return
+        context.radioDriveDataStore.edit { p ->
+            p[podcastProgressKey] = PodcastCodec.encodeProgress(PodcastCodec.decodeProgress(p[podcastProgressKey].orEmpty()) + updates)
         }
     }
 

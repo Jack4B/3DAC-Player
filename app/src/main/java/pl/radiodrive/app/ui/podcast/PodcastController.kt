@@ -44,6 +44,7 @@ import pl.radiodrive.app.data.PodcastRecommendations
 import pl.radiodrive.app.data.PodcastStore
 import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.QueuedEpisode
+import pl.radiodrive.app.data.StartedEpisodes
 import pl.radiodrive.app.data.YouTubeChannels
 import pl.radiodrive.app.data.YouTubeLinkResolver
 import pl.radiodrive.app.data.YouTubeTrackImport
@@ -327,6 +328,10 @@ class PodcastController(
         val measured = ListeningStats.podcastTimes(tops).associate { it.feedUrl to it.ms }
         PodcastRecommendations.listened(measured, recent)
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** When the started episodes were last listened to, for "W trakcie". */
+    val podcastHeardAt: StateFlow<Map<String, Long>> = combine(prefs.podcastHeardAtFlow, prefs.recentPlaysFlow, StartedEpisodes::times)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Time saved by skipping silence, per podcast. */
     val silenceSaved: StateFlow<Map<String, Long>> = prefs.listeningTopsFlow

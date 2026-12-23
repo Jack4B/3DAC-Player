@@ -196,12 +196,7 @@ internal class Transport(parts: PlaybackParts) : PlaybackPart(parts) {
                 )
             }
         } else if (snap.activeSource == PlaybackSource.OFFLINE && deletedTrackUris.isNotEmpty() && queue.currentOfflineQueue.isNotEmpty()) {
-            // Remove deleted items from in-memory queue metadata
-            val remaining = queue.currentOfflineQueue.filter { it.uriString !in deletedTrackUris }
-            if (remaining.size != queue.currentOfflineQueue.size) {
-                queue.currentOfflineQueue = remaining
-                PlaybackEngineBridge.updateSnapshot { it.copy(currentQueueTracks = remaining) }
-            }
+            queue.dropDeleted(deletedTrackUris)
         }
     }
 }

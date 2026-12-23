@@ -37,6 +37,7 @@ import pl.radiodrive.app.data.PodcastSubscription
 import pl.radiodrive.app.data.QueuedEpisode
 import pl.radiodrive.app.model.AppSettings
 import pl.radiodrive.app.model.AppThemeMode
+import pl.radiodrive.app.model.OfflineTrack
 import pl.radiodrive.app.model.PlayerUiState
 import pl.radiodrive.app.model.StartupTabChoice
 import pl.radiodrive.app.ui.RemoteSearchUiState
@@ -44,9 +45,11 @@ import pl.radiodrive.app.ui.screens.EpisodeListEditorContent
 import pl.radiodrive.app.ui.screens.EpisodeSelectionActions
 import pl.radiodrive.app.ui.screens.EpisodeSelectionBar
 import pl.radiodrive.app.ui.screens.MainScreen
+import pl.radiodrive.app.ui.screens.MusicQueue
 import pl.radiodrive.app.ui.screens.PodcastActions
 import pl.radiodrive.app.ui.screens.PodcastBrowseState
 import pl.radiodrive.app.ui.screens.PodcastTabModel
+import pl.radiodrive.app.ui.screens.QueueActions
 import pl.radiodrive.app.ui.screens.SettingsScreen
 import pl.radiodrive.app.ui.screens.SettingsSection
 import pl.radiodrive.app.ui.theme.RadioDriveTheme
@@ -132,6 +135,12 @@ class TextFitTest {
             "lista, która układa się sama" to PodcastBrowseState(listOpen = 2L),
             "zaznaczanie" to PodcastBrowseState(page = PodcastPage.NEW, selected = listOf(q(0, 0)))
         ).map { (name, browse) -> name to @Composable { Main(state(StartupTabChoice.PODCASTS), podcasts(browse)) } } +
+            ("kolejka" to @Composable {
+                val tracks = (1..3).map {
+                    OfflineTrack("u$it", "Niezapomniany utwór $it", "Orkiestra symfoniczna", "Płyta", folderUriString = "f", folderName = "F", durationMs = 4_000_000L, fileName = "$it.mp3")
+                }
+                MusicQueue(PlayerUiState(currentQueueTitle = "Najczęściej słuchane w tym roku", currentQueueTracks = tracks, queuePlayOrder = listOf(1, 0, 2)), QueueActions(), {}, {})
+            }) +
             ("pasek" to @Composable { EpisodeSelectionBar(12, EpisodeSelectionActions()) }) +
             ("zasady listy" to @Composable {
                 val m = podcasts(PodcastBrowseState())

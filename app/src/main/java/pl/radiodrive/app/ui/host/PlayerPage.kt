@@ -22,6 +22,7 @@ import pl.radiodrive.app.ui.RadioDriveViewModel
 import pl.radiodrive.app.ui.components.CoverTheme
 import pl.radiodrive.app.ui.components.step
 import pl.radiodrive.app.ui.screens.PlayerPodcastInfo
+import pl.radiodrive.app.ui.screens.QueueActions
 import pl.radiodrive.app.ui.screens.UnifiedPlayerScreen
 
 /** What the start, the player, the desk and Car Mode all do, with the same touch everywhere. */
@@ -138,6 +139,12 @@ internal fun PlayerPage(
             onToggleShuffle = { viewModel.setShuffleOffline(!state.settings.shuffleOffline) },
             onCycleRepeatMode = viewModel::cycleRepeatMode,
             onJumpToQueueIndex = { index, play -> haptics.step(); viewModel.jumpToQueueIndex(index, play) },
+            queueActions = QueueActions(
+                play = { haptics.step(); viewModel.jumpToQueueIndex(it) },
+                remove = viewModel::removeFromQueue,
+                move = viewModel::moveInQueue,
+                putBack = viewModel::putBackInQueue
+            ),
             onOpenEqualizer = links.equalizer,
             onOpenLyrics = viewModel.lyrics::openLyricsForCurrent,
             onOpenCurrentAlbum = links.album,
