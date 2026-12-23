@@ -83,7 +83,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import java.io.File
-import java.util.Locale
 import kotlin.math.abs
 import pl.radiodrive.app.data.AudiobookLibraryOrganizer
 import pl.radiodrive.app.data.BookRichInfo

@@ -26,9 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.round
 import pl.radiodrive.app.data.PodcastAutoQueue
 import pl.radiodrive.app.data.PodcastPrefs
 import pl.radiodrive.app.data.YouTubeChannels

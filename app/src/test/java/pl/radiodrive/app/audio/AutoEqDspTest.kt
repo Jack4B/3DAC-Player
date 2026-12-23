@@ -1,7 +1,6 @@
 package pl.radiodrive.app.audio
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pl.radiodrive.app.data.AutoEq

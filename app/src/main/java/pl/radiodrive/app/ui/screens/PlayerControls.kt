@@ -80,7 +80,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
-import java.util.Locale
 import kotlin.math.abs
 import pl.radiodrive.app.data.LyricLine
 import pl.radiodrive.app.data.PodcastChapter
