@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,9 +62,6 @@ import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.plural
 import pl.radiodrive.app.util.stableKeys
 
-/** Episodes shown per podcast in the "Według podcastu" view before "Pokaż wszystkie". */
-private const val PER_PODCAST_IN_GROUPS = 5
-
 /**
  * "Nowe": the whole inbox (or the episodes in progress), by date or by podcast, with a
  * podcast filter, swipe actions (right: played, left: "Do posłuchania") and actions for all.
@@ -71,6 +69,7 @@ private const val PER_PODCAST_IN_GROUPS = 5
 internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     val browse = model.browse
     val actions = model.actions
+    val layout = model.extras.inboxLayout
     val source = (if (browse.inboxInProgress) model.inProgress else model.inbox).filter { model.inGroup(it.subscription.feedUrl) }
     val filter = browse.inboxFilter?.takeIf { f -> source.any { it.subscription.feedUrl == f } }
     val shown = if (filter == null) source else source.filter { it.subscription.feedUrl == filter }
@@ -80,19 +79,19 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(
                 selected = !browse.inboxInProgress,
-                onClick = { actions.setInboxView(false, browse.inboxByPodcast) },
+                onClick = { actions.setInboxView(false) },
                 label = { Text("Nowe (${model.inbox.size})") }
             )
             FilterChip(
                 selected = browse.inboxInProgress,
-                onClick = { actions.setInboxView(true, browse.inboxByPodcast) },
+                onClick = { actions.setInboxView(true) },
                 label = { Text("W trakcie (${model.inProgress.size})") }
             )
             if (!browse.inboxInProgress) {
                 FilterChip(
-                    selected = browse.inboxByPodcast,
-                    onClick = { actions.setInboxView(false, !browse.inboxByPodcast) },
-                    label = { Text(if (browse.inboxByPodcast) "Według podcastu" else "Chronologicznie") }
+                    selected = layout.byPodcast,
+                    onClick = { actions.setInboxLayout(layout.copy(byPodcast = !layout.byPodcast)) },
+                    label = { Text(if (layout.byPodcast) "Według podcastu" else "Chronologicznie") }
                 )
             }
         }
@@ -108,7 +107,8 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     }
     // Podcasts with something here: tap one to see only its episodes.
     val podcasts = source.groupBy { it.subscription.feedUrl }.entries.sortedByDescending { it.value.size }
-    if (podcasts.size > 1) {
+    // The covers stay while one of them is the filter: there it can be switched off.
+    if (podcasts.size > 1 && (layout.covers || filter != null)) {
         item(key = "inbox_filter") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 2.dp)) {
                 items(podcasts.size, key = { "if_${it}_" + podcasts[it].key }) { i ->
@@ -151,7 +151,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
                 modifier = Modifier.padding(vertical = 16.dp)
             )
         }
-    } else if (browse.inboxByPodcast && !browse.inboxInProgress && filter == null) {
+    } else if (layout.byPodcast && !browse.inboxInProgress && filter == null) {
         // Sections per podcast, the most new first.
         podcasts.forEach { (url, eps) ->
             item(key = "ig_h_$url") {
@@ -167,7 +167,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
                     TextButton(onClick = { actions.markPlayedMany(eps.map { it.episode.audioUrl }) }) { Text("Wysłuchane") }
                 }
             }
-            val visible = eps.take(PER_PODCAST_IN_GROUPS)
+            val visible = eps.take(layout.perSection)
             val keys = visible.stableKeys("ig_${url}_") { it.episode.audioUrl }
             visible.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, keys[i], browse.inboxDividerMs) }
             if (eps.size > visible.size) {
@@ -196,7 +196,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     if (browse.inboxInProgress) {
         if (shown.isNotEmpty()) item(key = "inbox_started_hint") { SwipeHint("Przesuń odcinek w prawo – wysłuchany, w lewo – usuń z „W trakcie”.") }
     } else {
-        item(key = "inbox_settings") { InboxHint(model.extras.podcastAutoHideDays, actions.openSettings) }
+        item(key = "inbox_settings") { InboxHint(model.extras.podcastAutoHideDays, actions.openInboxSettings) }
     }
 }
 
@@ -251,6 +251,7 @@ internal fun InboxMenu(model: PodcastTabModel, shown: List<FeedEpisode>, title: 
                     MenuLine("Pomiń starsze niż tydzień (${older.size})", Icons.Rounded.VisibilityOff) { menu = false; actions.dismissMany(older.map { it.episode.audioUrl }) }
                 }
             }
+            if (model.browse.inboxDay == null) MenuLine("Układ listy", Icons.Rounded.Tune) { menu = false; actions.openInboxSettings() }
         }
     }
 }

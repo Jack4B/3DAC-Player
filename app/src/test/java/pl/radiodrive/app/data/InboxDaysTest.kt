@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDateTime
@@ -22,7 +23,7 @@ class InboxDaysTest {
                 new("jutro", "A", "2026-12-25T01:00"), new("rano", "A", "2026-12-24T00:05"), new("wieczorem", "B", "2026-12-23T23:55"),
                 new("tydzien", "A", "2026-12-18T12:00"), new("dawno", "A", "2026-12-17T12:00"), new("rok", "A", "2025-12-31T12:00")
             ),
-            now, zone
+            now, zone = zone
         )
         assertEquals(
             listOf("Dzisiaj, 24 grudnia", "Wczoraj, 23 grudnia", "Piątek, 18 grudnia", "Czwartek, 17 grudnia", "Środa, 31 grudnia 2025"),
@@ -41,5 +42,16 @@ class InboxDaysTest {
         assertEquals(4, InboxDays.fromPicked(day, emptySet()).size)
         // all of the picked ones already heard
         assertEquals(4, InboxDays.fromPicked(day, setOf("Historia")).size)
+    }
+
+    @Test
+    fun theLookOfTheListIsKept() {
+        val mine = InboxLayout(perSection = 0, openDays = 3, byPodcast = true, covers = false)
+        assertEquals(mine, ExtrasSettings.decode(ExtrasSettings(inboxLayout = mine).encode()).inboxLayout)
+        // five of a day until it is changed, also with something odd saved
+        assertEquals(5, ExtrasSettings.decode(null).inboxLayout.perSection)
+        assertEquals(InboxLayout(), InboxLayout.decode(JSONObject().put("n", 400).put("days", -1)))
+        val eps = listOf(new("dzis", "A", "2026-12-24T08:00"), new("wczoraj", "A", "2026-12-23T08:00"))
+        assertEquals(listOf(false, true), InboxDays.of(eps, now, openDays = 1, zone = zone).map { it.isOld })
     }
 }

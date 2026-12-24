@@ -1,24 +1,45 @@
 package pl.radiodrive.app.system
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.ConnectivityManager
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.radiodrive.app.BuildConfig
+import pl.radiodrive.app.LaunchActions
+import pl.radiodrive.app.RadioDriveApp
+import pl.radiodrive.app.alarm.AlarmConfig
+import pl.radiodrive.app.alarm.RecordingSchedule
+import pl.radiodrive.app.audio.PlaybackEngineBridge
+import pl.radiodrive.app.data.SilentInstall
+import pl.radiodrive.app.data.UpdateMode
+import pl.radiodrive.app.data.UpdatePlan
+import pl.radiodrive.app.data.UpdateSettings
 import pl.radiodrive.app.util.AppHttp
+import pl.radiodrive.app.util.AppLog
 import pl.radiodrive.app.util.quietly
+import pl.radiodrive.app.work.MaintenanceWorker
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -29,7 +50,9 @@ data class GitHubReleaseInfo(
     val publishedAt: String,
     val apkName: String,
     val apkDownloadUrl: String,
-    val apkSizeBytes: Long
+    val apkSizeBytes: Long,
+    /** Of the APK, as GitHub counted it; empty when it did not say. */
+    val apkSha256: String = ""
 )
 
 sealed interface AppUpdateUiState {
@@ -44,6 +67,7 @@ sealed interface AppUpdateUiState {
         val totalBytes: Long
     ) : AppUpdateUiState
     data class ReadyToInstall(val release: GitHubReleaseInfo, val apkFile: File) : AppUpdateUiState
+    data class Installing(val release: GitHubReleaseInfo) : AppUpdateUiState
     data class Error(val message: String) : AppUpdateUiState
 }
 
@@ -101,9 +125,15 @@ object AppUpdateVersionUtil {
             publishedAt = publishedAt,
             apkName = bestApk?.first.orEmpty(),
             apkDownloadUrl = bestApk?.second.orEmpty(),
-            apkSizeBytes = bestApk?.third ?: 0L
+            apkSizeBytes = bestApk?.third ?: 0L,
+            apkSha256 = bestApk?.let { sha256Of(assets, it.second) }.orEmpty()
         )
     }.getOrNull()
+
+    private fun sha256Of(assets: JSONArray, url: String): String = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+        .firstOrNull { it.optString("browser_download_url").trim() == url }
+        ?.optString("digest").orEmpty().trim().lowercase()
+        .takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:").orEmpty()
 
     fun selectBestApkAsset(assets: JSONArray): Triple<String, String, Long>? {
         var fallback: Triple<String, String, Long>? = null
@@ -124,9 +154,18 @@ object AppUpdateVersionUtil {
 
 /**
  * In-app GitHub Releases updater: checks Jack4B/3DAC-Player latest release,
- * streams the APK with progress into cacheDir/updates, and invokes Android Package Installer via FileProvider.
+ * streams the APK with progress into cacheDir/updates and installs it: without a question through
+ * Shizuku or (Android 12+) as an app updating itself, otherwise with the system's installer.
  */
-class AppUpdateManager(private val context: Context) {
+class AppUpdateManager(private val app: RadioDriveApp) {
+    private val context: Context = app
+    private val prefs = app.preferencesRepository
+    /** One check, download or installation at a time, from the screen or from the background. */
+    private val mutex = Mutex()
+
+    /** The app is on the screen: it must not vanish, and the system may ask its question. */
+    @Volatile
+    var isShown = false
 
     private val _state = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     val state: StateFlow<AppUpdateUiState> = _state.asStateFlow()
@@ -134,8 +173,22 @@ class AppUpdateManager(private val context: Context) {
     val currentVersionName: String
         get() = BuildConfig.VERSION_NAME
 
-    suspend fun checkForUpdates(): AppUpdateUiState = withContext(Dispatchers.IO) {
-        _state.value = AppUpdateUiState.Checking
+    /** [quiet]: nobody asked, so "nothing new" and errors are not shown. */
+    suspend fun checkForUpdates(quiet: Boolean = false): AppUpdateUiState = mutex.withLock {
+        if (!quiet) _state.value = AppUpdateUiState.Checking
+        val result = askGitHub()
+        val release = (result as? AppUpdateUiState.UpdateAvailable)?.release ?: (result as? AppUpdateUiState.ReadyToInstall)?.release
+        if (result !is AppUpdateUiState.Error) saveUpdates {
+            if (release == null) it.copy(checkedAtMs = System.currentTimeMillis())
+            else it.copy(checkedAtMs = System.currentTimeMillis(), found = release.versionName, notes = UpdateSettings.plainNotes(release.changelog))
+        }
+        if (!quiet || release != null) _state.value = result
+        result
+    }
+
+    private suspend fun saveUpdates(change: (UpdateSettings) -> UpdateSettings) = prefs.updateExtras { it.copy(updates = change(it.updates)) }
+
+    private suspend fun askGitHub(): AppUpdateUiState = withContext(Dispatchers.IO) {
         val result = runCatching {
             val conn = (URL(AppUpdateVersionUtil.LATEST_RELEASE_API_URL).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -172,11 +225,12 @@ class AppUpdateManager(private val context: Context) {
         }.getOrElse { err ->
             AppUpdateUiState.Error("Brak połączenia z GitHub: ${err.localizedMessage ?: "sprawdź sieć"}")
         }
-        _state.value = result
         result
     }
 
-    suspend fun downloadUpdate(release: GitHubReleaseInfo): AppUpdateUiState = withContext(Dispatchers.IO) {
+    suspend fun downloadUpdate(release: GitHubReleaseInfo): AppUpdateUiState = mutex.withLock { download(release) }
+
+    private suspend fun download(release: GitHubReleaseInfo): AppUpdateUiState = withContext(Dispatchers.IO) {
         if (release.apkDownloadUrl.isBlank()) {
             val err = AppUpdateUiState.Error("To wydanie nie zawiera załączonego pliku APK.")
             _state.value = err
@@ -261,16 +315,9 @@ class AppUpdateManager(private val context: Context) {
      * Launches Android's native Package Installer for the downloaded APK, or directs the user
      * to grant "Install unknown apps" permission for 3DAC Player first.
      */
-    fun launchApkInstaller(apkFile: File): String {
-        if (!apkFile.exists()) {
-            return "Plik aktualizacji nie istnieje — pobierz go ponownie."
-        }
+    private fun launchApkInstaller(apkFile: File): String {
         if (!context.packageManager.canRequestPackageInstalls()) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                "package:${context.packageName}".toUri()
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            quietly { context.startActivity(permIntent) }
+            openInstallPermission()
             return "Zezwól 3DAC Player na instalację aplikacji z tego źródła, a następnie kliknij Zainstaluj ponownie."
         }
 
@@ -292,6 +339,202 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
+    /** The system's page where this app is allowed to install apps. */
+    fun openInstallPermission() {
+        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        quietly { context.startActivity(intent) }
+    }
+
+    fun canInstallPackages(): Boolean = runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+    private suspend fun silentWay(): SilentInstall =
+        SilentInstall.of(app.shizuku.awaitReady(), Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, canInstallPackages())
+
+    /**
+     * Installs a downloaded version, without the system's question when that is possible. Success closes
+     * the app. Returns a message for the user, or null when there is nothing to say yet.
+     */
+    suspend fun install(release: GitHubReleaseInfo, apk: File): String? = mutex.withLock {
+        val problem = withContext(Dispatchers.IO) { problemWith(apk, release) }
+        if (problem != null) {
+            quietly { apk.delete() }
+            _state.value = AppUpdateUiState.Error(problem)
+            return@withLock problem
+        }
+        if (installSilently(release, apk, relaunch = true)) return@withLock null
+        _state.value = AppUpdateUiState.ReadyToInstall(release, apk)
+        launchApkInstaller(apk)
+    }
+
+    /** True when it is on its way: the app closes, or [onSessionStatus] hears about it. */
+    private suspend fun installSilently(release: GitHubReleaseInfo, apk: File, relaunch: Boolean): Boolean {
+        val way = silentWay()
+        if (!way.isReady) return false
+        _state.value = AppUpdateUiState.Installing(release)
+        // whatever has to be remembered is on the disk before the app is closed
+        saveUpdates { it.copy(found = release.versionName, notes = UpdateSettings.plainNotes(release.changelog)) }
+        if (way == SilentInstall.SHIZUKU) {
+            val answer = app.shizuku.installUpdate(apk, relaunch)
+            if (answer.contains("Success")) return true
+            AppLog.w("update", "Shizuku ${release.versionName}: ${answer.take(200)}")
+            if (SilentInstall.of(false, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, canInstallPackages()) != SilentInstall.ANDROID) return false
+        }
+        return withContext(Dispatchers.IO) { startSession(apk) }
+    }
+
+    /** Android 12+: an app may replace itself without a question. The system can still decide to ask. */
+    private fun startSession(apk: File): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val installer = context.packageManager.packageInstaller
+        var id = -1
+        return runCatching {
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(apk.length())
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            id = installer.createSession(params)
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                // the system adds its answer to the intent, so it has to be mutable; it names our own receiver
+                val answer = PendingIntent.getBroadcast(
+                    context, id, Intent(context, UpdateStatusReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                )
+                session.commit(answer.intentSender)
+            }
+            true
+        }.getOrElse { e ->
+            AppLog.w("update", "session: ${e.message}")
+            if (id >= 0) quietly { installer.abandonSession(id) }
+            false
+        }
+    }
+
+    /** What the system says about an installation started by [startSession]. */
+    suspend fun onSessionStatus(intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_SUCCESS) return
+        val release = (_state.value as? AppUpdateUiState.Installing)?.release
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && isShown) {
+            val question = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+            if (question != null && runCatching { context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) {
+                return
+            }
+        }
+        val reason = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        AppLog.w("update", "session status $status $reason")
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            // the question cannot be shown now: this session would only wait for an answer
+            val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+            quietly { context.packageManager.packageInstaller.abandonSession(id) }
+        }
+        if (!isShown) saveUpdates { it.copy(failed = release?.versionName ?: it.found) }
+        if (release == null) return
+        val apk = targetApkFile(release.versionName)
+        _state.value = if (apk.exists()) AppUpdateUiState.ReadyToInstall(release, apk) else AppUpdateUiState.UpdateAvailable(currentVersionName, release)
+        if (!isShown) tellAbout(release)
+    }
+
+    /** Null when [apk] is what GitHub offers: this app, newer. The system checks the signature itself. */
+    private fun problemWith(apk: File, release: GitHubReleaseInfo): String? {
+        if (!apk.exists()) return "Plik aktualizacji zniknął. Pobierz go ponownie."
+        if (release.apkSha256.isNotEmpty() && sha256(apk) != release.apkSha256) return "Pobrany plik jest uszkodzony. Pobierz go ponownie."
+        val info = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: return "Pobranego pliku nie da się odczytać. Pobierz go ponownie."
+        if (info.packageName != context.packageName || PackageInfoCompat.getLongVersionCode(info) <= BuildConfig.VERSION_CODE) {
+            return "Pobrany plik nie jest nowszą wersją 3DAC Player."
+        }
+        return null
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** A few times a day: looks for a new version, then installs it or says that it is there. */
+    suspend fun runInBackground() {
+        if (updates().mode == UpdateMode.OFF || _state.value is AppUpdateUiState.Installing) return
+        val found = checkForUpdates(quiet = true)
+        val release = (found as? AppUpdateUiState.UpdateAvailable)?.release ?: (found as? AppUpdateUiState.ReadyToInstall)?.release ?: return
+        var apk = (found as? AppUpdateUiState.ReadyToInstall)?.apkFile
+        val canInstall = updates().mode == UpdateMode.AUTO && silentWay().isReady && !isBusy() && (apk != null || !isMetered())
+        if (UpdatePlan.next(updates(), release.versionName, canInstall) == UpdatePlan.Step.INSTALL) {
+            apk = apk ?: (downloadUpdate(release) as? AppUpdateUiState.ReadyToInstall)?.apkFile
+            // somebody may have started listening in the meantime
+            if (apk != null && !isBusy() && installInBackground(release, apk)) return
+        }
+        if (UpdatePlan.next(updates(), release.versionName, canInstall = false) == UpdatePlan.Step.NOTIFY) tellAbout(release)
+    }
+
+    private suspend fun installInBackground(release: GitHubReleaseInfo, apk: File): Boolean = mutex.withLock {
+        val problem = withContext(Dispatchers.IO) { problemWith(apk, release) }
+        if (problem == null && installSilently(release, apk, relaunch = false)) return@withLock true
+        AppLog.w("update", "background ${release.versionName}: ${problem ?: "not installed"}")
+        if (problem != null) quietly { apk.delete() }
+        _state.value = if (problem == null) AppUpdateUiState.ReadyToInstall(release, apk) else AppUpdateUiState.UpdateAvailable(currentVersionName, release)
+        saveUpdates { it.copy(failed = release.versionName) }
+        false
+    }
+
+    private suspend fun updates(): UpdateSettings = prefs.extrasFlow.first().updates
+
+    private suspend fun isBusy(): Boolean {
+        // made on the main thread, like everything about Cast
+        val onDevice = withContext(Dispatchers.Main) { app.remotePlayback.state.value.connected != null }
+        val playing = PlaybackEngineBridge.snapshot.value.let { it.isPlaying || it.isBuffering }
+        val now = System.currentTimeMillis()
+        return UpdatePlan.isBusy(
+            inUse = isShown || playing || app.radioRecorder.state.value.active || onDevice,
+            lastTouchAtMs = PlaybackEngineBridge.lastTouchAtMs,
+            alarms = listOf(
+                AlarmConfig.nextTriggerMs(prefs.alarmFlow.first(), now),
+                RecordingSchedule.nextOf(prefs.extrasFlow.first().recordings, now)?.second
+            ),
+            nowMs = now
+        )
+    }
+
+    private fun isMetered(): Boolean = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+
+    private suspend fun tellAbout(release: GitHubReleaseInfo) {
+        val settings = updates()
+        val byItself = settings.mode == UpdateMode.AUTO && settings.failed != release.versionName && silentWay().isReady
+        val notes = UpdateSettings.plainNotes(release.changelog)
+        saveUpdates { it.copy(notifiedOf = release.versionName) }
+        notify(
+            "Jest nowa wersja ${release.versionName}",
+            (if (byItself) "Zainstaluje się sama przez Wi‑Fi, gdy nic nie będzie grać. Stuknij, aby zrobić to teraz." else "Stuknij, aby ją zainstalować.") +
+                if (notes.isBlank()) "" else "\n\n$notes"
+        )
+    }
+
+    /** Right after this app was replaced by a newer version: what has changed. */
+    suspend fun onReplaced() {
+        val settings = updates()
+        quietly { File(context.cacheDir, "updates").listFiles()?.forEach { it.delete() } }
+        if (settings.found != currentVersionName || settings.announced == currentVersionName) return
+        saveUpdates { it.copy(announced = currentVersionName) }
+        if (settings.mode != UpdateMode.OFF) notify("Zaktualizowano do $currentVersionName", settings.notes.ifBlank { "Masz najnowszą wersję 3DAC Player." })
+    }
+
+    private fun notify(title: String, text: String) = MaintenanceWorker.notify(
+        context, NOTIFICATION_ID, title, text, open = LaunchActions.openUpdates(context),
+        channelId = "updates", channelName = "Aktualizacje aplikacji"
+    )
+
     fun openReleasesPageInBrowser() {
         val intent = Intent(Intent.ACTION_VIEW, AppUpdateVersionUtil.RELEASES_PAGE_URL.toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -303,5 +546,9 @@ class AppUpdateManager(private val context: Context) {
         val safeVer = versionName.replace(Regex("[^0-9A-Za-z._-]"), "_")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         return File(dir, "3DAC-Player-$safeVer.apk")
+    }
+
+    private companion object {
+        const val NOTIFICATION_ID = 5310
     }
 }

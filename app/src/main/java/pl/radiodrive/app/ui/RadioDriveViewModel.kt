@@ -1050,7 +1050,6 @@ class RadioDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     override fun onCleared() {
         headphones.salonCalibration.close()
-        system.release()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
     }

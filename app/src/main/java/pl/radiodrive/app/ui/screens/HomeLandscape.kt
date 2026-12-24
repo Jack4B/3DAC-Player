@@ -56,6 +56,10 @@ internal fun HomeLandscape(
     alarmRinging: Boolean,
     onSnoozeAlarm: () -> Unit,
     onStopAlarm: () -> Unit,
+    /** A version to install, until its bar is closed. */
+    newVersion: String?,
+    onOpenUpdates: () -> Unit,
+    onHideNewVersion: () -> Unit,
     showBatteryHint: Boolean,
     onHideBatteryHint: () -> Unit,
     onOpenBatteryHelp: () -> Unit,
@@ -126,6 +130,7 @@ internal fun HomeLandscape(
                     onPlayHiFi = { onPlayRadioLibraryMatch(radioLibraryMatch.track) }
                 )
             }
+            if (newVersion != null) NewVersionBar(newVersion, onOpen = onOpenUpdates, onHide = onHideNewVersion)
             if (showBatteryHint && !state.isBatteryUnrestricted) {
                 BatteryHintBar(onClick = onOpenBatteryHelp, onHide = onHideBatteryHint)
             }

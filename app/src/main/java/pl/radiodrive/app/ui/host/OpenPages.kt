@@ -26,13 +26,17 @@ internal class OpenPages(saved: List<MutableState<Boolean>>, bookId: MutableStat
     var recordings by saved[8]
     var youTubeImport by saved[9]
     var settingsSection by mutableStateOf<SettingsSection?>(null)
+    var settingsTarget by mutableStateOf<String?>(null)
+        private set
     /** Album or artist pages, the last one on top. */
     var albums by mutableStateOf<List<OfflineGroup>>(emptyList())
         private set
     var bookId by bookId
 
-    fun openSettings(section: SettingsSection? = null) {
+    /** [target]: the title of an option there to scroll to and mark. */
+    fun openSettings(section: SettingsSection? = null, target: String? = null) {
         settingsSection = section
+        settingsTarget = target
         settings = true
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -30,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,8 +43,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.io.File
 import pl.radiodrive.app.BuildConfig
+import pl.radiodrive.app.data.SilentInstall
+import pl.radiodrive.app.data.UpdateMode
+import pl.radiodrive.app.data.UpdateSettings
 import pl.radiodrive.app.system.AppUpdateUiState
 import pl.radiodrive.app.system.GitHubReleaseInfo
 import pl.radiodrive.app.ui.theme.AppShapes
@@ -54,11 +58,17 @@ import pl.radiodrive.app.util.quietly
 @Composable
 internal fun UpdatesSettings(
     appUpdateState: AppUpdateUiState,
+    settings: UpdateSettings,
+    options: UpdateOptions,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
-    onInstallUpdate: (File) -> Unit,
+    onInstallUpdate: () -> Unit,
     onOpenGitHubReleases: () -> Unit
 ) {
+    // opened to see a version found before: there is something to press right away
+    LaunchedEffect(Unit) {
+        if (appUpdateState is AppUpdateUiState.Idle && settings.isNewer(BuildConfig.VERSION_NAME)) onCheckForUpdates()
+    }
     SettingsGroupCard("Aktualizacje") {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -164,7 +174,7 @@ internal fun UpdatesSettings(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = rel.changelog.take(650),
+                            text = UpdateSettings.plainNotes(rel.changelog),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(12.dp)
@@ -212,13 +222,22 @@ internal fun UpdatesSettings(
                     )
                 }
                 Button(
-                    onClick = { onInstallUpdate(upd.apkFile) },
+                    onClick = onInstallUpdate,
                     shape = AppShapes.medium,
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Zainstaluj aktualizację teraz")
+                }
+            }
+            is AppUpdateUiState.Installing -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                    Text(
+                        "Instaluję ${upd.release.tagName}. Aplikacja zaraz się zamknie. Jeśli nie wróci sama, otwórz ją ponownie.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
             is AppUpdateUiState.Error -> {
@@ -249,7 +268,64 @@ internal fun UpdatesSettings(
             Text("Otwórz wydania na GitHub w przeglądarce")
         }
     }
+    NewVersionCard(settings, options)
+    settings.notesOf(BuildConfig.VERSION_NAME).takeIf { it.isNotBlank() }?.let { notes ->
+        SettingsGroupCard("Co nowego w ${BuildConfig.VERSION_NAME}") { Text(notes, style = MaterialTheme.typography.bodyMedium) }
+    }
     DiagnosticsCard()
+}
+
+/** What happens when a new version comes out. */
+class UpdateOptions(
+    val silentInstall: SilentInstall = SilentInstall.NONE,
+    /** Shizuku runs, but has not been asked for its consent yet. */
+    val canAskShizuku: Boolean = false,
+    val setMode: (UpdateMode) -> Unit = {},
+    val askShizuku: () -> Unit = {},
+    val allowInstalls: () -> Unit = {}
+)
+
+@Composable
+private fun NewVersionCard(settings: UpdateSettings, options: UpdateOptions) {
+    SettingsGroupCard("Gdy wyjdzie nowa wersja") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            UpdateMode.entries.forEach { mode ->
+                FilterChip(selected = settings.mode == mode, onClick = { options.setMode(mode) }, label = { Text(mode.labelPl, maxLines = 1) })
+            }
+        }
+        Text(
+            when (settings.mode) {
+                UpdateMode.AUTO -> "Pobiera się przez Wi‑Fi i instaluje bez pytania, gdy nic nie gra i aplikacja jest zamknięta. Potem powiadomienie powie, co się zmieniło."
+                UpdateMode.NOTIFY -> "Dostaniesz powiadomienie i pasek na ekranie Start. Instalujesz, kiedy chcesz."
+                UpdateMode.OFF -> "Nowe wersje znajdziesz tylko po stuknięciu „Sprawdź aktualizacje teraz”."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (settings.mode != UpdateMode.OFF) {
+            Text(
+                when (options.silentInstall) {
+                    SilentInstall.SHIZUKU -> "Instalacja bez klikania: gotowa, przez Shizuku."
+                    SilentInstall.ANDROID -> "Instalacja bez klikania: gotowa, przez Androida. Jeśli telefon mimo to zapyta, włącz Shizuku."
+                    SilentInstall.ANDROID_NOT_ALLOWED -> "Instalacja bez klikania: zezwól aplikacji na instalowanie albo włącz Shizuku."
+                    SilentInstall.NONE -> "Instalacja bez klikania: na tym telefonie potrzebne jest działające Shizuku. Bez niego dostaniesz powiadomienie."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (options.silentInstall.isReady) StatusColors.good else MaterialTheme.colorScheme.onSurface
+            )
+            if (options.canAskShizuku) FilledTonalButton(onClick = options.askShizuku, modifier = Modifier.fillMaxWidth()) { Text("Zezwól w Shizuku") }
+            if (options.silentInstall == SilentInstall.ANDROID_NOT_ALLOWED) {
+                FilledTonalButton(onClick = options.allowInstalls, modifier = Modifier.fillMaxWidth()) { Text("Zezwól na instalowanie") }
+            }
+        }
+        if (settings.mode == UpdateMode.AUTO && settings.failed.isNotBlank() && settings.failed == settings.found) {
+            Text(
+                "Wersji ${settings.failed} nie udało się zainstalować w tle. Zainstaluj ją przyciskiem powyżej.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
 }
 
 /** "Zgłoś problem": the diagnostic log (device, versions, last crash, recent events) to copy or share. */

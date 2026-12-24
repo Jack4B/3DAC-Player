@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,10 @@ internal fun LazyListScope.homeTabItems(
     onSeekDelta: (Long) -> Unit,
     onTriggerManualAdSkip: () -> Unit,
     onCancelAdSkip: () -> Unit,
+    /** A version to install, until its bar is closed. */
+    newVersion: String?,
+    onOpenUpdates: () -> Unit,
+    onHideNewVersion: () -> Unit,
     showBatteryHint: Boolean,
     onHideBatteryHint: () -> Unit,
     onOpenBatteryHelp: () -> Unit,
@@ -83,6 +88,10 @@ internal fun LazyListScope.homeTabItems(
             onQuickBookmark = onQuickBookmark,
             onOpenCurrentPodcast = onOpenCurrentPodcast
         ) }
+    }
+
+    if (newVersion != null) {
+        item(key = "new_version") { NewVersionBar(newVersion, onOpen = onOpenUpdates, onHide = onHideNewVersion) }
     }
 
     if (showBatteryHint && !state.isBatteryUnrestricted) {
@@ -193,6 +202,31 @@ internal fun HomePodcastsCard(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
+            }
+        }
+    }
+}
+
+/** One line about a version to install; closed, it comes back with the next version. */
+@Composable
+internal fun NewVersionBar(version: String, onOpen: () -> Unit, onHide: () -> Unit) {
+    Surface(
+        onClick = onOpen,
+        shape = AppShapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Jest nowa wersja $version", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            Text("Zobacz", style = MaterialTheme.typography.labelLarge)
+            IconButton(onClick = onHide) {
+                Icon(Icons.Rounded.Close, contentDescription = "Ukryj informację o nowej wersji", modifier = Modifier.size(18.dp))
             }
         }
     }

@@ -125,6 +125,7 @@ class AlarmBootReceiver : BroadcastReceiver() {
                 AlarmScheduler.reschedule(context)
                 RecordingScheduler.reschedule(context)
                 PremiereScheduler.reschedule(context)
+                if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) quietly { app.updates.onReplaced() }
             } finally {
                 pending.finish()
             }

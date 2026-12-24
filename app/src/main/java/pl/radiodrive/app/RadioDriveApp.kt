@@ -19,6 +19,8 @@ import pl.radiodrive.app.data.LibraryDatabase
 import pl.radiodrive.app.data.ListenBrainzScrobbler
 import pl.radiodrive.app.data.RadioBrowserClient
 import pl.radiodrive.app.data.RadioHistoryStore
+import pl.radiodrive.app.system.AppUpdateManager
+import pl.radiodrive.app.system.ShizukuBridgeManager
 import pl.radiodrive.app.util.AppLog
 import pl.radiodrive.app.util.quietly
 import pl.radiodrive.app.widget.NewEpisodesWidgetProvider
@@ -44,6 +46,11 @@ class RadioDriveApp : Application() {
     val radioRecorder: RadioRecorder by lazy {
         RadioRecorder(this, applicationScope)
     }
+
+    val shizuku: ShizukuBridgeManager by lazy { ShizukuBridgeManager(this) }
+
+    /** New versions of the app: for the settings, the Start screen and the work in the background. */
+    val updates: AppUpdateManager by lazy { AppUpdateManager(this) }
 
     val listenBrainz: ListenBrainzScrobbler by lazy {
         ListenBrainzScrobbler(preferencesRepository, applicationScope)

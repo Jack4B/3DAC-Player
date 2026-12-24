@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: the app installs its own new version without a question (only when that is switched on) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Wake-up alarm (Budzik): exact alarm-clock trigger, restored after reboot -->
@@ -85,6 +87,9 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <receiver
+            android:name=".system.UpdateStatusReceiver"
+            android:exported="false" />
         <receiver
             android:name=".alarm.AlarmReceiver"
             android:exported="false" />

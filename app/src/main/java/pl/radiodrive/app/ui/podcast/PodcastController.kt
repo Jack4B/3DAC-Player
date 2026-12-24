@@ -460,8 +460,7 @@ class PodcastController(
 
     fun clearSelection() = browse.update { it.copy(selected = emptyList()) }
 
-    fun setPodcastInboxView(inProgress: Boolean, byPodcast: Boolean) =
-        browse.update { it.copy(inboxInProgress = inProgress, inboxByPodcast = byPodcast) }
+    fun setPodcastInboxView(inProgress: Boolean) = browse.update { it.copy(inboxInProgress = inProgress) }
 
     fun setPodcastInboxFilter(feedUrl: String?) = browse.update { it.copy(inboxFilter = feedUrl) }
 

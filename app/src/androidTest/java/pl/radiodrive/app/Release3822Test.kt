@@ -85,7 +85,7 @@ class Release3822Test {
     fun aBusyDayShowsAFewAndOpensWhole() {
         showNew(podcast("Zero", *IntArray(20) { 0 }), podcast("Sport", 0, 0, 1))
         scrollTo("Dzisiaj, ")
-        compose.onNodeWithText("(22)", substring = true).assertIsDisplayed()
+        compose.onNode(hasText("Dzisiaj, ", substring = true) and hasText("(22)", substring = true)).assertIsDisplayed()
         scrollTo("Pokaż wszystkie z tego dnia (22)")
         compose.onNodeWithText("Zero odcinek 20").assertDoesNotExist()
         compose.onNodeWithText("Pokaż wszystkie z tego dnia (22)").performClick()

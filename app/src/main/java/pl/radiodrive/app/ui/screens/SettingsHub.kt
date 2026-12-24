@@ -181,6 +181,7 @@ internal fun SettingsHub(
             is AppUpdateUiState.UpdateAvailable -> "Dostępna nowa wersja ${appUpdateState.release.tagName}!"
             is AppUpdateUiState.ReadyToInstall -> "Pobrano ${appUpdateState.release.tagName} · Gotowe do instalacji"
             is AppUpdateUiState.Downloading -> "Pobieranie aktualizacji (${(appUpdateState.progress * 100).toInt()}%)..."
+            is AppUpdateUiState.Installing -> "Instaluję ${appUpdateState.release.tagName}…"
             is AppUpdateUiState.UpToDate -> "Aktualna wersja v${BuildConfig.VERSION_NAME}"
             is AppUpdateUiState.Checking -> "Sprawdzam, czy jest nowa wersja…"
             else -> "Zainstalowana wersja v${BuildConfig.VERSION_NAME}"

@@ -20,12 +20,14 @@ import pl.radiodrive.app.audio.SalonListenerService
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.ProgressSync
 import pl.radiodrive.app.model.PlayerUiState
+import pl.radiodrive.app.system.ShizukuConnectionState
 import pl.radiodrive.app.ui.RadioDriveViewModel
 import pl.radiodrive.app.ui.screens.HearingActions
 import pl.radiodrive.app.ui.screens.ProgressSyncActions
 import pl.radiodrive.app.ui.screens.SalonActions
 import pl.radiodrive.app.ui.screens.SettingsScreen
 import pl.radiodrive.app.ui.screens.SettingsSection
+import pl.radiodrive.app.ui.screens.UpdateOptions
 import pl.radiodrive.app.ui.screens.alarmSummary
 
 @Composable
@@ -34,6 +36,7 @@ internal fun SettingsPage(
     state: PlayerUiState,
     extras: ExtrasSettings,
     section: SettingsSection?,
+    target: String?,
     onAddMusicFolder: () -> Unit,
     onAddAudiobookFolder: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -50,6 +53,7 @@ internal fun SettingsPage(
     val listeningStatsLabel by viewModel.stats.label.collectAsStateWithLifecycle()
     val shizukuStatus by viewModel.system.shizukuStatus.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.system.updateState.collectAsStateWithLifecycle()
+    val silentInstall by viewModel.system.silentInstall.collectAsStateWithLifecycle()
     val alarmConfig by viewModel.schedule.alarm.collectAsStateWithLifecycle()
     val listenBrainzState by viewModel.listenBrainz.state.collectAsStateWithLifecycle()
     val setRoadNoise = rememberRoadNoiseSwitch(viewModel)
@@ -106,6 +110,13 @@ internal fun SettingsPage(
         hiddenLibraryCount = hiddenLibraryCount,
         shizukuStatus = shizukuStatus,
         appUpdateState = appUpdateState,
+        updateOptions = UpdateOptions(
+            silentInstall = silentInstall,
+            canAskShizuku = shizukuStatus.state == ShizukuConnectionState.PERMISSION_REQUIRED,
+            setMode = viewModel.system::setUpdateMode,
+            askShizuku = viewModel.system::requestShizukuPermission,
+            allowInstalls = viewModel.system::allowInstalls
+        ),
         onClose = onClose,
         onOpenEqualizer = onOpenEqualizer,
         onShowStartupIntroChange = viewModel.settings::setShowStartupIntro,
@@ -210,6 +221,7 @@ internal fun SettingsPage(
         salonActions = salonActions,
         hearingActions = hearingActions,
         podcastActions = podcastActions,
-        initialSection = section
+        initialSection = section,
+        initialTarget = target
     )
 }

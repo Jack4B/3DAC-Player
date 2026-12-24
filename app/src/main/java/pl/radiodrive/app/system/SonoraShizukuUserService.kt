@@ -4,10 +4,13 @@ import androidx.annotation.Keep
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlin.system.exitProcess
+import pl.radiodrive.app.BuildConfig
+import pl.radiodrive.app.MainActivity
 
 /**
  * Shizuku UserService running with ADB shell (UID 2000) privileges when enabled by the user.
- * Strictly whitelists only OEM background-guard commands and read-only audio hardware diagnostics.
+ * Strictly whitelists only OEM background-guard commands, read-only audio hardware diagnostics
+ * and installing a new version of this app (the system still checks that it has the same signature).
  */
 @Keep
 class SonoraShizukuUserService : ISonoraShizukuService.Stub() {
@@ -45,6 +48,29 @@ class SonoraShizukuUserService : ISonoraShizukuService.Stub() {
         val afOut = runShellOutput(arrayOf("dumpsys", "media.audio_flinger"), maxLines = 350)
         return "===BT===\n$btOut\n===AF===\n$afOut"
     }
+
+    private var update: Process? = null
+
+    override fun beginUpdate(size: Long, userId: Int, installer: String?, relaunch: Boolean): String {
+        val by = installer?.trim().orEmpty()
+        if (size <= 0L || userId < 0 || !safePkgRegex.matches(by)) return "Nieprawidłowe dane aktualizacji"
+        update?.destroy()
+        return runCatching {
+            update = ProcessBuilder("sh", "-c", updateScript(size, userId, by, relaunch)).redirectErrorStream(true).start()
+            ""
+        }.getOrElse { it.message ?: "Nie można uruchomić instalacji" }
+    }
+
+    override fun writeUpdate(chunk: ByteArray?): Boolean = runCatching {
+        update!!.outputStream.write(chunk!!)
+        true
+    }.getOrDefault(false)
+
+    override fun finishUpdate(): String = runCatching {
+        val proc = update ?: return "Instalacja nie została rozpoczęta"
+        proc.outputStream.close()
+        proc.inputStream.bufferedReader().use { it.readText() }.trim()
+    }.getOrElse { it.message.orEmpty() }
 
     override fun destroy() {
         exitProcess(0)
@@ -89,5 +115,16 @@ class SonoraShizukuUserService : ISonoraShizukuService.Stub() {
             "lhdc" in l || "aac" in l || "sbc" in l || "sample rate" in l ||
             "bits per sample" in l || "bitrate" in l || "output thread" in l ||
             "hal format" in l || "device:" in l || "mcurrentcodec" in l
+    }
+
+    internal companion object {
+        /** Installs what comes on its input; at the end it writes the system's answer. */
+        fun updateScript(size: Long, userId: Int, installer: String, relaunch: Boolean): String {
+            val app = BuildConfig.APPLICATION_ID
+            val open = "case \"\$out\" in *Success*) am start --user $userId -n $app/${MainActivity::class.java.name} >/dev/null 2>&1;; esac; "
+            // The service ends together with the app it updates; the shell does the rest on its own.
+            return "trap '' PIPE HUP; out=\$(cmd package install -r --user $userId -i $installer -S $size 2>&1); " +
+                (if (relaunch) open else "") + "echo \"\$out\""
+        }
     }
 }

@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: RadioDriveViewModel by viewModels()
 
     /** Set by the Salon quick tile: open Settings → Salon mode. */
-    private val salonSettingsRequest = mutableStateOf(false)
+    private val settingsRequest = mutableStateOf<SettingsSection?>(null)
     /** Set when a YouTube or RSS link is shared to 3DAC Player via Android's Share sheet. */
     private val sharedPodcastUrlRequest = mutableStateOf<String?>(null)
     /** What a notification or a widget was tapped for; shown on top of whatever was open. */
@@ -169,7 +169,8 @@ class MainActivity : ComponentActivity() {
             LaunchActions.PLAY_RADIO -> viewModel.playLastStation()
             LaunchActions.RESUME_AUDIOBOOK -> viewModel.resumeLatestAudiobook()
             LaunchActions.CAR_MODE -> viewModel.setCarMode(true)
-            LaunchActions.SALON_SETTINGS -> salonSettingsRequest.value = true
+            LaunchActions.SALON_SETTINGS -> settingsRequest.value = SettingsSection.SALON
+            LaunchActions.OPEN_UPDATES -> settingsRequest.value = SettingsSection.UPDATES
             LaunchActions.OPEN_NEW_EPISODES, LaunchActions.OPEN_PLAYER, LaunchActions.OPEN_STATS ->
                 pageRequest.value = PageRequest(intent.action.orEmpty())
             LaunchActions.OPEN_PODCAST -> pageRequest.value = PageRequest(LaunchActions.OPEN_PODCAST, intent.getStringExtra(LaunchActions.EXTRA_FEED_URL).orEmpty())
@@ -459,7 +460,7 @@ class MainActivity : ComponentActivity() {
                     exit = slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(180))
                 ) {
                     SettingsPage(
-                        viewModel, state, extras, pages.settingsSection,
+                        viewModel, state, extras, pages.settingsSection, pages.settingsTarget,
                         onAddMusicFolder = addMusicFolder,
                         onAddAudiobookFolder = addAudiobookFolder,
                         onOpenEqualizer = { pages.equalizer = true },
@@ -555,7 +556,7 @@ class MainActivity : ComponentActivity() {
         val alarmRinging by viewModel.schedule.alarmRinging.collectAsStateWithLifecycle()
         val recentPlays by viewModel.recentPlays.collectAsStateWithLifecycle()
         val podcastUndo by podcasts.podcastUndo.collectAsStateWithLifecycle()
-        val podcastActions = remember(viewModel) { podcastActions(podcasts, podcastWindows, onOpenSettings = { pages.openSettings(SettingsSection.PODCASTS) }) }
+        val podcastActions = remember(viewModel) { podcastActions(podcasts, podcastWindows, onOpenSettings = { target -> pages.openSettings(SettingsSection.PODCASTS, target) }) }
         val podcastTab = rememberPodcastTabModel(podcasts, extras, recentPlays, podcastActions)
         MainScreen(
             state = state,
@@ -632,6 +633,9 @@ class MainActivity : ComponentActivity() {
             onHideDeskHint = viewModel.settings::hideDeskHint,
             homeLayout = extras.home,
             onHomeLayoutChange = viewModel.settings::setHomeLayout,
+            newVersion = extras.updates.toOffer(BuildConfig.VERSION_NAME),
+            onOpenUpdates = { pages.openSettings(SettingsSection.UPDATES) },
+            onHideNewVersion = viewModel.system::hideNewVersion,
             showBatteryHint = extras.batteryHintHiddenOn != Build.MODEL,
             onHideBatteryHint = viewModel.settings::hideBatteryHint,
             onOpenBatteryHelp = {
@@ -659,11 +663,11 @@ class MainActivity : ComponentActivity() {
         onImportPlaylist: (String) -> Unit
     ) {
         val podcasts = viewModel.podcastCenter
-        val salonRequested by salonSettingsRequest
-        LaunchedEffect(salonRequested) {
-            if (salonRequested) {
-                pages.openSettings(SettingsSection.SALON)
-                salonSettingsRequest.value = false
+        val settingsAsked by settingsRequest
+        LaunchedEffect(settingsAsked) {
+            settingsAsked?.let {
+                pages.openSettings(it)
+                settingsRequest.value = null
             }
         }
         val sharedUrl by sharedPodcastUrlRequest
@@ -804,10 +808,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        viewModel.system.appShown(true)
         viewModel.backup.syncProgressNow(silent = true)
     }
 
     override fun onStop() {
+        viewModel.system.appShown(false)
         // Leaving the app hands the latest positions to the other devices.
         if (!isChangingConfigurations) viewModel.backup.syncProgressNow(silent = true)
         super.onStop()

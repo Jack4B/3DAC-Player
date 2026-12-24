@@ -180,7 +180,7 @@ private fun LazyListScope.listenItems(model: PodcastTabModel, wholeQueueState: M
             SectionHeader(
                 "W trakcie (${started.size})",
                 actionLabel = if (started.size > STARTED_PREVIEW) "Wszystkie" else null,
-                onAction = { actions.setInboxView(true, model.browse.inboxByPodcast); actions.openPage(PodcastPage.NEW) }
+                onAction = { actions.setInboxView(true); actions.openPage(PodcastPage.NEW) }
             )
         }
         val shown = started.take(STARTED_PREVIEW)
@@ -200,7 +200,7 @@ private fun LazyListScope.listenItems(model: PodcastTabModel, wholeQueueState: M
         item(key = "pod_long_ago") {
             StartedLongAgo(
                 longAgo.size,
-                onShow = { actions.setInboxView(true, model.browse.inboxByPodcast); actions.openPage(PodcastPage.NEW) },
+                onShow = { actions.setInboxView(true); actions.openPage(PodcastPage.NEW) },
                 onForget = { actions.forgetStartedMany(longAgo.map { it.episode.audioUrl }) }
             )
         }

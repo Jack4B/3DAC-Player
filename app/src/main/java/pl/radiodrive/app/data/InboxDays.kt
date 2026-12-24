@@ -5,13 +5,40 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import org.json.JSONObject
+
+/** What the "Nowe" list looks like, set in Settings → Podcasty i YouTube. */
+data class InboxLayout(
+    /** Episodes shown of a day or a podcast before "Pokaż wszystkie"; 0 = only its name. */
+    val perSection: Int = 5,
+    /** Days with episodes on the list; the older ones are only named, one tap opens them. */
+    val openDays: Int = 7,
+    /** Sections of podcasts instead of days. */
+    val byPodcast: Boolean = false,
+    /** The row of podcast covers on top, to see only one of them. */
+    val covers: Boolean = true
+) {
+    fun encode(): JSONObject = JSONObject().put("n", perSection).put("days", openDays).put("pod", byPodcast).put("cov", covers)
+
+    companion object {
+        val PER_SECTION = listOf(0, 3, 5, 10)
+        val OPEN_DAYS = listOf(1, 3, 7)
+
+        fun decode(o: JSONObject?): InboxLayout {
+            val usual = InboxLayout()
+            if (o == null) return usual
+            return InboxLayout(
+                perSection = o.optInt("n", usual.perSection).takeIf { it in PER_SECTION } ?: usual.perSection,
+                openDays = o.optInt("days", usual.openDays).takeIf { it in OPEN_DAYS } ?: usual.openDays,
+                byPodcast = o.optBoolean("pod", usual.byPodcast),
+                covers = o.optBoolean("cov", usual.covers)
+            )
+        }
+    }
+}
 
 /** The new episodes day by day: each day shows a few, all of them wait on its own page. */
 object InboxDays {
-    /** On the list, before "Pokaż wszystkie z tego dnia". */
-    const val SHOWN_PER_DAY = 15
-    /** Days older than this are only named on the list; one tap opens them. */
-    private const val OPEN_DAYS = 7L
 
     /** [day]: days since 1970, in the phone's time zone. */
     class Day(val day: Long, val title: String, val isOld: Boolean, val episodes: List<FeedEpisode>)
@@ -19,12 +46,13 @@ object InboxDays {
     /** The podcasts of some episodes, the most episodes first. */
     class Source(val subscription: PodcastSubscription, val count: Int)
 
-    fun of(episodes: List<FeedEpisode>, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): List<Day> {
+    /** [openDays]: see [InboxLayout.openDays]. */
+    fun of(episodes: List<FeedEpisode>, nowMs: Long, openDays: Int = InboxLayout().openDays, zone: ZoneId = ZoneId.systemDefault()): List<Day> {
         val today = dayOf(nowMs, zone)
         // a date slightly ahead (a wrong clock at the publisher) is today
         return episodes.groupBy { dayOf(it.episode.pubDateMs, zone).coerceAtMost(today) }
             .toSortedMap(reverseOrder())
-            .map { (day, eps) -> Day(day, title(day, today), today - day >= OPEN_DAYS, eps) }
+            .map { (day, eps) -> Day(day, title(day, today), today - day >= openDays, eps) }
     }
 
     fun title(day: Long, nowMs: Long, zone: ZoneId): String = title(day, dayOf(nowMs, zone))

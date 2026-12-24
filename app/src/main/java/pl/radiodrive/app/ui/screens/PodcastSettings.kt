@@ -32,9 +32,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.BuildConfig
 import pl.radiodrive.app.data.ExtrasSettings
+import pl.radiodrive.app.data.InboxLayout
 import pl.radiodrive.app.data.PodcastDownloads
 import pl.radiodrive.app.data.PodcastInbox
 import pl.radiodrive.app.ui.theme.AppShapes
+
+/** The part of the settings opened from the "Nowe" list. */
+internal const val INBOX_LAYOUT_TITLE = "Układ listy „Nowe”"
 
 /** One line for the Settings hub card. */
 internal fun podcastHubSubtitle(extras: ExtrasSettings): String = buildList {
@@ -58,6 +62,7 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                InboxLayoutOptions(extras.inboxLayout, actions.setInboxLayout)
                 Text("Chowaj nowe odcinki starsze niż", style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PodcastInbox.AUTO_HIDE_CHOICES.forEach { d ->
@@ -99,6 +104,46 @@ internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActi
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+/** What the "Nowe" list looks like. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InboxLayoutOptions(layout: InboxLayout, onChange: (InboxLayout) -> Unit) {
+    @Composable
+    fun Choice(text: String, selected: Boolean, choice: InboxLayout) =
+        FilterChip(selected = selected, onClick = { onChange(choice) }, label = { Text(text, maxLines = 1) })
+
+    Column(Modifier.settingsTarget(INBOX_LAYOUT_TITLE), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(INBOX_LAYOUT_TITLE, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Dzień po dniu", !layout.byPodcast, layout.copy(byPodcast = false))
+            Choice("Według podcastu", layout.byPodcast, layout.copy(byPodcast = true))
+        }
+        Text(if (layout.byPodcast) "Ile odcinków każdego podcastu" else "Ile odcinków z każdego dnia", style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InboxLayout.PER_SECTION.forEach { n ->
+                Choice(if (n > 0) "$n" else if (layout.byPodcast) "Same nazwy" else "Same dni", layout.perSection == n, layout.copy(perSection = n))
+            }
+        }
+        if (!layout.byPodcast && layout.perSection > 0) {
+            Text("Odcinki na liście z ostatnich", style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InboxLayout.OPEN_DAYS.forEach { d -> Choice(if (d == 1) "Tylko dzisiaj" else "$d dni", layout.openDays == d, layout.copy(openDays = d)) }
+            }
+            Text(
+                "Starsze dni czekają zwinięte pod „Wcześniej”. Stuknięcie dnia pokazuje wszystkie jego odcinki.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        SwitchRow(
+            title = "Okładki podcastów nad listą",
+            subtitle = "Stuknięcie okładki zostawia na liście tylko ten podcast.",
+            checked = layout.covers,
+            onChange = { onChange(layout.copy(covers = it)) }
         )
     }
 }

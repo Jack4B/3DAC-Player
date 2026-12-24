@@ -20,6 +20,8 @@ object LaunchActions {
     const val OPEN_PODCAST = "pl.radiodrive.app.action.OPEN_PODCAST"
     /** The player's own notification: the full player. */
     const val OPEN_PLAYER = "pl.radiodrive.app.action.OPEN_PLAYER"
+    /** A notification about a new version: Settings → Aktualizacje. */
+    const val OPEN_UPDATES = "pl.radiodrive.app.action.OPEN_UPDATES"
     const val OPEN_STATS = "pl.radiodrive.app.action.OPEN_STATS"
     /** "Słuchaj dalej" tile when the player is not running yet. */
     const val LISTEN_NEXT = "pl.radiodrive.app.action.LISTEN_NEXT"
@@ -39,6 +41,8 @@ object LaunchActions {
     fun openPlayer(context: Context): Intent = intent(context, OPEN_PLAYER)
 
     fun openStats(context: Context): Intent = intent(context, OPEN_STATS)
+
+    fun openUpdates(context: Context): Intent = intent(context, OPEN_UPDATES)
 
     fun openNewEpisodes(context: Context): Intent = intent(context, OPEN_NEW_EPISODES)
 

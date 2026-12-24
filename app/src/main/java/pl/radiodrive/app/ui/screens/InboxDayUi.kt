@@ -44,16 +44,18 @@ class InboxDayActions(
     val pick: (Set<String>) -> Unit = {}
 )
 
-/** "Nowe" by date: up to [InboxDays.SHOWN_PER_DAY] episodes of each day; the older days are only named. */
+/** "Nowe" by date: a few episodes of each day ([InboxLayout.perSection]); the older days are only named. */
 internal fun LazyListScope.inboxDays(model: PodcastTabModel, shown: List<FeedEpisode>, filter: String?) {
-    val (old, recent) = InboxDays.of(shown, model.nowMs).partition { it.isOld }
+    val layout = model.extras.inboxLayout
+    val (old, recent) = InboxDays.of(shown, model.nowMs, layout.openDays).partition { it.isOld && layout.perSection > 0 }
     val open = { day: InboxDays.Day -> model.actions.day.open(day.day, setOfNotNull(filter)) }
     recent.forEach { day ->
         item(key = "ih_${day.day}") { DayRow(day) { open(day) } }
-        val visible = day.episodes.take(InboxDays.SHOWN_PER_DAY)
+        val visible = day.episodes.take(layout.perSection)
         val keys = visible.stableKeys("ie_") { it.episode.audioUrl }
         visible.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, keys[i], model.browse.inboxDividerMs) }
-        if (day.episodes.size > visible.size) {
+        // with none shown the row of the day is enough
+        if (visible.isNotEmpty() && day.episodes.size > visible.size) {
             item(key = "ih_more_${day.day}") {
                 TextButton(onClick = { open(day) }) { Text("Pokaż wszystkie z tego dnia (${day.episodes.size})") }
             }

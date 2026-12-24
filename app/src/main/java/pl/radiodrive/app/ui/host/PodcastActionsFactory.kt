@@ -4,11 +4,12 @@ import android.provider.Settings
 import pl.radiodrive.app.ui.podcast.PodcastController
 import pl.radiodrive.app.ui.screens.EpisodeListActions
 import pl.radiodrive.app.ui.screens.EpisodeSelectionActions
+import pl.radiodrive.app.ui.screens.INBOX_LAYOUT_TITLE
 import pl.radiodrive.app.ui.screens.InboxDayActions
 import pl.radiodrive.app.ui.screens.PodcastActions
 
 /** What the Podcasts tab can do, connected to the parts of [PodcastController]. */
-internal fun podcastActions(center: PodcastController, windows: PodcastWindowsState, onOpenSettings: () -> Unit) =
+internal fun podcastActions(center: PodcastController, windows: PodcastWindowsState, onOpenSettings: (target: String?) -> Unit) =
     PodcastActions(
         search = center.search::searchPodcasts,
         addByUrl = center::addPodcastByUrl,
@@ -52,10 +53,12 @@ internal fun podcastActions(center: PodcastController, windows: PodcastWindowsSt
         queueMany = center.episodes::queuePodcastEpisodes,
         download = center.episodes::downloadPodcastEpisode,
         setAutoHideDays = center.settings::setPodcastAutoHideDays,
+        setInboxLayout = center.settings::setInboxLayout,
         setDigest = center.settings::setPodcastDigest,
         setSponsorBlock = center.settings::setSponsorBlock,
         playSet = center.play::playPodcastSet,
-        openSettings = onOpenSettings,
+        openSettings = { onOpenSettings(null) },
+        openInboxSettings = { onOpenSettings(INBOX_LAYOUT_TITLE) },
         searchYouTube = center.search::searchYouTube,
         searchEpisodes = center.search::searchMyEpisodes,
         filterFeed = center.search::filterOpenPodcast,
@@ -101,6 +104,7 @@ internal fun podcastSettingsActions(center: PodcastController) =
         downloadsUsed = center.manage::podcastDownloadsUsed,
         clearDownloads = center.manage::clearPodcastDownloads,
         setAutoHideDays = center.settings::setPodcastAutoHideDays,
+        setInboxLayout = center.settings::setInboxLayout,
         setDigest = center.settings::setPodcastDigest,
         setPremiereToQueue = center.settings::setPremiereToQueue,
         setSponsorBlock = center.settings::setSponsorBlock,

@@ -72,6 +72,7 @@ import pl.radiodrive.app.data.EpisodeFound
 import pl.radiodrive.app.data.EpisodeList
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.FeedEpisode
+import pl.radiodrive.app.data.InboxLayout
 import pl.radiodrive.app.data.ListenNext
 import pl.radiodrive.app.data.PodcastChapter
 import pl.radiodrive.app.data.PodcastCodec
@@ -124,8 +125,6 @@ data class PodcastBrowseState(
     val inboxDividerMs: Long = 0L,
     /** "W trakcie" instead of "Nowe". */
     val inboxInProgress: Boolean = false,
-    /** Grouped by podcast instead of by date. */
-    val inboxByPodcast: Boolean = false,
     /** Only this podcast's episodes (feed url), or all. */
     val inboxFilter: String? = null,
     /** The page of one day of "Nowe" is open (days since 1970), with only these podcasts, or all. */
@@ -194,7 +193,8 @@ class PodcastActions(
     val dismissNewYouTube: () -> Unit = {},
     val openPage: (PodcastPage) -> Unit = {},
     // the "Nowe" page
-    val setInboxView: (inProgress: Boolean, byPodcast: Boolean) -> Unit = { _, _ -> },
+    val setInboxView: (inProgress: Boolean) -> Unit = {},
+    val setInboxLayout: (InboxLayout) -> Unit = {},
     val setInboxFilter: (String?) -> Unit = {},
     val day: InboxDayActions = InboxDayActions(),
     val markPlayedMany: (List<String>) -> Unit = {},
@@ -206,6 +206,8 @@ class PodcastActions(
     val setSponsorBlock: (Boolean, List<String>) -> Unit = { _, _ -> },
     /** Settings → "Podcasty i YouTube" (notifications, downloads, SponsorBlock, inbox). */
     val openSettings: () -> Unit = {},
+    /** Straight to the look of "Nowe". */
+    val openInboxSettings: () -> Unit = {},
     val searchYouTube: (String) -> Unit = {},
     val searchEpisodes: (String) -> Unit = {},
     /** Search inside the open podcast. */

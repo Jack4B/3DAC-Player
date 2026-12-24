@@ -114,6 +114,7 @@ data class ExtrasSettings(
     val podcastLastVisitMs: Long = 0L,
     /** New episodes older than this many days leave the inbox on their own; 0 = never. */
     val podcastAutoHideDays: Int = PodcastInbox.DEFAULT_AUTO_HIDE_DAYS,
+    val inboxLayout: InboxLayout = InboxLayout(),
     /** One daily summary notification instead of one per podcast. */
     val podcastDigest: Boolean = false,
     val podcastLastDigestMs: Long = 0L,
@@ -163,6 +164,8 @@ data class ExtrasSettings(
     val deskOnCharger: Boolean = false,
     /** The hint about "Na biurko" on the start screen was closed. */
     val deskHintHidden: Boolean = false,
+    /** New versions of the app: what to do with them and what is known. */
+    val updates: UpdateSettings = UpdateSettings(),
     /** The phone on which the battery warning was closed (a new phone has to be set up again). */
     val batteryHintHiddenOn: String = "",
     /** The parts of the Start screen: which ones and in what order. */
@@ -233,6 +236,7 @@ data class ExtrasSettings(
         .put("podDismissed", JSONArray(podcastDismissed))
         .put("podVisit", podcastLastVisitMs)
         .put("podHide", podcastAutoHideDays)
+        .put("podNewView", inboxLayout.encode())
         .put("podDigest", podcastDigest)
         .put("podDigestAt", podcastLastDigestMs)
         .put("sbOn", sponsorBlock)
@@ -261,6 +265,7 @@ data class ExtrasSettings(
         .put("musicBg", musicBackground)
         .put("desk", deskOnCharger)
         .put("deskHint", deskHintHidden)
+        .put("upd", updates.encode())
         .put("batHint", batteryHintHiddenOn)
         .put("homeOrder", home.encodeOrder())
         .put("homeHidden", home.encodeHidden())
@@ -319,6 +324,7 @@ data class ExtrasSettings(
                     podcastDismissed = o.optJSONArray("podDismissed")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     podcastLastVisitMs = o.optLong("podVisit"),
                     podcastAutoHideDays = o.optInt("podHide", PodcastInbox.DEFAULT_AUTO_HIDE_DAYS).let { if (it in PodcastInbox.AUTO_HIDE_CHOICES) it else PodcastInbox.DEFAULT_AUTO_HIDE_DAYS },
+                    inboxLayout = InboxLayout.decode(o.optJSONObject("podNewView")),
                     podcastDigest = o.optBoolean("podDigest"),
                     podcastLastDigestMs = o.optLong("podDigestAt"),
                     sponsorBlock = o.optBoolean("sbOn", true),
@@ -349,6 +355,7 @@ data class ExtrasSettings(
                     musicBackground = o.optBoolean("musicBg", true),
                     deskOnCharger = o.optBoolean("desk"),
                     deskHintHidden = o.optBoolean("deskHint"),
+                    updates = UpdateSettings.decode(o.optJSONObject("upd")),
                     batteryHintHiddenOn = o.optString("batHint"),
                     home = HomeLayout.decode(o.optJSONArray("homeOrder"), o.optJSONArray("homeHidden")),
                     places = PlaceHistory.decode(o.optJSONArray("places")),

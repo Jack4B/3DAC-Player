@@ -8,12 +8,15 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
+import android.os.Process
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.radiodrive.app.BuildConfig
@@ -155,6 +158,33 @@ class ShizukuBridgeManager(private val context: Context) {
         parsed
     }
 
+    /** Shizuku greets a freshly started app a moment later; false when it is not there or not allowed. */
+    suspend fun awaitReady(): Boolean {
+        refreshStatus()
+        if (_snapshot.value.state == ShizukuConnectionState.NOT_INSTALLED) return false
+        return withTimeoutOrNull(BINDER_WAIT_MS) { snapshot.first { it.state == ShizukuConnectionState.READY } } != null
+    }
+
+    /**
+     * Installs [apk], a new version of this app, without any question. When it works the app is closed
+     * before this returns; otherwise the reason comes back.
+     */
+    suspend fun installUpdate(apk: File, relaunch: Boolean): String = withContext(Dispatchers.IO) {
+        runWithUserService { service ->
+            val problem = service.beginUpdate(apk.length(), Process.myUid() / UIDS_PER_USER, installerOf(context), relaunch)
+            if (problem.isNotEmpty()) return@runWithUserService problem
+            apk.inputStream().use { input ->
+                val buffer = ByteArray(CHUNK_BYTES)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (!service.writeUpdate(if (read == buffer.size) buffer else buffer.copyOf(read))) break
+                }
+            }
+            service.finishUpdate()
+        } ?: "Brak połączenia z Shizuku"
+    }
+
     private suspend fun <T> runWithUserService(block: (ISonoraShizukuService) -> T): T? {
         val deferred = CompletableDeferred<ISonoraShizukuService?>()
         val args = Shizuku.UserServiceArgs(
@@ -189,17 +219,23 @@ class ShizukuBridgeManager(private val context: Context) {
         }
     }
 
-    fun release() {
-        quietly {
-            Shizuku.removeBinderReceivedListener(binderReceivedListener)
-            Shizuku.removeBinderDeadListener(binderDeadListener)
-            Shizuku.removeRequestPermissionResultListener(permissionResultListener)
-        }
-    }
-
     companion object {
         private const val SHIZUKU_PERMISSION_REQ_CODE = 35701
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        private const val BINDER_WAIT_MS = 3_000L
+        /** Well below what one call between processes may carry (1 MB). */
+        private const val CHUNK_BYTES = 256 * 1024
+        private const val UIDS_PER_USER = 100_000
+
+        /** Who installed this app: an update keeps it, since Android Auto may look at it. */
+        private fun installerOf(context: Context): String = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getInstallerPackageName(context.packageName)
+            }
+        }.getOrNull().orEmpty().ifBlank { context.packageName }
 
         fun isShizukuAppInstalled(context: Context): Boolean {
             return runCatching {

@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.io.File
 import java.util.Locale
 import pl.radiodrive.app.data.ExtrasSettings
 import pl.radiodrive.app.data.HomeLayout
@@ -108,9 +107,10 @@ fun SettingsScreen(
     onReplayIntroNow: () -> Unit = {},
     onRoadNoiseDspChange: (Boolean) -> Unit = {},
     onCarCabinProfileChange: (CarCabinProfile) -> Unit = {},
+    updateOptions: UpdateOptions = UpdateOptions(),
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit = {},
-    onInstallUpdate: (File) -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     onOpenGitHubReleases: () -> Unit = {},
     onAutoSourceEqChange: (Boolean) -> Unit,
     onBitPerfectDirectChange: (Boolean) -> Unit = {},
@@ -189,14 +189,16 @@ fun SettingsScreen(
     onDeskOnChargerChange: (Boolean) -> Unit = {},
     onHomeLayoutChange: (HomeLayout) -> Unit = {},
     onOpenDesk: () -> Unit = {},
-    initialSection: SettingsSection? = null
+    initialSection: SettingsSection? = null,
+    /** The title of an option there to scroll to and mark. */
+    initialTarget: String? = null
 ) {
     val context = LocalContext.current
     val brand = remember { BatteryGuardHelper.detectBrand() }
     var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
     var query by rememberSaveable { mutableStateOf("") }
     /** The title of the option opened from the search, to scroll to and mark. */
-    var target by remember { mutableStateOf<String?>(null) }
+    var target by remember(initialSection, initialTarget) { mutableStateOf(initialTarget) }
     val hiddenSections = remember(salonActions, hearingActions, podcastActions) {
         setOfNotNull(
             SettingsSection.SALON.takeIf { salonActions == null },
@@ -435,6 +437,8 @@ fun SettingsScreen(
                         SettingsSection.UPDATES -> {
                             UpdatesSettings(
                                 appUpdateState = appUpdateState,
+                                settings = extras.updates,
+                                options = updateOptions,
                                 onCheckForUpdates = onCheckForUpdates,
                                 onDownloadUpdate = onDownloadUpdate,
                                 onInstallUpdate = onInstallUpdate,

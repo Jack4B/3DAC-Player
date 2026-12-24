@@ -31,7 +31,7 @@ import pl.radiodrive.app.util.quietly
 
 /**
  * Runs a few times a day (WorkManager, survives reboots): weekly automatic backup into the folder
- * the user picked, and the Sunday listening summary notification.
+ * the user picked, the Sunday listening summary notification and new versions of the app.
  */
 class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -39,6 +39,8 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
         val app = applicationContext as RadioDriveApp
         quietly { autoBackup(app) }
         quietly { weeklySummary(app) }
+        // last: a new version closes the app
+        quietly { app.updates.runInBackground() }
         return Result.success()
     }
 

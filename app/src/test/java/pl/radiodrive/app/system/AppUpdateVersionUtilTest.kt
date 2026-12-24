@@ -58,4 +58,16 @@ class AppUpdateVersionUtilTest {
         assertEquals(24500000L, release.apkSizeBytes)
         assertTrue(release.apkDownloadUrl.startsWith("https://"))
     }
+
+    @Test
+    fun theChecksumOfTheChosenApkIsRead() {
+        fun release(digest: String) = AppUpdateVersionUtil.parseReleaseJson(
+            """{"tag_name":"v3.8.24","assets":[
+                {"name":"inne.apk","browser_download_url":"https://x.pl/inne.apk","size":1,"digest":"sha256:ff"},
+                {"name":"3DAC.Player.apk","browser_download_url":"https://x.pl/3DAC.Player.apk","size":2$digest}]}"""
+        )!!.apkSha256
+        assertEquals("ab12", release(""","digest":"sha256:AB12""""))
+        assertEquals("", release(""))
+        assertEquals("", release(""","digest":"md5:ab12""""))
+    }
 }

@@ -1,6 +1,7 @@
 package pl.radiodrive.app.ui.podcast
 
 import kotlinx.coroutines.launch
+import pl.radiodrive.app.data.InboxLayout
 import pl.radiodrive.app.data.PodcastDownloads
 import pl.radiodrive.app.data.PodcastInbox
 import pl.radiodrive.app.util.quietly
@@ -54,6 +55,10 @@ class PodcastSettings(center: PodcastController) : PodcastPart(center) {
     fun setPodcastAutoHideDays(days: Int) {
         if (days !in PodcastInbox.AUTO_HIDE_CHOICES) return
         scope.launch { prefs.updateExtras { it.copy(podcastAutoHideDays = days) } }
+    }
+
+    fun setInboxLayout(layout: InboxLayout) {
+        scope.launch { prefs.updateExtras { it.copy(inboxLayout = layout) } }
     }
 
     fun setPodcastContinueQueue(enabled: Boolean) {

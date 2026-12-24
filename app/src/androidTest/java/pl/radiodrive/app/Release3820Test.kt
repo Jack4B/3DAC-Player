@@ -172,7 +172,7 @@ class Release3820Test {
                 actions = PodcastActions(
                     search = {}, addByUrl = {}, open = {}, closeFeed = {}, subscribe = {}, unsubscribe = {}, play = { _, _ -> }, markPlayed = { _, _ -> },
                     openPage = { browse = browse.copy(page = it) },
-                    setInboxView = { inProgress, _ -> browse = browse.copy(inboxInProgress = inProgress) },
+                    setInboxView = { inProgress -> browse = browse.copy(inboxInProgress = inProgress) },
                     forgetStartedMany = { done += "forget ${it.size}" }
                 )
             )
