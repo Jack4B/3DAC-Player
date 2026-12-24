@@ -128,6 +128,9 @@ data class PodcastBrowseState(
     val inboxByPodcast: Boolean = false,
     /** Only this podcast's episodes (feed url), or all. */
     val inboxFilter: String? = null,
+    /** The page of one day of "Nowe" is open (days since 1970), with only these podcasts, or all. */
+    val inboxDay: Long? = null,
+    val inboxDayPicked: Set<String> = emptySet(),
     /** YouTube search: videos and channels, or null before a search. */
     val ytResults: YouTubeSearchResults? = null,
     val ytSearching: Boolean = false,
@@ -193,6 +196,7 @@ class PodcastActions(
     // the "Nowe" page
     val setInboxView: (inProgress: Boolean, byPodcast: Boolean) -> Unit = { _, _ -> },
     val setInboxFilter: (String?) -> Unit = {},
+    val day: InboxDayActions = InboxDayActions(),
     val markPlayedMany: (List<String>) -> Unit = {},
     val dismissMany: (List<String>) -> Unit = {},
     val queueMany: (List<FeedEpisode>) -> Unit = {},
@@ -284,8 +288,10 @@ class PodcastTabModel(
     val lists: List<EpisodeList> by lazy { AutoLists.fill(extras.podcastLists, subscriptions, library.feeds, extras, progress, nowMs) }
     /** The user's own list whose page is open, as long as it exists. */
     val openList: EpisodeList? get() = lists.firstOrNull { it.id == browse.listOpen }
-    /** The tab shows a sub-page (podcast, directory, a list) that system Back should close. */
-    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || openList != null
+    /** The tab shows a sub-page (podcast, directory, a list, a day) that system Back should close. */
+    val hasSubPage: Boolean get() = browse.feed != null || browse.loadingFeed || browse.directoryIndex >= 0 || openList != null || browse.inboxDay != null
+    /** The day whose page is on the screen; a podcast opened from it covers it. */
+    val openDay: Long? get() = browse.inboxDay?.takeIf { browse.feed == null && !browse.loadingFeed && browse.directoryIndex < 0 && openList == null }
 }
 
 /** The Podcasts tab, as items of the main screen's list (one scroll for the whole tab). */
@@ -293,6 +299,7 @@ internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns:
     val browse = model.browse
     val feed = browse.feed
     val list = model.openList
+    val day = model.openDay
     when {
         feed != null -> podcastDetailItems(model, feed)
         browse.loadingFeed -> item(key = "pod_loading_feed") {
@@ -307,6 +314,7 @@ internal fun LazyListScope.podcastsTabItems(model: PodcastTabModel, gridColumns:
         }
         browse.directoryIndex >= 0 -> directoryItems(model)
         list != null -> episodeListItems(model, list, queueDrag)
+        day != null -> inboxDayItems(model, day)
         else -> pageItems(model, gridColumns.coerceIn(2, 4), wholeQueueState, queueDrag)
     }
 }

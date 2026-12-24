@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -129,6 +130,7 @@ class TextFitTest {
     fun wordsAreWholeInPodcasts() = check(
         listOf(
             "Nowe" to PodcastBrowseState(page = PodcastPage.NEW),
+            "dzień" to PodcastBrowseState(page = PodcastPage.NEW, inboxDay = LocalDate.now().toEpochDay(), inboxDayPicked = setOf(subs[0].feedUrl)),
             "Podcasty" to PodcastBrowseState(page = PodcastPage.SHOWS),
             "podcast" to PodcastBrowseState(feed = feeds[2]),
             "lista" to PodcastBrowseState(listOpen = 1L),

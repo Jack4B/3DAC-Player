@@ -4,6 +4,7 @@ import android.provider.Settings
 import pl.radiodrive.app.ui.podcast.PodcastController
 import pl.radiodrive.app.ui.screens.EpisodeListActions
 import pl.radiodrive.app.ui.screens.EpisodeSelectionActions
+import pl.radiodrive.app.ui.screens.InboxDayActions
 import pl.radiodrive.app.ui.screens.PodcastActions
 
 /** What the Podcasts tab can do, connected to the parts of [PodcastController]. */
@@ -45,6 +46,7 @@ internal fun podcastActions(center: PodcastController, windows: PodcastWindowsSt
         openPage = center::openPage,
         setInboxView = center::setPodcastInboxView,
         setInboxFilter = center::setPodcastInboxFilter,
+        day = InboxDayActions(open = center::openInboxDay, close = center::closeInboxDay, pick = center::pickInInboxDay),
         markPlayedMany = center.episodes::markPodcastEpisodesPlayed,
         dismissMany = center.episodes::dismissPodcastEpisodes,
         queueMany = center.episodes::queuePodcastEpisodes,

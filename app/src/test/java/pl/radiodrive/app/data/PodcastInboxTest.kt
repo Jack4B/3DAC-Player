@@ -4,12 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.ZoneId
 
 class PodcastInboxTest {
     private val day = 24L * 60 * 60 * 1000
     private val now = 1_800_000_000_000L
-    private val utc = ZoneId.of("UTC")
 
     private fun ep(id: String, ageDays: Double) =
         PodcastEpisode(guid = id, title = id, audioUrl = "https://ex.pl/$id.mp3", pubDateMs = now - (ageDays * day).toLong())
@@ -77,11 +75,7 @@ class PodcastInboxTest {
     }
 
     @Test
-    fun dateGroupsAndDismissCap() {
-        assertEquals(PodcastInbox.DateGroup.TODAY, PodcastInbox.groupOf(now - 1000, now, utc))
-        assertEquals(PodcastInbox.DateGroup.YESTERDAY, PodcastInbox.groupOf(now - day, now, utc))
-        assertEquals(PodcastInbox.DateGroup.WEEK, PodcastInbox.groupOf(now - 3 * day, now, utc))
-        assertEquals(PodcastInbox.DateGroup.EARLIER, PodcastInbox.groupOf(now - 10 * day, now, utc))
+    fun skippedEpisodesAreCapped() {
         val many = PodcastInbox.dismiss((1..3_000).map { "u$it" }, listOf("x", "u1"))
         assertEquals(PodcastInbox.MAX_DISMISSED, many.size)
         assertEquals("u1", many.last())

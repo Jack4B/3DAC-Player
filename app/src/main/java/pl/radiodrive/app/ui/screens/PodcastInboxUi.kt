@@ -1,7 +1,6 @@
 package pl.radiodrive.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +51,6 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import pl.radiodrive.app.data.FeedEpisode
 import pl.radiodrive.app.data.PodcastCodec
-import pl.radiodrive.app.data.PodcastInbox
 import pl.radiodrive.app.data.PodcastQueue
 import pl.radiodrive.app.data.Premieres
 import pl.radiodrive.app.data.coverFor
@@ -190,24 +190,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
             longAgo.forEachIndexed { i, fe -> inboxEpisodeItem(model, fe, oldKeys[i], 0L) }
         }
     } else {
-        // By date: Dzisiaj, Wczoraj, W tym tygodniu, Wcześniej.
-        var lastGroup: PodcastInbox.DateGroup? = null
-        val keys = shown.stableKeys("ie_") { it.episode.audioUrl }
-        shown.forEachIndexed { i, fe ->
-            val group = PodcastInbox.groupOf(fe.episode.pubDateMs, model.nowMs)
-            if (group != lastGroup) {
-                lastGroup = group
-                item(key = "ih_${group.name}") {
-                    Text(
-                        group.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                    )
-                }
-            }
-            inboxEpisodeItem(model, fe, keys[i], browse.inboxDividerMs)
-        }
+        inboxDays(model, shown, filter)
     }
 
     if (browse.inboxInProgress) {
@@ -217,7 +200,7 @@ internal fun LazyListScope.inboxItems(model: PodcastTabModel) {
     }
 }
 
-private fun LazyListScope.inboxEpisodeItem(model: PodcastTabModel, fe: FeedEpisode, key: String, dividerMs: Long) {
+internal fun LazyListScope.inboxEpisodeItem(model: PodcastTabModel, fe: FeedEpisode, key: String, dividerMs: Long) {
     item(key = key) {
         Box(Modifier.animateItem()) {
         InboxEpisodeRow(
@@ -232,7 +215,6 @@ private fun LazyListScope.inboxEpisodeItem(model: PodcastTabModel, fe: FeedEpiso
 @Composable
 private fun InboxHeader(model: PodcastTabModel, shown: List<FeedEpisode>, sinceVisit: Int) {
     val actions = model.actions
-    var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(
             buildList {
@@ -245,20 +227,28 @@ private fun InboxHeader(model: PodcastTabModel, shown: List<FeedEpisode>, sinceV
         )
         if (model.library.refreshing) CircularProgressIndicator(modifier = Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp)
         else IconButton(onClick = actions.refreshLibrary) { Icon(Icons.Rounded.Refresh, contentDescription = "Odśwież podcasty") }
-        if (shown.isNotEmpty()) {
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Akcje dla wszystkich") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    MenuLine("Graj po kolei (${shown.size})", Icons.Rounded.PlayArrow) { menu = false; actions.playSet(shown, model.group ?: "Nowe odcinki") }
-                    MenuLine("Wszystkie do „Do posłuchania” (${shown.size})", Icons.AutoMirrored.Rounded.PlaylistAdd) { menu = false; actions.queueMany(shown) }
-                    MenuLine("Oznacz wszystkie jako wysłuchane", Icons.Rounded.CheckCircle) { menu = false; actions.markPlayedMany(shown.map { it.episode.audioUrl }) }
-                    if (!model.browse.inboxInProgress) {
-                        val weekAgo = model.nowMs - 7L * 24 * 60 * 60 * 1000
-                        val older = shown.filter { it.episode.pubDateMs < weekAgo }
-                        if (older.isNotEmpty()) {
-                            MenuLine("Pomiń starsze niż tydzień (${older.size})", Icons.Rounded.VisibilityOff) { menu = false; actions.dismissMany(older.map { it.episode.audioUrl }) }
-                        }
-                    }
+        if (shown.isNotEmpty()) InboxMenu(model, shown, model.group ?: "Nowe odcinki")
+    }
+}
+
+/** Actions for all the [shown] episodes; played, they are called [title]. */
+@Composable
+internal fun InboxMenu(model: PodcastTabModel, shown: List<FeedEpisode>, title: String) {
+    val actions = model.actions
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Akcje dla wszystkich") }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MenuLine("Graj po kolei (${shown.size})", Icons.Rounded.PlayArrow) { menu = false; actions.playSet(shown, title) }
+            MenuLine("Wszystkie do „Do posłuchania” (${shown.size})", Icons.AutoMirrored.Rounded.PlaylistAdd) { menu = false; actions.queueMany(shown) }
+            MenuLine("Oznacz wszystkie jako wysłuchane", Icons.Rounded.CheckCircle) { menu = false; actions.markPlayedMany(shown.map { it.episode.audioUrl }) }
+            if (!model.browse.inboxInProgress) {
+                val weekAgo = model.nowMs - 7L * 24 * 60 * 60 * 1000
+                val older = shown.filter { it.episode.pubDateMs < weekAgo }
+                if (model.browse.inboxDay != null) {
+                    MenuLine("Pomiń wszystkie (${shown.size})", Icons.Rounded.VisibilityOff) { menu = false; actions.dismissMany(shown.map { it.episode.audioUrl }) }
+                } else if (older.isNotEmpty()) {
+                    MenuLine("Pomiń starsze niż tydzień (${older.size})", Icons.Rounded.VisibilityOff) { menu = false; actions.dismissMany(older.map { it.episode.audioUrl }) }
                 }
             }
         }
@@ -266,13 +256,13 @@ private fun InboxHeader(model: PodcastTabModel, shown: List<FeedEpisode>, sinceV
 }
 
 @Composable
-private fun PodcastFilterAvatar(cover: String, title: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+internal fun PodcastFilterAvatar(cover: String, title: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(68.dp)
             .clip(AppShapes.small)
-            .combinedClickable(onClick = onClick)
+            .toggleable(selected, role = Role.Checkbox) { onClick() }
             .padding(vertical = 4.dp)
     ) {
         Box {

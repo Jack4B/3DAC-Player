@@ -218,7 +218,7 @@ class PodcastController(
         browse.update {
             it.copy(
                 loadingFeed = true, feed = null, feedFound = null, youtubeMatchedEpisodeIndex = null, message = null,
-                inboxFilter = null, directoryIndex = -1, selected = emptyList()
+                inboxFilter = null, inboxDay = null, directoryIndex = -1, selected = emptyList()
             )
         }
         podcastJob = scope.launch {
@@ -441,7 +441,7 @@ class PodcastController(
     fun openPage(page: PodcastPage) {
         val lastVisit = extras.value.podcastLastVisitMs
         browse.update {
-            it.copy(page = page, inboxFilter = null, selected = emptyList(), inboxDividerMs = if (page == PodcastPage.NEW) lastVisit else it.inboxDividerMs)
+            it.copy(page = page, inboxFilter = null, inboxDay = it.inboxDay.takeIf { _ -> it.page == page }, selected = emptyList(), inboxDividerMs = if (page == PodcastPage.NEW) lastVisit else it.inboxDividerMs)
         }
         scope.launch {
             prefs.updateExtras {
@@ -452,7 +452,7 @@ class PodcastController(
 
     /** From a notification or the widget: the new episodes, whatever the tab showed before. */
     fun openNewEpisodes() {
-        browse.update { it.copy(inboxInProgress = false, listOpen = null) }
+        browse.update { it.copy(inboxInProgress = false, listOpen = null, inboxDay = null) }
         openPage(PodcastPage.NEW)
     }
 
@@ -464,6 +464,13 @@ class PodcastController(
         browse.update { it.copy(inboxInProgress = inProgress, inboxByPodcast = byPodcast) }
 
     fun setPodcastInboxFilter(feedUrl: String?) = browse.update { it.copy(inboxFilter = feedUrl) }
+
+    fun openInboxDay(day: Long, picked: Set<String>) = browse.update { it.copy(inboxDay = day, inboxDayPicked = picked, selected = emptyList()) }
+
+    fun closeInboxDay() = browse.update { it.copy(inboxDay = null, inboxDayPicked = emptySet(), selected = emptyList()) }
+
+    /** Also takes back the ticks: an episode ticked and then hidden would be acted on unseen. */
+    fun pickInInboxDay(picked: Set<String>) = browse.update { it.copy(inboxDayPicked = picked, selected = emptyList()) }
 
     private val _podcastUndo = MutableStateFlow<String?>(null)
 

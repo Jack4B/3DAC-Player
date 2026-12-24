@@ -1,9 +1,5 @@
 package pl.radiodrive.app.data
 
-import java.time.Instant
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
-
 /**
  * The "Nowe" inbox: every episode published after a podcast was followed stays here until it is
  * played, started, marked played, skipped or queued, so nothing slips by with many subscriptions.
@@ -104,20 +100,6 @@ object PodcastInbox {
             val n = taken[fe.subscription.feedUrl] ?: 0
             if (n >= perPodcast) false else { taken[fe.subscription.feedUrl] = n + 1; true }
         }.take(size)
-    }
-
-    enum class DateGroup(val label: String) { TODAY("Dzisiaj"), YESTERDAY("Wczoraj"), WEEK("W tym tygodniu"), EARLIER("Wcześniej") }
-
-    fun groupOf(pubDateMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): DateGroup {
-        val day = Instant.ofEpochMilli(pubDateMs).atZone(zone).toLocalDate()
-        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        val days = ChronoUnit.DAYS.between(day, today)
-        return when {
-            days <= 0L -> DateGroup.TODAY
-            days == 1L -> DateGroup.YESTERDAY
-            days < 7L -> DateGroup.WEEK
-            else -> DateGroup.EARLIER
-        }
     }
 
     /** Subscriptions without a start date get one: the migration window once, else the last week. */

@@ -1,0 +1,45 @@
+package pl.radiodrive.app.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class InboxDaysTest {
+    private val zone = ZoneId.of("Europe/Warsaw")
+    private fun at(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+    private val now = at("2026-12-24T09:00")
+
+    private fun new(title: String, podcast: String, date: String) =
+        FeedEpisode(PodcastFeed(PodcastSubscription(podcast, podcast), listOf(PodcastEpisode(title, title, "https://x.pl/$title.mp3", pubDateMs = at(date)))), 0)
+
+    private fun List<FeedEpisode>.titles() = map { it.episode.title }
+
+    @Test
+    fun everyDayHasItsEpisodes() {
+        val days = InboxDays.of(
+            listOf(
+                new("jutro", "A", "2026-12-25T01:00"), new("rano", "A", "2026-12-24T00:05"), new("wieczorem", "B", "2026-12-23T23:55"),
+                new("tydzien", "A", "2026-12-18T12:00"), new("dawno", "A", "2026-12-17T12:00"), new("rok", "A", "2025-12-31T12:00")
+            ),
+            now, zone
+        )
+        assertEquals(
+            listOf("Dzisiaj, 24 grudnia", "Wczoraj, 23 grudnia", "Piątek, 18 grudnia", "Czwartek, 17 grudnia", "Środa, 31 grudnia 2025"),
+            days.map { it.title }
+        )
+        assertEquals(listOf("jutro", "rano"), days.first().episodes.titles())
+        assertEquals(listOf(false, false, false, true, true), days.map { it.isOld })
+        assertEquals("Wczoraj, 23 grudnia", InboxDays.title(days[1].day, now, zone))
+    }
+
+    @Test
+    fun onlyThePickedPodcastsAreShown() {
+        val day = listOf(new("1", "Zero", "2026-12-23T12:00"), new("2", "Sport", "2026-12-23T11:00"), new("3", "Zero", "2026-12-23T10:00"), new("4", "Auto", "2026-12-23T09:00"))
+        assertEquals(listOf("Zero" to 2, "Auto" to 1, "Sport" to 1), InboxDays.sources(day).map { it.subscription.title to it.count })
+        assertEquals(listOf("1", "3", "4"), InboxDays.fromPicked(day, setOf("Zero", "Auto")).titles())
+        assertEquals(4, InboxDays.fromPicked(day, emptySet()).size)
+        // all of the picked ones already heard
+        assertEquals(4, InboxDays.fromPicked(day, setOf("Historia")).size)
+    }
+}

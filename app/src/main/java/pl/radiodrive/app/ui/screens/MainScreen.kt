@@ -249,7 +249,10 @@ fun MainScreen(
     var openPlaylistId by openPlaylistIdState
     val showCreatePlaylistState = rememberSaveable { mutableStateOf(false) }
     var showCreatePlaylist by showCreatePlaylistState
-    val listState = tabListStates.getValue(selectedTab)
+    // a day of "Nowe" scrolls on its own, so the list behind it is where it was left
+    val dayListState = rememberLazyListState()
+    val openDay = podcastTab?.openDay?.takeIf { selectedTab == MainTab.PODCASTS }
+    val listState = if (openDay != null) dayListState else tabListStates.getValue(selectedTab)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
     // The glass top bar overlays the list: its real height (status bar, cut-out, font scale) sets the
@@ -279,6 +282,7 @@ fun MainScreen(
     LaunchedEffect(podcastTab?.browse?.feed?.subscription?.feedUrl, podcastTab?.browse?.directoryIndex, podcastTab?.page, podcastTab?.browse?.listOpen) {
         if (selectedTab == MainTab.PODCASTS) tabListStates.getValue(MainTab.PODCASTS).scrollToItem(0)
     }
+    LaunchedEffect(podcastTab?.browse?.inboxDay, podcastTab?.browse?.inboxDayPicked) { dayListState.scrollToItem(0) }
     // Coming to the tab on its "Nowe" page is a visit too: what came since the last one gets its dot.
     LaunchedEffect(selectedTab == MainTab.PODCASTS) {
         if (selectedTab == MainTab.PODCASTS && podcastTab?.page == PodcastPage.NEW) podcastTab.actions.openPage(PodcastPage.NEW)
@@ -294,6 +298,7 @@ fun MainScreen(
             pt.browse.feed != null || pt.browse.loadingFeed -> pt.actions.closeFeed()
             pt.browse.directoryIndex >= 0 -> pt.actions.closeDirectory()
             pt.openList != null -> pt.actions.lists.close()
+            pt.browse.inboxDay != null -> pt.actions.day.close()
             else -> pt.actions.setInboxFilter(null)
         }
     }
@@ -331,6 +336,7 @@ fun MainScreen(
             podcastTab.actions.closeFeed()
             podcastTab.actions.closeDirectory()
             podcastTab.actions.lists.close()
+            podcastTab.actions.day.close()
         } else if (tab == selectedTab) {
             // Re-tapping the active tab scrolls it back to the top (Spotify / YouTube convention)
             scope.launch { tabListStates.getValue(tab).animateScrollToItem(0) }
