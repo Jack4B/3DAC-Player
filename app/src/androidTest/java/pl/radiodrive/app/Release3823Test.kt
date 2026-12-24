@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -84,6 +85,8 @@ class Release3823Test {
 
     private fun scrollTo(text: String) = compose.onNodeWithTag("list").performScrollToNode(hasText(text, substring = true))
 
+    private fun scrollToDay(name: String) = compose.onNodeWithTag("list").performScrollToNode(hasContentDescription(name, substring = true))
+
     @Test
     fun fiveOfADayUnlessSetOtherwise() {
         showNew(podcast("Zero", *IntArray(9)), podcast("Sport", 1, 2))
@@ -94,7 +97,7 @@ class Release3823Test {
         // only the days
         extras = extras.copy(inboxLayout = InboxLayout(perSection = 0))
         compose.waitForIdle()
-        scrollTo("Wczoraj, ")
+        scrollToDay("Wczoraj, ")
         compose.onNodeWithText("Zero odcinek 1").assertDoesNotExist()
         compose.onNodeWithText("Sport odcinek 1").assertDoesNotExist()
 
@@ -102,7 +105,7 @@ class Release3823Test {
         extras = extras.copy(inboxLayout = InboxLayout(openDays = 1))
         compose.waitForIdle()
         scrollTo("Wcześniej")
-        scrollTo("Wczoraj, ")
+        scrollToDay("Wczoraj, ")
         compose.onNodeWithText("Sport odcinek 1").assertDoesNotExist()
     }
 

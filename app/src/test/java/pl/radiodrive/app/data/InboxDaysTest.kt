@@ -32,6 +32,8 @@ class InboxDaysTest {
         assertEquals(listOf("jutro", "rano"), days.first().episodes.titles())
         assertEquals(listOf(false, false, false, true, true), days.map { it.isOld })
         assertEquals("Wczoraj, 23 grudnia", InboxDays.title(days[1].day, now, zone))
+        assertEquals(listOf("Dzisiaj czw 24 gru", "Wczoraj śr 23 gru", "Piątek pt 18 gru"), days.take(3).map { "${it.name} ${it.weekday} ${it.number} ${it.month}" })
+        assertEquals(listOf(true, false), InboxDays.of(listOf(new("nd", "A", "2026-12-20T12:00"), new("sb", "A", "2026-12-19T12:00")), now, zone = zone).map { it.isSunday })
     }
 
     @Test

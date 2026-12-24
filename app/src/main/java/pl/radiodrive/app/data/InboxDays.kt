@@ -1,5 +1,6 @@
 package pl.radiodrive.app.data
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,8 +41,17 @@ data class InboxLayout(
 /** The new episodes day by day: each day shows a few, all of them wait on its own page. */
 object InboxDays {
 
-    /** [day]: days since 1970, in the phone's time zone. */
-    class Day(val day: Long, val title: String, val isOld: Boolean, val episodes: List<FeedEpisode>)
+    /** [day]: days since 1970, in the phone's time zone. [name]: "Dzisiaj" or "Wtorek"; [title]: with the date. */
+    class Day(val day: Long, val name: String, val title: String, val isOld: Boolean, val episodes: List<FeedEpisode>) {
+        private val date = LocalDate.ofEpochDay(day)
+
+        /** What is printed on a page of a calendar: "pn", "21", "gru". */
+        val number: String = date.dayOfMonth.toString()
+        val weekday: String = WEEKDAYS[date.dayOfWeek.value - 1]
+        val month: String = MONTHS[date.monthValue - 1]
+        /** Red in the calendar. */
+        val isSunday: Boolean = date.dayOfWeek == DayOfWeek.SUNDAY
+    }
 
     /** The podcasts of some episodes, the most episodes first. */
     class Source(val subscription: PodcastSubscription, val count: Int)
@@ -52,7 +62,7 @@ object InboxDays {
         // a date slightly ahead (a wrong clock at the publisher) is today
         return episodes.groupBy { dayOf(it.episode.pubDateMs, zone).coerceAtMost(today) }
             .toSortedMap(reverseOrder())
-            .map { (day, eps) -> Day(day, title(day, today), today - day >= openDays, eps) }
+            .map { (day, eps) -> Day(day, name(day, today), title(day, today), today - day >= openDays, eps) }
     }
 
     fun title(day: Long, nowMs: Long, zone: ZoneId): String = title(day, dayOf(nowMs, zone))
@@ -62,12 +72,13 @@ object InboxDays {
         val date = LocalDate.ofEpochDay(day)
         val sameYear = date.year == LocalDate.ofEpochDay(today).year
         val named = date.format(DateTimeFormatter.ofPattern(if (sameYear) "d MMMM" else "d MMMM yyyy", POLISH))
-        val name = when (today - day) {
-            0L -> "Dzisiaj"
-            1L -> "Wczoraj"
-            else -> date.format(DateTimeFormatter.ofPattern("EEEE", POLISH)).replaceFirstChar { it.titlecase(POLISH) }
-        }
-        return "$name, $named"
+        return "${name(day, today)}, $named"
+    }
+
+    private fun name(day: Long, today: Long): String = when (today - day) {
+        0L -> "Dzisiaj"
+        1L -> "Wczoraj"
+        else -> LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEEE", POLISH)).replaceFirstChar { it.titlecase(POLISH) }
     }
 
     fun sources(episodes: List<FeedEpisode>): List<Source> = episodes.groupBy { it.subscription.feedUrl }.values
@@ -80,5 +91,8 @@ object InboxDays {
 
     private fun dayOf(ms: Long, zone: ZoneId): Long = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().toEpochDay()
 
+    // written out: phones shorten them differently
+    private val WEEKDAYS = listOf("pn", "wt", "śr", "czw", "pt", "sob", "nd")
+    private val MONTHS = listOf("sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru")
     private val POLISH: Locale = Locale.forLanguageTag("pl-PL")
 }

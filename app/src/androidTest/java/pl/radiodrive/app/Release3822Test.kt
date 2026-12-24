@@ -7,9 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -81,11 +82,13 @@ class Release3822Test {
 
     private fun scrollTo(text: String) = compose.onNodeWithTag("list").performScrollToNode(hasText(text, substring = true))
 
+    private fun scrollToDay(name: String) = compose.onNodeWithTag("list").performScrollToNode(hasContentDescription(name, substring = true))
+
     @Test
     fun aBusyDayShowsAFewAndOpensWhole() {
         showNew(podcast("Zero", *IntArray(20) { 0 }), podcast("Sport", 0, 0, 1))
-        scrollTo("Dzisiaj, ")
-        compose.onNode(hasText("Dzisiaj, ", substring = true) and hasText("(22)", substring = true)).assertIsDisplayed()
+        scrollToDay("Dzisiaj, ")
+        compose.onNode(hasContentDescription("22 nowe odcinki", substring = true)).assertIsDisplayed()
         scrollTo("Pokaż wszystkie z tego dnia (22)")
         compose.onNodeWithText("Zero odcinek 20").assertDoesNotExist()
         compose.onNodeWithText("Pokaż wszystkie z tego dnia (22)").performClick()
@@ -102,14 +105,14 @@ class Release3822Test {
 
         toTop()
         compose.onNodeWithContentDescription("Wróć").performClick()
-        scrollTo("Wczoraj, ")
+        scrollToDay("Wczoraj, ")
     }
 
     @Test
     fun onlyPodcastsOfThatDayCanBePicked() {
         showNew(podcast("Zero", 0, 0), podcast("Sport", 1), podcast("Auto", 1, 1))
-        scrollTo("Wczoraj, ")
-        compose.onNodeWithText("Wczoraj, ", substring = true).performClick()
+        scrollToDay("Wczoraj, ")
+        compose.onNode(hasContentDescription("Wczoraj, ", substring = true)).performClick()
         compose.onNodeWithText("3 nowe odcinki · 2 podcasty").assertIsDisplayed()
         compose.onNodeWithText("Zero").assertDoesNotExist()
         compose.onNodeWithText("Wybierz podcasty, których chcesz posłuchać").assertIsDisplayed()
@@ -120,8 +123,9 @@ class Release3822Test {
         showNew(podcast("Zero", 0, 10, 10, 12))
         scrollTo("Wcześniej")
         compose.onNodeWithText("Zero odcinek 2").assertDoesNotExist()
-        scrollTo("(2)")
-        compose.onNodeWithText("(2)", substring = true).performClick()
+        // a page of the calendar
+        scrollToDay(", 2 nowe odcinki")
+        compose.onNode(hasContentDescription(", 2 nowe odcinki", substring = true)).performClick()
         compose.onNodeWithText("Graj wszystkie (2)").assertIsDisplayed()
         compose.onNodeWithText("Zero odcinek 2").assertIsDisplayed()
     }
