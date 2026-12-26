@@ -41,7 +41,10 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
                 if (tickCount % 120 == 0) listening.flush() // every ~30 s
                 if (tickCount % 4 == 0) sound.salonWatch.tick(saved.currentExtras.salon, audible)
                 if (tickCount % 4 == 0) places.tick(transport.placeNow(), audible, byHand = !alarm.isFading)
-                if (src == PlaybackSource.RADIO && tickCount % 4 == 0) radio.updateTimeshiftStatus()
+                if (src == PlaybackSource.RADIO) {
+                    radio.tickTimeshift()
+                    if (tickCount % 4 == 0) radio.updateTimeshiftStatus()
+                }
                 if (src == PlaybackSource.OFFLINE || src == PlaybackSource.AUDIOBOOK) {
                     val rawPos = localPlayer.currentPosition.coerceAtLeast(0L)
                     val rawDur = localPlayer.duration.takeIf { it > 0L } ?: 0L

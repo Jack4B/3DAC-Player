@@ -97,7 +97,8 @@ internal fun RadioSettings(
         SettingsSwitchRow(
             title = "Cofanie i pauza radia",
             subtitle = "Ostatnie kilkadziesiąt minut stacji zapisuje się w pamięci telefonu. Możesz cofnąć o 30 s, " +
-                "wstrzymać i wrócić bez straty, a potem przejść „Na żywo”. Nie działa na wszystkich stacjach (np. Trójka i Dwójka).",
+                "wstrzymać i wrócić bez straty, a potem przejść „Na żywo”. Nie działa na wszystkich stacjach (np. Trójka i Dwójka).\n" +
+                "Gdy słuchasz z opóźnieniem, reklamy są przeskakiwane, jeśli stacja je oznacza (np. RMF FM).",
             checked = extras.radioTimeshift,
             onCheckedChange = onRadioTimeshiftChange
         )

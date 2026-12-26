@@ -30,7 +30,9 @@ class TimeshiftRing(
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // wait()/notifyAll() need a java.lang.Object monitor
     private val lock = Object()
     private val index = ArrayDeque<LongArray>() // [timeMs, position]
-    private val events = ArrayList<Pair<Long, () -> Unit>>()
+    private val events = ArrayList<Event>()
+    private val breaks = ArrayList<AdBreak>()
+    private val jumps = ArrayList<LongRange>() // adverts jumped over since reading last started somewhere
     private val titles = ArrayList<Pair<Long, String>>() // [position, ICY stream title]
 
     /** Content-Type of the stream (for the extension of saved songs). */
@@ -46,6 +48,19 @@ class TimeshiftRing(
 
     @Volatile
     private var failure: IOException? = null
+
+    /** [action] gets the position where it applies: the listener gets there later than the reading. */
+    private class Event(val at: Long, val ad: Boolean, val action: (Long) -> Unit)
+
+    /** Adverts between two positions; [end] is null while they are on the air, but not after [untilMs]. */
+    private class AdBreak(val start: Long, var untilMs: Long, val announce: (Long) -> Unit) {
+        var end: Long? = null
+        var skipped = false
+    }
+
+    /** MP3 and AAC go on from any place; other formats need their beginning, so nothing is cut out of them. */
+    private val cutsAnywhere: Boolean
+        get() = contentType.orEmpty().lowercase().let { "mpeg" in it || "mp3" in it || "aac" in it }
 
     val oldestPos: Long get() = (writePos - capacity).coerceAtLeast(0L)
 
@@ -66,18 +81,124 @@ class TimeshiftRing(
             if (index.isEmpty() || t - index.last()[0] >= INDEX_STEP_MS) index.addLast(longArrayOf(t, writePos))
             while (index.size > 2 && index[1][1] < oldestPos) index.removeFirst()
             // Keep the newest event before the buffer start: it still describes what plays there.
-            while (events.size > 1 && events[1].first <= oldestPos) events.removeAt(0)
+            while (events.size > 1 && events[1].at <= oldestPos) events.removeAt(0)
+            breaks.lastOrNull()?.let { if (it.end == null && t >= it.untilMs) it.end = writePos }
+            breaks.removeAll { b -> b.end.let { it != null && it <= oldestPos } }
             while (titles.size > 1 && titles[1].first <= oldestPos) titles.removeAt(0)
             lock.notifyAll()
         }
     }
 
-    /** Runs [action] when playback reads past the current write position (e.g. a new ICY title). */
-    fun markEvent(action: () -> Unit) {
+    /** Runs [action] when what is written next is read (e.g. a new ICY title). [ad]: it announces an advert. */
+    fun markEvent(ad: Boolean = false, action: (Long) -> Unit) {
         synchronized(lock) {
-            events.add(writePos to action)
+            events.add(Event(writePos, ad, action))
             if (events.size > MAX_EVENTS) events.removeAt(0)
         }
+    }
+
+    /**
+     * Adverts start here and last until [markAdEnd], at most [maxMs]. [announce] runs when they are
+     * reached and cannot be jumped over, because they are still on the air.
+     */
+    fun markAdStart(maxMs: Long, announce: (Long) -> Unit) {
+        synchronized(lock) {
+            val until = now() + maxMs
+            val last = breaks.lastOrNull()
+            val lastEnd = last?.end
+            when {
+                last == null || (lastEnd != null && behindMsForPosition(lastEnd) > JOIN_MS) -> breaks.add(AdBreak(writePos, until, announce))
+                // the next advert of the same break
+                else -> {
+                    last.end = null
+                    last.untilMs = maxOf(last.untilMs, until)
+                    events.add(Event(writePos, ad = true, announce))
+                }
+            }
+        }
+    }
+
+    fun markAdEnd() {
+        synchronized(lock) { breaks.lastOrNull()?.let { if (it.end == null) it.end = writePos } }
+    }
+
+    private fun breakAt(pos: Long): AdBreak? = breaks.firstOrNull { b -> pos >= b.start && b.end.let { it == null || pos < it } }
+
+    private fun lengthMs(from: Long, to: Long): Long = behindMsForPosition(from) - behindMsForPosition(to)
+
+    /**
+     * Where to read next when [pos] is reached: the end of the adverts that start there. While they
+     * are still on the air, playing the buffered sound gives them time to end; when it runs out,
+     * reading goes on live and the adverts are announced. [onSkipped] gets the place and the length.
+     */
+    fun passAdverts(pos: Long, cursor: TimeshiftCursor, onSkipped: (at: Long, ms: Long) -> Unit): Long {
+        val step = synchronized(lock) {
+            var step = stepFrom(pos, cursor, onSkipped)
+            while (step == null) {
+                try {
+                    lock.wait(200L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("Przerwano odczyt bufora radia")
+                }
+                step = stepFrom(pos, cursor, onSkipped)
+            }
+            step
+        }
+        step.then?.let { quietly(it) }
+        return step.next
+    }
+
+    private class Step(val next: Long, val then: (() -> Unit)? = null)
+
+    /** Null: wait a moment, the adverts at [pos] are still on the air. */
+    private fun stepFrom(pos: Long, cursor: TimeshiftCursor, onSkipped: (at: Long, ms: Long) -> Unit): Step? {
+        val b = breakAt(pos)
+        if (b == null || closed || failure != null || !cursor.skipAds() || b.start == cursor.onPurpose) return Step(pos)
+        val end = b.end
+        val length = lengthMs(pos, end ?: writePos)
+        return when {
+            !cutsAnywhere || (end == null && length < WORTH_SKIPPING_MS && !cursor.paused) -> {
+                val first = cursor.announced != b.start
+                cursor.announced = b.start
+                Step(pos) { if (first) b.announce(pos) }
+            }
+            end != null && length < WORTH_SKIPPING_MS -> Step(pos)
+            end != null -> {
+                b.skipped = true
+                jumps.add(LongRange(pos, end))
+                Step(end) { onSkipped(pos, length) }
+            }
+            cursor.bufferedMs <= WAIT_BUFFER_MS -> {
+                jumps.add(LongRange(pos, writePos))
+                cursor.announced = b.start
+                Step(writePos) { b.announce(pos) }
+            }
+            else -> null
+        }
+    }
+
+    /** Reading starts somewhere else: what the player held is gone. */
+    fun forgetJumps() = synchronized(lock) { jumps.clear() }
+
+    /** The start of the adverts at [pos] when they were jumped over before, otherwise -1. */
+    fun skippedAdvertsAt(pos: Long): Long = synchronized(lock) { breakAt(pos)?.takeIf { it.skipped }?.start ?: -1L }
+
+    /** How long the adverts at [pos] last (so far), 0 outside of them. */
+    fun advertsMsAt(pos: Long): Long = synchronized(lock) { breakAt(pos)?.let { lengthMs(it.start, it.end ?: writePos) } ?: 0L }
+
+    /** How far behind live the listener is, with [bufferedMs] of sound read before [readPos] still to be heard. */
+    fun heardBehindMs(readPos: Long, bufferedMs: Long): Long = synchronized(lock) {
+        var pos = readPos
+        var left = bufferedMs.coerceAtLeast(0L)
+        for (jump in jumps.asReversed()) {
+            if (jump.last > pos) continue
+            val since = lengthMs(jump.last, pos)
+            if (left <= since) break
+            left -= since
+            pos = jump.first
+        }
+        behindMsForPosition(pos) + left
     }
 
     /** Remembers that a song called [title] starts at the current write position. */
@@ -133,18 +254,18 @@ class TimeshiftRing(
         return total
     }
 
-    /** After a jump to [pos]: runs the newest event at or before it, so the shown title matches the audio. */
+    /** After a jump to [pos]: runs the newest event before it, so the shown title matches the audio. */
     fun replayEventAt(pos: Long) {
-        val action = synchronized(lock) { events.lastOrNull { it.first <= pos }?.second }
-        action?.let { quietly(it) }
+        val event = synchronized(lock) { events.lastOrNull { it.at < pos && !it.ad }.takeIf { breakAt(pos) == null } }
+        event?.let { quietly { it.action(pos) } }
     }
 
     /**
      * Reads at absolute [pos], waiting up to [timeoutMs] for data. Returns bytes read, or -1 at the
      * end (closed). Data that has already been overwritten is skipped: [Overrun] tells where to go.
      */
-    fun read(pos: Long, buf: ByteArray, off: Int, len: Int, timeoutMs: Long): Int {
-        val due = mutableListOf<() -> Unit>()
+    fun read(pos: Long, buf: ByteArray, off: Int, len: Int, timeoutMs: Long, onPurpose: Long = -1L): Int {
+        val due = mutableListOf<Event>()
         val n = synchronized(lock) {
             val deadline = now() + timeoutMs
             while (!closed && failure == null && pos >= writePos) {
@@ -160,18 +281,20 @@ class TimeshiftRing(
             if (pos < writePos) {
                 if (pos < oldestPos) throw Overrun(oldestPos + capacity / 50)
                 val phys = pos % capacity
-                val count = minOf(len.toLong(), writePos - pos, capacity - phys).toInt()
+                // stops where adverts start: there it is decided whether to read them
+                val stop = breaks.firstOrNull { it.start > pos }?.start ?: writePos
+                val count = minOf(len.toLong(), stop - pos, capacity - phys).toInt()
                 raf.seek(phys)
                 raf.readFully(buf, off, count)
                 val end = pos + count
-                for ((at, action) in events) if (at in (pos + 1)..end) due += action
+                events.filterTo(due) { it.at in pos until end && !(it.ad && breakAt(it.at)?.start == onPurpose) }
                 count
             } else {
                 failure?.let { throw it }
                 -1
             }
         }
-        due.forEach { quietly(it) }
+        due.forEach { quietly { it.action(it.at) } }
         return n
     }
 
@@ -227,6 +350,11 @@ class TimeshiftRing(
     private companion object {
         const val INDEX_STEP_MS = 500L
         const val MAX_EVENTS = 500
+        /** Adverts this close after the last ones belong to the same break. */
+        const val JOIN_MS = 3_000L
+        const val WORTH_SKIPPING_MS = 3_000L
+        /** Sound that must stay in the player while waiting for adverts to end. */
+        const val WAIT_BUFFER_MS = 8_000L
     }
 }
 
@@ -242,20 +370,44 @@ data class TimeshiftSong(
 )
 
 /** Where the player reads from; the service sets [startAt] before (re)preparing the player. */
-class TimeshiftCursor {
+class TimeshiftCursor(val skipAds: () -> Boolean = { false }) {
     @Volatile
     var startAt: Long? = null
 
     @Volatile
     var readPos: Long = 0L
+
+    /** Sound the player holds and has not played yet. */
+    @Volatile
+    var bufferedMs: Long = 0L
+
+    /** Nobody listens now, although the player still reads ahead. */
+    @Volatile
+    var paused: Boolean = false
+
+    /** Start of the adverts to play after all: someone went back into them. */
+    @Volatile
+    var onPurpose: Long = -1L
+
+    /** Start of the adverts announced last, so that it happens once. */
+    @Volatile
+    var announced: Long = -1L
 }
 
 /** Feeds ExoPlayer from the ring, waiting at the live edge like a normal network stream. */
 @OptIn(UnstableApi::class)
-class TimeshiftDataSource(private val ring: TimeshiftRing, private val cursor: TimeshiftCursor) : BaseDataSource(true) {
+class TimeshiftDataSource(
+    private val ring: TimeshiftRing,
+    private val cursor: TimeshiftCursor,
+    private val onAdsSkipped: (at: Long, ms: Long) -> Unit = { _, _ -> }
+) : BaseDataSource(true) {
     @OptIn(UnstableApi::class)
-    class Factory(private val ring: TimeshiftRing, private val cursor: TimeshiftCursor) : DataSource.Factory {
-        override fun createDataSource(): DataSource = TimeshiftDataSource(ring, cursor)
+    class Factory(
+        private val ring: TimeshiftRing,
+        private val cursor: TimeshiftCursor,
+        private val onAdsSkipped: (at: Long, ms: Long) -> Unit
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource = TimeshiftDataSource(ring, cursor, onAdsSkipped)
     }
 
     private var uri: Uri? = null
@@ -278,11 +430,12 @@ class TimeshiftDataSource(private val ring: TimeshiftRing, private val cursor: T
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
+        pos = ring.passAdverts(pos, cursor, onAdsSkipped)
         val n = try {
-            ring.read(pos, buffer, offset, length, READ_TIMEOUT_MS)
+            ring.read(pos, buffer, offset, length, READ_TIMEOUT_MS, cursor.onPurpose)
         } catch (o: TimeshiftRing.Overrun) {
             pos = o.resumeAt
-            ring.read(pos, buffer, offset, length, READ_TIMEOUT_MS)
+            ring.read(pos, buffer, offset, length, READ_TIMEOUT_MS, cursor.onPurpose)
         }
         if (n < 0) return C.RESULT_END_OF_INPUT
         pos += n

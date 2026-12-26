@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,7 @@ import pl.radiodrive.app.model.PlaybackSource
 import pl.radiodrive.app.model.RadioStation
 import pl.radiodrive.app.util.AppHttp
 import pl.radiodrive.app.util.AppLog
+import pl.radiodrive.app.util.TimeFormatters
 import pl.radiodrive.app.util.quietly
 
 /**
@@ -205,7 +207,13 @@ internal class RadioPlayback(
                 )
             }
         },
-        onTitle = { raw, title -> onStationMetadata(rawTitle = title, rawArtist = null, rawIcyMetadata = raw) },
+        skipAds = { host.settings.adSkipEnabled },
+        onTitle = { raw, title, verdict -> onStationMetadata(rawTitle = title, rawArtist = null, rawIcyMetadata = raw, known = verdict) },
+        onAdsSkipped = { ms ->
+            val length = TimeFormatters.formatTimestamp(ms)
+            AppLog.i("Radio", "${current?.name}: przeskoczono reklamy, $length")
+            PlaybackEngineBridge.postUserMessage("Przeskoczono reklamy ($length)")
+        },
         onTitleMarked = { savePendingSong() }
     )
 
@@ -294,6 +302,8 @@ internal class RadioPlayback(
     /** Moves within the recorded part of the live stream. */
     fun seekBy(deltaMs: Long) {
         val behind = timeshift.seekBy(deltaMs) ?: return
+        // what is played now is decided again by where it went
+        if (isSkippingAd) cancelAdSkipAndReturn()
         PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = behind) }
     }
 
@@ -303,7 +313,7 @@ internal class RadioPlayback(
 
         when (signal) {
             AdSignal.AD_START -> {
-                if (!isSkippingAd) {
+                if (!isSkippingAd && !timeshift.playsAdsOnPurpose) {
                     startAdOverride(
                         reason = "Analiza akustyczna: wykryto blok spotów reklamowych",
                         durationSeconds = host.settings.adManualSkipSeconds,
@@ -430,12 +440,14 @@ internal class RadioPlayback(
     private fun onStationMetadata(
         rawTitle: String?,
         rawArtist: String?,
-        rawIcyMetadata: String?
+        rawIcyMetadata: String?,
+        /** Judged already while it was recorded. */
+        known: AdDetectionResult? = null
     ) {
         if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
         val station = current ?: return
 
-        val verdict = adDetector.evaluate(
+        val verdict = known ?: adDetector.evaluate(
             stationName = station.name,
             isStationAdFree = station.isAdFree,
             rawTitle = rawTitle,
@@ -570,7 +582,7 @@ internal class RadioPlayback(
         pendingSongStart = null
         val isHls = url.contains(".m3u8", ignoreCase = true)
         val timeshiftSource = if (!isHls && !retry.usesPlainConnection(station) && host.extras.radioTimeshift) {
-            runCatching { timeshift.start(url, mediaItem) }
+            runCatching { startTimeshift(station, url, mediaItem) }
                 .onFailure { Log.w(TAG, "Timeshift unavailable, playing live", it) }
                 .getOrNull()
         } else null
@@ -614,6 +626,24 @@ internal class RadioPlayback(
         }
         host.applyDsp()
     }
+
+    private fun startTimeshift(station: RadioStation, url: String, item: MediaItem): MediaSource {
+        // its own: what is recorded is ahead of what is heard
+        val detector = AdDetector()
+        return timeshift.start(
+            url, item,
+            judge = { raw, title ->
+                detector.evaluate(station.name, station.isAdFree, title, rawArtist = null, host.settings.adKeywords, raw)
+            },
+            adLimitMs = { verdict ->
+                verdict.durationMs?.coerceIn(10_000L, 300_000L)
+                    ?: if (verdict.isExplicitMarker) MARKED_ADS_LIMIT_MS else host.settings.adManualSkipSeconds * 1_000L
+            }
+        )
+    }
+
+    /** What was read ahead of the listener takes effect when it is heard. */
+    fun tickTimeshift() = timeshift.tick()
 
     private fun stopTimeshift() {
         timeshift.stop()
@@ -683,6 +713,7 @@ internal class RadioPlayback(
     fun goLive() {
         if (PlaybackEngineBridge.snapshot.value.activeSource != PlaybackSource.RADIO) return
         if (!timeshift.goLive()) return
+        if (isSkippingAd) cancelAdSkipAndReturn()
         PlaybackEngineBridge.updateSnapshot { it.copy(radioBehindLiveMs = 0L) }
         if (!player.playWhenReady) player.play()
     }
@@ -847,6 +878,8 @@ internal class RadioPlayback(
         const val TAG = "RadioPlayback"
         /** How long a station may stay "connecting" before the next fallback kicks in. */
         const val START_TIMEOUT_MS = 20_000L
+        /** Between a station's own "adverts start" and "adverts end", should the latter never come. */
+        const val MARKED_ADS_LIMIT_MS = 8 * 60_000L
         const val NETWORK_WAIT_MS = 10 * 60_000L
     }
 }

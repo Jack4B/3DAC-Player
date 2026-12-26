@@ -110,13 +110,15 @@ class TimeshiftRingTest {
         record(2)
         val buf = ByteArray(100)
         ring.read(0, buf, 0, 100, 100)
-        assertEquals(emptyList<String>(), fired)
+        assertEquals("the first title, marked before any sound", listOf("A"), fired)
         ring.read(100, buf, 0, 100, 100)
-        assertEquals(listOf("B"), fired)
+        assertEquals(listOf("A"), fired)
+        ring.read(200, buf, 0, 100, 100)
+        assertEquals(listOf("A", "B"), fired)
         // A jump back replays the title that was current there.
         ring.replayEventAt(50)
-        assertEquals(listOf("B", "A"), fired)
+        assertEquals(listOf("A", "B", "A"), fired)
         ring.replayEventAt(350)
-        assertEquals(listOf("B", "A", "B"), fired)
+        assertEquals(listOf("A", "B", "A", "B"), fired)
     }
 }

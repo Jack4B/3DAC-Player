@@ -32,6 +32,7 @@
 ### 2. Polskie Radio z pomijaniem reklam
 - Domyślne polskie stacje (m.in. Radio 357 z `?preroll=0` + failover RedCDN/Revma, Radio Nowy Świat, Antyradio, TOK FM i inne) + dodawanie stacji z otwartego **Radio Browser API** i własnych URL.
 - **3 warstwy wycinania reklam:** usuwanie pre-roll na poziomie strumienia ICY, detekcja metadanych (`START_AD_BREAK` / słowa kluczowe) oraz analiza akustyczna PCM w czasie rzeczywistym.
+- **Przeskakiwanie reklam w radiu słuchanym z opóźnieniem** — po pauzie albo cofnięciu blok reklam jest pomijany w nagranym zapasie, bez przełączania na coś innego. Działa na stacjach, które oznaczają reklamy w strumieniu (np. RMF FM), przy włączonym cofaniu radia. Cofnięcie w przeskoczony fragment odtwarza go mimo wszystko.
 - **Zapis utworu z bufora cofania** — przycisk „Zapisz utwór” wycina z bufora granie utworu od zmiany tytułu ICY do teraz i zapisuje plik w Muzyka/3DAC Player.
 - **Nagrywanie według harmonogramu** — np. „w każdą sobotę o 10:00, 2 godziny, Radio 357”, także przy zamkniętej aplikacji.
 - **Radio wraca samo** — po utracie zasięgu aplikacja łączy się ponownie, gdy tylko wróci internet (czeka do 10 minut), a nagranie audycji toczy się dalej w tym samym pliku.
