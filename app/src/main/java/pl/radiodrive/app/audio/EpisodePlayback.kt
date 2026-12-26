@@ -193,6 +193,8 @@ internal class EpisodePlayback(private val host: Host) {
     private var sponsorCategoriesKey: Set<String> = emptySet()
     private var sponsorSegments: List<SponsorBlock.Segment> = emptyList()
     private val sponsorSkipped = mutableSetOf<Pair<Long, Long>>()
+    private var sponsorNextCheckAt = 0L
+    private var sponsorMisses = 0
 
     fun skipSponsorSegmentIfNeeded() {
         val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
@@ -204,24 +206,11 @@ internal class EpisodePlayback(private val host: Host) {
             sponsorCategoriesKey = categories
             sponsorSegments = emptyList()
             sponsorSkipped.clear()
-            host.scope.launch(Dispatchers.IO) {
-                val found = SponsorBlock.fetch(videoId, categories)
-                AppLog.i(
-                    "SponsorBlock",
-                    "$videoId: " + when {
-                        found == null -> "brak odpowiedzi"
-                        found.isEmpty() -> "brak zaznaczonych fragmentów"
-                        else -> found.joinToString { "${it.category} ${it.startMs / 1000}–${it.endMs / 1000} s" }
-                    }
-                )
-                host.handler.post {
-                    if (sponsorVideoId == videoId && sponsorCategoriesKey == categories) {
-                        sponsorSegments = found.orEmpty()
-                    }
-                }
-            }
+            sponsorMisses = 0
+            checkSponsorSegments(videoId, categories, first = true)
             return
         }
+        if (SystemClock.elapsedRealtime() >= sponsorNextCheckAt) checkSponsorSegments(videoId, categories, first = false)
         if (sponsorSegments.isEmpty() || !host.player.isPlaying) return
         val mediaMs = currentMediaPositionMs(track)
         val segment = SponsorBlock.segmentAt(sponsorSegments, mediaMs) ?: return
@@ -230,8 +219,9 @@ internal class EpisodePlayback(private val host: Host) {
             sleepNow()
             return
         }
-        // once per fragment: going back into it on purpose plays it
-        if (!sponsorSkipped.add(segment.startMs to segment.endMs)) return
+        // once per fragment: going back into it on purpose plays it, also when its ends were corrected meanwhile
+        if (sponsorSkipped.any { (start, end) -> start < segment.endMs && segment.startMs < end }) return
+        sponsorSkipped += segment.startMs to segment.endMs
         host.places.movedByApp()
         softSeek { seekToMediaMs(track, segment.endMs) }
         val seconds = (segment.endMs - maxOf(segment.startMs, mediaMs)) / 1000
@@ -239,6 +229,30 @@ internal class EpisodePlayback(private val host: Host) {
         PlaybackEngineBridge.postUserMessage("Pominięto: $what ($seconds s)")
         // with the time, so a click someone heard can be matched to a jump
         AppLog.i("SponsorBlock", "$videoId: pominięto $what, ${mediaMs / 1000}→${segment.endMs / 1000} s")
+    }
+
+    /** Asks for the marked parts; without an answer the ones known so far stay. */
+    private fun checkSponsorSegments(videoId: String, categories: Set<String>, first: Boolean) {
+        sponsorNextCheckAt = SystemClock.elapsedRealtime() + SponsorBlock.nextCheckMs(0)
+        host.scope.launch(Dispatchers.IO) {
+            val found = SponsorBlock.fetch(videoId, categories)
+            host.handler.post {
+                if (sponsorVideoId != videoId || sponsorCategoriesKey != categories) return@post
+                sponsorMisses = if (found == null) sponsorMisses + 1 else 0
+                sponsorNextCheckAt = SystemClock.elapsedRealtime() + SponsorBlock.nextCheckMs(sponsorMisses)
+                if (first || (found != null && found != sponsorSegments) || sponsorMisses == 1) {
+                    AppLog.i(
+                        "SponsorBlock",
+                        "$videoId: " + when {
+                            found == null -> "brak odpowiedzi"
+                            found.isEmpty() -> "brak zaznaczonych fragmentów"
+                            else -> found.joinToString { "${it.category} ${it.startMs / 1000}–${it.endMs / 1000} s" }
+                        }
+                    )
+                }
+                if (found != null) sponsorSegments = found
+            }
+        }
     }
 
     /**

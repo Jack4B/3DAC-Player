@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pl.radiodrive.app.BuildConfig
@@ -44,7 +47,7 @@ internal const val INBOX_LAYOUT_TITLE = "Układ listy „Nowe”"
 internal fun podcastHubSubtitle(extras: ExtrasSettings): String = buildList {
     add(if (!extras.podcastNotify) "Bez powiadomień" else if (extras.podcastDigest) "Podsumowanie dzienne" else "Powiadomienia")
     if (extras.podcastAutoDownload) add("Wi‑Fi: ${extras.podcastAutoDownloadCount} najnowsze")
-    add(if (extras.sponsorBlock) "SponsorBlock" else "SponsorBlock wył.")
+    add(if (extras.podcastAutoHideDays > 0) "nowe przez ${extras.podcastAutoHideDays} dni" else "nowe nie znikają")
 }.joinToString(" · ")
 
 /** Settings → "Podcasty i YouTube". Per-podcast speed and intro skipping stay on the podcast's page. */
@@ -53,7 +56,6 @@ internal fun podcastHubSubtitle(extras: ExtrasSettings): String = buildList {
 internal fun PodcastSettingsSection(extras: ExtrasSettings, actions: PodcastActions) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AutomationCard(extras, actions)
-        SponsorBlockCard(extras, actions)
         Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Nowe odcinki", style = MaterialTheme.typography.titleMedium)
@@ -134,7 +136,7 @@ private fun InboxLayoutOptions(layout: InboxLayout, onChange: (InboxLayout) -> U
                 InboxLayout.OPEN_DAYS.forEach { d -> Choice(if (d == 1) "Tylko dzisiaj" else "$d dni", layout.openDays == d, layout.copy(openDays = d)) }
             }
             Text(
-                "Starsze dni czekają zwinięte pod „Wcześniej”. Stuknięcie dnia pokazuje wszystkie jego odcinki.",
+                "Starsze dni to kartki kalendarza pod „Wcześniej”. Stuknięcie dnia pokazuje wszystkie jego odcinki.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -174,38 +176,6 @@ private fun YouTubeSearchKeyCard(saved: String, onSave: (String) -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onSave(key) }, enabled = key.trim() != saved) { Text("Zapisz") }
                 if (saved.isNotBlank()) OutlinedButton(onClick = { key = ""; onSave("") }) { Text("Usuń klucz") }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SponsorBlockCard(extras: ExtrasSettings, actions: PodcastActions) {
-    Surface(shape = AppShapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("YouTube: SponsorBlock", style = MaterialTheme.typography.titleMedium)
-            SwitchRow(
-                title = "Pomijaj wstawki w filmach YouTube",
-                subtitle = "Fragmenty zaznaczone przez społeczność SponsorBlock, np. reklamy sponsorów. Nie każdy film je ma. Do serwisu trafia tylko 4-znakowy skrót identyfikatora filmu.",
-                checked = extras.sponsorBlock,
-                onChange = { actions.setSponsorBlock(it, extras.sponsorBlockCategories) }
-            )
-            if (extras.sponsorBlock) {
-                Text("Co pomijać", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pl.radiodrive.app.data.SponsorBlock.Category.entries.forEach { c ->
-                        val on = c.key in extras.sponsorBlockCategories
-                        FilterChip(
-                            selected = on,
-                            onClick = {
-                                val next = if (on) extras.sponsorBlockCategories - c.key else extras.sponsorBlockCategories + c.key
-                                actions.setSponsorBlock(next.isNotEmpty(), next)
-                            },
-                            label = { Text(c.label) }
-                        )
-                    }
-                }
             }
         }
     }
@@ -342,11 +312,14 @@ internal fun silenceSubtitle(savedMs: Long): String {
 
 @Composable
 internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp)
+    ) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

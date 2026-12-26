@@ -81,6 +81,7 @@ enum class SettingsSection(val titlePl: String) {
     AUDIO("Dźwięk i korektor"),
     RADIO("Radio i pomijanie reklam"),
     PODCASTS("Podcasty i YouTube"),
+    SPONSORBLOCK("SponsorBlock w YouTube"),
     LIBRARY("Biblioteka i kopie zapasowe"),
     ALARM("Budzik i minutnik snu"),
     CAR_BATTERY("Samochód i praca w tle"),
@@ -203,7 +204,8 @@ fun SettingsScreen(
         setOfNotNull(
             SettingsSection.SALON.takeIf { salonActions == null },
             SettingsSection.HEARING.takeIf { hearingActions == null },
-            SettingsSection.PODCASTS.takeIf { podcastActions == null }
+            SettingsSection.PODCASTS.takeIf { podcastActions == null },
+            SettingsSection.SPONSORBLOCK.takeIf { podcastActions == null }
         )
     }
     fun back() {
@@ -433,6 +435,9 @@ fun SettingsScreen(
                         }
                         SettingsSection.PODCASTS -> {
                             if (podcastActions != null) PodcastSettingsSection(extras, podcastActions)
+                        }
+                        SettingsSection.SPONSORBLOCK -> {
+                            if (podcastActions != null) SponsorBlockSettingsSection(extras, podcastActions)
                         }
                         SettingsSection.UPDATES -> {
                             UpdatesSettings(

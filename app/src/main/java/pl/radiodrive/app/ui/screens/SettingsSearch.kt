@@ -90,7 +90,7 @@ internal object SettingsSearch {
         Entry(SettingsSection.PODCASTS, "Po odcinku graj dalej z „Do posłuchania”", "kolejka następny"),
         Entry(SettingsSection.PODCASTS, "Wyrównaj głośność głosów", "cicho rozmówca podcast"),
         Entry(SettingsSection.PODCASTS, "Sekcja „Dla Ciebie”", "polecane"),
-        Entry(SettingsSection.PODCASTS, "Pomijaj wstawki w filmach YouTube", "sponsorblock sponsor reklama"),
+        Entry(SettingsSection.SPONSORBLOCK, "Pomijaj wstawki w filmach YouTube", "sponsorblock sponsor reklama czołówka powitania zapowiedzi dygresje"),
         Entry(SettingsSection.PODCASTS, "Powiadamiaj o nowych odcinkach", "powiadomienia"),
         Entry(SettingsSection.PODCASTS, "Premiera z dzwonkiem na początek listy", "wkrótce przypomnij transmisja live powiadomienie"),
         Entry(SettingsSection.PODCASTS, "Pobieraj nowe odcinki przez Wi‑Fi", "pobieranie automatyczne offline limit miejsca pobrane")

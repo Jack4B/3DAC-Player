@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Palette
@@ -114,6 +115,13 @@ internal fun SettingsHub(
             subtitle = podcastHubSubtitle(extras),
             accentColor = Color(0xFFF97316),
             onClick = { onOpenSection(SettingsSection.PODCASTS) }
+        )
+        SettingsHubCategoryCard(
+            icon = Icons.Rounded.FastForward,
+            title = SettingsSection.SPONSORBLOCK.titlePl,
+            subtitle = sponsorBlockHubSubtitle(extras),
+            accentColor = Color(0xFF16A34A),
+            onClick = { onOpenSection(SettingsSection.SPONSORBLOCK) }
         )
     }
 
