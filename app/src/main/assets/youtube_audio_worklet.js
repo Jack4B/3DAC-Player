@@ -19,7 +19,18 @@ class Dac3Tap extends AudioWorkletProcessor {
     this.zeroRun = 0;
     this.prevAmp = 0;
     this.gaps = 0;
+    // While the player is paused its output is silence that belongs to no moment of the video:
+    // left in, it would cut the sound in two (heard as a click) when playing goes on.
+    this.hold = false;
     this.port.onmessage = (e) => {
+      if (e.data === 'hold') {
+        this.hold = true;
+        this.n = Math.max(0, this.n - this.zeroRun); // the silence that came before this message
+        this.zeroRun = 0;
+        return;
+      }
+      if (e.data === 'go') { this.hold = false; return; }
+      if (e.data === 'drop') { this.n = 0; this.peak = 0; this.zeroRun = 0; return; } // moved elsewhere
       if (e.data instanceof ArrayBuffer && e.data.byteLength === this.frames * 4 && this.pool.length < 8) {
         this.pool.push(new Int16Array(e.data));
       }
@@ -34,6 +45,7 @@ class Dac3Tap extends AudioWorkletProcessor {
     for (let i = 0; i < L.length; i++) {
       let l = L[i];
       let r = R[i];
+      if (this.hold && l === 0 && r === 0) continue;
       const al = l < 0 ? -l : l;
       const ar = r < 0 ? -r : r;
       if (al > this.peak) this.peak = al;

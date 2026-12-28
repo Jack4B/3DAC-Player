@@ -35,7 +35,56 @@
   var heard = false;        // a non-silent sample came through the tap
   var playedWhileSilent = 0;
   var lastT = -1;
+  var lastTickAt = performance.now();
   var errSent = false;
+
+  // Nobody sees the picture: while it is not drawn, playing costs far less battery. It comes back
+  // for adverts, and for good when the video does not go on without it.
+  var pictureOff = false;
+  var pictureNeeded = false;
+  var movingTicks = 0;
+  var dueSec = 0;           // how far the video should have come without its picture, and has
+  var doneSec = 0;
+  function showPicture() {
+    movingTicks = 0;
+    dueSec = doneSec = 0;
+    if (!pictureOff) return;
+    pictureOff = false;
+    video.style.removeProperty('display');
+  }
+  function watchPicture(ad, step, sinceSec) {
+    if (pictureNeeded) return;
+    if (ad || video.ended) { showPicture(); return; }
+    if (!wantPlay) { dueSec = doneSec = 0; return; }
+    var moved = step > 0 && step < 5;
+    if (!pictureOff) {
+      if (moved) movingTicks++;
+      if (movingTicks < 12) return;
+      pictureOff = true;
+    }
+    // the page may write the style anew
+    if (video.style.display !== 'none') video.style.setProperty('display', 'none', 'important');
+    if (moved) doneSec += step;
+    // waiting for the network is no fault of the picture, unless it takes very long
+    dueSec += Math.min(sinceSec, 1) * (video.readyState >= 3 ? 1 : 0.25);
+    if (dueSec < 4) return;
+    if (doneSec < dueSec / 3) {
+      showPicture();
+      pictureNeeded = true;
+      send({ k: 'log', m: 'film stanął bez obrazu, obraz wraca' });
+    }
+    dueSec = doneSec = 0;
+  }
+
+  // Paused: the sound graph would go on working out silence, so it sleeps until the next play.
+  var pausedTicks = 0;
+  function tellTap(m) {
+    if (workletPort) { try { workletPort.postMessage(m); } catch (e) { /* closed */ } }
+  }
+  function wake() {
+    pausedTicks = 0;
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(function () {});
+  }
 
   function b64(u8) {
     var s = '', CH = 0x8000;
@@ -152,15 +201,16 @@
   bridge.onmessage = function (ev) {
     var m = ev.data;
     if (typeof m !== 'string') return;
-    if (m === 'play') { wantPlay = true; if (video) video.play().catch(function () {}); }
-    else if (m === 'pause') { wantPlay = false; if (video) video.pause(); }
+    if (m === 'play') { wantPlay = true; wake(); if (video) video.play().catch(function () {}); }
+    else if (m === 'pause') { wantPlay = false; if (video) video.pause(); tellTap('hold'); }
     else if (m.indexOf('rate:') === 0) {
       var r = parseFloat(m.substring(5));
       if (isFinite(r) && r >= 0.5 && r <= 3) { wantRate = r; applyRate(); }
     }
     else if (m.indexOf('seek:') === 0) {
       var t = parseFloat(m.substring(5));
-      if (video && isFinite(t)) { video.currentTime = t; lastT = t; }
+      pausedTicks = 0; // the new place is reported at once
+      if (video && isFinite(t)) { tellTap('drop'); video.currentTime = t; lastT = t; }
     }
   };
 
@@ -189,8 +239,18 @@
 
   setInterval(function () {
     var v = document.querySelector('video');
-    if (v && v !== video) { video = v; tap(v); }
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(function () {});
+    if (v && v !== video) {
+      if (video) showPicture();
+      video = v;
+      tap(v);
+    }
+    if (!wantPlay && video && video.paused) {
+      pausedTicks++;
+      if (pausedTicks === 8 && ctx) ctx.suspend().catch(function () {});
+      if (pausedTicks > 8 && pausedTicks % 8 !== 0) return; // every 2 s is enough
+    } else {
+      wake();
+    }
     if (!video) {
       var err0 = errorText();
       if (err0 && !errSent) { errSent = true; send({ k: 'err', m: err0 }); }
@@ -205,6 +265,10 @@
       send({ k: 'ready', dur: isFinite(d) ? d : -1, rate: ctx ? ctx.sampleRate : 0, title: document.title });
     }
     var t = video.currentTime;
+    var now = performance.now();
+    if (wantPlay && !video.paused && t > lastT) tellTap('go');
+    watchPicture(ad, lastT >= 0 ? t - lastT : 0, (now - lastTickAt) / 1000);
+    lastTickAt = now;
     send({ k: 'st', t: t, p: video.paused, ad: ad, e: video.ended && !ad, w: !video.paused && video.readyState < 3 });
     if (ad !== lastAd) { lastAd = ad; send({ k: 'log', m: ad ? 'reklama YouTube: start' : 'reklama YouTube: koniec' }); }
     // Fallback: the tap stays silent while the video clearly plays (e.g. protected media).

@@ -5,19 +5,19 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import pl.radiodrive.app.util.quietly
 
-/** Keeps Wi-Fi awake while something plays from the network. */
+/**
+ * Keeps Wi-Fi awake while something plays from the network, on Android 9 and older. From Android 10
+ * the lock an app may take works only with the app on the screen, where it costs battery and gives
+ * nothing: what plays is read well ahead.
+ */
 internal class WifiHold(private val context: Context) {
     private val lock: WifiManager.WifiLock? by lazy { create() }
 
     private fun create(): WifiManager.WifiLock? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return null
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
-        val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-        } else {
-            @Suppress("DEPRECATION")
-            WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        }
-        return wm.createWifiLock(lockMode, "3DACPlayer:StreamWifiLock").apply {
+        @Suppress("DEPRECATION")
+        return wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "3DACPlayer:StreamWifiLock").apply {
             setReferenceCounted(false)
         }
     }

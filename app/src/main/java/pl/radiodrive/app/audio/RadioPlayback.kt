@@ -642,6 +642,9 @@ internal class RadioPlayback(
         )
     }
 
+    /** The radio is being recorded for rewinding: what is heard may lag behind what was read. */
+    val isRewindable: Boolean get() = timeshift.isActive
+
     /** What was read ahead of the listener takes effect when it is heard. */
     fun tickTimeshift() = timeshift.tick()
 

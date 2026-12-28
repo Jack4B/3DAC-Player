@@ -196,6 +196,17 @@ internal class EpisodePlayback(private val host: Host) {
     private var sponsorNextCheckAt = 0L
     private var sponsorMisses = 0
 
+    /** A marked part to jump over, the end of a chapter or of the episode is only seconds away. */
+    fun exactMomentNear(track: OfflineTrack?): Boolean {
+        if (track == null || sleepChapterUri != null || pendingSeek != null) return true
+        val pos = currentMediaPositionMs(track)
+        val soon = (NEAR_MS * mediaTimeFactor(track) * host.player.playbackParameters.speed).toLong()
+        val end = currentMediaDurationMs(track)
+        val outro = PodcastCodec.feedUrlOf(track)?.let { host.extras.prefsFor(it).skipOutroSec * 1000L } ?: 0L
+        return listOf(end, end - outro).any { end > 0L && pos in (it - soon)..(it + soon) } ||
+            isYouTubeTrack(track) && SponsorBlock.startsWithin(sponsorSegments, pos, soon)
+    }
+
     fun skipSponsorSegmentIfNeeded() {
         val track = host.queue.getOrNull(host.player.currentMediaItemIndex)
         if (!isYouTubeTrack(track) || track == null || !host.extras.sponsorBlock || !host.player.playWhenReady) return
@@ -558,6 +569,7 @@ internal class EpisodePlayback(private val host: Host) {
     private companion object {
         const val SOFT_SEEK_STEP_MS = 15L
         const val STREAM_END_MARGIN_MS = 100L
+        const val NEAR_MS = 3_000L
     }
 
     /** Marks this moment of the episode. */

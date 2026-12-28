@@ -1,5 +1,8 @@
 package pl.radiodrive.app.audio.playback
 
+import android.content.Context
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -23,6 +26,7 @@ import pl.radiodrive.app.model.PlaybackSource
 @OptIn(UnstableApi::class)
 internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
     private var progressJob: Job? = null
+    private val power by lazy { service.getSystemService(Context.POWER_SERVICE) as? PowerManager }
 
     /** Something moved while nothing played: the position on the screen must follow at once. */
     private val progressWake = Channel<Unit>(Channel.CONFLATED)
@@ -31,12 +35,15 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
         progressJob?.cancel()
         progressJob = serviceScope.launch {
             var tickCount = 0
+            var lastTickAt = 0L
+            var heardThen = false
             while (isActive) {
                 val src = PlaybackEngineBridge.snapshot.value.activeSource
                 val audible = if (src == PlaybackSource.RADIO) radioPlayer.isPlaying else localPlayer.isPlaying
-                if (audible) {
-                    listening.tick(src, radio.current, books.currentAudiobook)
-                }
+                val now = SystemClock.elapsedRealtime()
+                if (audible) listening.tick(src, radio.current, books.currentAudiobook, TickPace.heardMs(now - lastTickAt, heardThen))
+                lastTickAt = now
+                heardThen = audible
                 if (audible && tickCount % 2 == 0) sound.followVolume()
                 if (tickCount % 120 == 0) listening.flush() // every ~30 s
                 if (tickCount % 4 == 0) sound.salonWatch.tick(saved.currentExtras.salon, audible)
@@ -119,15 +126,27 @@ internal class ProgressTicker(parts: PlaybackParts) : PlaybackPart(parts) {
                     if (tickCount % 2 == 0) episodes.sleepAtChapterEndIfNeeded()
                 }
                 if (audible || transport.isAnythingPlaying() || transport.isAnythingStarting() || trueCrossfade.isFading || alarm.isFading) {
-                    tickCount++
-                    delay(250L)
+                    val pace = TickPace.delayMs(screenOn = power?.isInteractive != false, exactMomentNear = exactMomentNear(src))
+                    tickCount = TickPace.next(tickCount, pace)
+                    if (pace < TickPace.RELAXED_MS) delay(pace) else withTimeoutOrNull(pace) { progressWake.receive() }
                 } else {
                     // Nothing plays: once a second is enough, unless something is moved by hand.
-                    tickCount = (tickCount / 4 + 1) * 4
-                    withTimeoutOrNull(1_000L) { progressWake.receive() }
+                    tickCount = TickPace.next(tickCount, TickPace.RELAXED_MS)
+                    withTimeoutOrNull(TickPace.RELAXED_MS) { progressWake.receive() }
                 }
             }
         }
+    }
+
+    /** Something here has to happen at an exact moment soon: a fade, a jump, a stop. */
+    private fun exactMomentNear(src: PlaybackSource?): Boolean = when {
+        trueCrossfade.isFading || alarm.isFading || abLoop.abLoopEndMs != null -> true
+        src == PlaybackSource.RADIO -> radio.isRewindable
+        src == PlaybackSource.OFFLINE -> {
+            val track = queue.currentOfflineQueue.getOrNull(localPlayer.currentMediaItemIndex)
+            if (PodcastCodec.isPodcastTrack(track)) episodes.exactMomentNear(track) else currentSettings.crossfadeSeconds > 0
+        }
+        else -> false
     }
 
     /** Something moved: the position on the screen follows at once, also when nothing plays. */

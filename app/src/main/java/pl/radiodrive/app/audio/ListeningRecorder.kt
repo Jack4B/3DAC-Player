@@ -44,7 +44,7 @@ internal class ListeningRecorder(
     private var scrobbleSent = false
 
     /** Counts a play once a track has been audible for 30 s (or half of a shorter track). */
-    private fun countTrackPlayIfDue() {
+    private fun countTrackPlayIfDue(heardMs: Long) {
         val mediaId = player.currentMediaItem?.mediaId ?: return
         val track = queue().getOrNull(player.currentMediaItemIndex)
         if (PodcastCodec.isPodcastTrack(track)) {
@@ -60,7 +60,7 @@ internal class ListeningRecorder(
             track?.let { app.listenBrainz.nowPlaying(it.toListen(scrobbleStartedAtSec)) }
         }
         if (playCountRecorded && scrobbleSent) return
-        playCountAudibleMs += TICK_MS
+        playCountAudibleMs += heardMs
         track ?: return
         if (!scrobbleSent && ListenBrainzPayload.isScrobbleDue(playCountAudibleMs, track.durationMs)) {
             scrobbleSent = true
@@ -102,33 +102,29 @@ internal class ListeningRecorder(
         playCountMediaId = null
     }
 
-    /** Every 250 ms while something is heard. */
-    fun tick(src: PlaybackSource, station: RadioStation?, book: Audiobook?) {
+    /** Again and again while something is heard; [heardMs] is how much since the last time. */
+    fun tick(src: PlaybackSource, station: RadioStation?, book: Audiobook?, heardMs: Long) {
         val heard = if (src == PlaybackSource.OFFLINE) queue().getOrNull(player.currentMediaItemIndex) else null
         val episode = PodcastCodec.isEpisode(heard)
         val k = ListeningStats.sourceKey(src, episode)
         if (episode && heard != null) {
             val url = PodcastCodec.feedUrlOf(heard).orEmpty()
-            pendingEpisodes[heard.uriString] = Listened.EpisodeTime(url, (pendingEpisodes[heard.uriString]?.ms ?: 0L) + TICK_MS)
-            pendingPodcasts[url] = Listened.PodcastTime(heard.artist, (pendingPodcasts[url]?.ms ?: 0L) + TICK_MS)
+            pendingEpisodes[heard.uriString] = Listened.EpisodeTime(url, (pendingEpisodes[heard.uriString]?.ms ?: 0L) + heardMs)
+            pendingPodcasts[url] = Listened.PodcastTime(heard.artist, (pendingPodcasts[url]?.ms ?: 0L) + heardMs)
             // at 1.5x a skipped minute saves only 40 s of listening
             val savedUs = ((skippedSilence.totalUs - skippedSilenceSeenUs) / player.playbackParameters.speed).toLong()
             if (savedUs > 0L) pendingSilenceUs[url] = (pendingSilenceUs[url] ?: 0L) + savedUs
         }
         skippedSilenceSeenUs = skippedSilence.totalUs
-        pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + TICK_MS
+        pendingListeningMs[k] = (pendingListeningMs[k] ?: 0L) + heardMs
         val hour = LocalTime.now().hour
-        pendingHourMs[hour] = (pendingHourMs[hour] ?: 0L) + TICK_MS
+        pendingHourMs[hour] = (pendingHourMs[hour] ?: 0L) + heardMs
         val title = when (src) {
             PlaybackSource.RADIO -> station?.name?.let { Listened.Title(YearStats.Kind.STATION, it) }
             PlaybackSource.AUDIOBOOK -> book?.let { Listened.Title(YearStats.Kind.BOOK, it.title, it.author) }
             PlaybackSource.OFFLINE -> null
         }
-        if (title != null) pendingTitleMs[title] = (pendingTitleMs[title] ?: 0L) + TICK_MS
-        if (src == PlaybackSource.OFFLINE) countTrackPlayIfDue()
-    }
-
-    private companion object {
-        const val TICK_MS = 250L
+        if (title != null) pendingTitleMs[title] = (pendingTitleMs[title] ?: 0L) + heardMs
+        if (src == PlaybackSource.OFFLINE) countTrackPlayIfDue(heardMs)
     }
 }

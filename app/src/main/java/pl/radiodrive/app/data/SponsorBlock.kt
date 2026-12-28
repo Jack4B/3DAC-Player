@@ -86,6 +86,10 @@ object SponsorBlock {
     /** "Sponsor, Autopromocja" */
     fun label(segment: Segment): String = segment.categories.joinToString(", ") { label(it) }
 
+    /** One of [segments] starts within [ms] from [positionMs]. */
+    fun startsWithin(segments: List<Segment>, positionMs: Long, ms: Long): Boolean =
+        segments.any { it.startMs - positionMs in 0..ms }
+
     /** The segment [positionMs] is in (not within its last second), if any. */
     fun segmentAt(segments: List<Segment>, positionMs: Long): Segment? =
         segments.firstOrNull { positionMs >= it.startMs && positionMs < it.endMs - 1_000L }
